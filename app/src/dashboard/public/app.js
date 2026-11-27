@@ -1518,6 +1518,15 @@ function setPoolCountry(cc) {
   renderPoolPick();
 }
 
+// A pool on this Umbrel or this network: a container name (no dot, as the
+// pool apps are reached), a private address or a .local name. Orange with a
+// "local" tag in the table, like "Your pool" on the block card (27.11.2026).
+function localPool(host) {
+  const h = String(host || '').toLowerCase();
+  return !h.includes('.') || h.endsWith('.local')
+    || /^(10\.|127\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(h);
+}
+
 function renderPools(pools) {
   // This table owns the enabled checkboxes, and a poll landing on a
   // just-clicked one puts it straight back.
@@ -1532,7 +1541,7 @@ function renderPools(pools) {
   // here, numbers kept - the same as an untick under "Choose pools" (27.11.2026).
   tbody.innerHTML = pools.map((p) => `
     <tr data-key="pool:${p.id}" tabindex="0" class="can-act${p.enabled ? '' : ' pool-off'}">
-      <td><b>${escapeHtml(p.label)}</b>${p.wonLastRace ? ' <span class="trophy" title="Won the most recent race">🏆</span>' : ''}${p.enabled ? '' : ' <span class="off-tag">Off</span>'}</td>
+      <td><b${localPool(p.host) ? ' class="local-pool"' : ''}>${escapeHtml(p.label)}</b>${localPool(p.host) ? ' <span class="off-tag local-tag">local</span>' : ''}${p.wonLastRace ? ' <span class="trophy" title="Won the most recent race">🏆</span>' : ''}${p.enabled ? '' : ' <span class="off-tag">Off</span>'}</td>
       <td class="client">${escapeHtml(`${p.host}:${p.port}`)}</td>
       <td><b>${p.wins}</b></td>
       <td>${fmtPct(p.winPct)}</td>

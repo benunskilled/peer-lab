@@ -1505,6 +1505,8 @@ details.card.panel > *:not(summary) { margin-top: 14px; }
    refresh failed. */
 /* A pool switched off says so by its name, so its switch can wait in the
    opened row with Remove. */
+.panel .local-pool { color: var(--accent); }
+.panel .off-tag.local-tag { color: var(--accent); }
 .panel .off-tag { margin-left: 6px; padding: 1px 7px; border: 1px solid var(--border); border-radius: 999px; font-size: 11px; font-weight: 500; color: var(--muted); vertical-align: 1px; }
 .panel #pool-table tr.pool-off td:not(:first-child, .pool-enabled, :last-child) { opacity: .5; }
 /* Every card folds to its title on a tap and stays so on this device; open
