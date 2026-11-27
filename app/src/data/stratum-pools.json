@@ -1177,6 +1177,51 @@
    "region": "England",
    "kind": "solo",
    "source": "https://veinpool.fr/en/coin/btc"
+  },
+  {
+   "name": "m45core",
+   "host": "m45core.com",
+   "port": 3333,
+   "country": "US",
+   "region": "New Jersey",
+   "kind": "solo",
+   "source": "https://m45core.com/"
+  },
+  {
+   "name": "Headframe",
+   "host": "gate.headframe.io",
+   "port": 3010,
+   "country": "RU",
+   "region": "Moscow",
+   "kind": "shared",
+   "source": "https://faq.headframe.io/article/5977"
+  },
+  {
+   "name": "Headframe 2",
+   "host": "gate2.headframe.io",
+   "port": 3011,
+   "country": "RU",
+   "region": "Moscow",
+   "kind": "shared",
+   "source": "https://faq.headframe.io/article/5977"
+  },
+  {
+   "name": "Sigmapool DE 1",
+   "host": "ru2.btc.sigmapool.com",
+   "port": 3333,
+   "country": "DE",
+   "region": "Hesse",
+   "kind": "shared",
+   "source": "https://sigmapool.com/btc/help"
+  },
+  {
+   "name": "Sigmapool DE 2",
+   "host": "cn1.btc.sigmapool.com",
+   "port": 3333,
+   "country": "DE",
+   "region": "Hesse",
+   "kind": "shared",
+   "source": "https://sigmapool.com/btc/help"
   }
  ]
 }
