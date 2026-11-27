@@ -1276,6 +1276,51 @@
    "region": "California",
    "kind": "solo",
    "source": "https://nexuspool.io/docs/technical"
+  },
+  {
+   "name": "Zenithpool",
+   "host": "zenithpool.net",
+   "port": 3333,
+   "country": "NZ",
+   "region": "Bay of Plenty",
+   "kind": "shared",
+   "source": "https://zenithpool.net/pool?pool=BTC2&coin=btc"
+  },
+  {
+   "name": "YUMTECH POOL",
+   "host": "yumtechpool.tr",
+   "port": 3333,
+   "country": "TR",
+   "region": "Kocaeli",
+   "kind": "solo",
+   "source": "https://yumtechpool.tr/"
+  },
+  {
+   "name": "Bitcoinsnakk",
+   "host": "pool.bitcoinsnakk.no",
+   "port": 3333,
+   "country": "DE",
+   "region": "North Rhine-Westphalia",
+   "kind": "solo",
+   "source": "https://bitcoinsnakk.no/mining"
+  },
+  {
+   "name": "LMW Pool",
+   "host": "lmwpool.com",
+   "port": 3333,
+   "country": "IT",
+   "region": "Tuscany",
+   "kind": "shared",
+   "source": "https://btc.lmwpool.com/"
+  },
+  {
+   "name": "A.S.I.C. Mining Pool",
+   "host": "asicpool.space",
+   "port": 4333,
+   "country": "CA",
+   "region": "Quebec",
+   "kind": "shared",
+   "source": "https://asicpool.space/"
   }
  ]
 }
