@@ -1222,6 +1222,60 @@
    "region": "Hesse",
    "kind": "shared",
    "source": "https://sigmapool.com/btc/help"
+  },
+  {
+   "name": "ArgfaMining LATAM",
+   "host": "stratum.argfamining.com",
+   "port": 24050,
+   "country": "VE",
+   "region": "Lara",
+   "kind": "solo",
+   "source": "https://argfamining.com/btc_how_to_mine.html"
+  },
+  {
+   "name": "ArgfaMining US",
+   "host": "stratum-us.argfamining.com",
+   "port": 24050,
+   "country": "US",
+   "region": "Virginia",
+   "kind": "solo",
+   "source": "https://argfamining.com/btc_how_to_mine.html"
+  },
+  {
+   "name": "ArgfaMining EU",
+   "host": "stratum-eu.argfamining.com",
+   "port": 24050,
+   "country": "DE",
+   "region": "Hesse",
+   "kind": "solo",
+   "source": "https://argfamining.com/btc_how_to_mine.html"
+  },
+  {
+   "name": "ArgfaMining India",
+   "host": "stratum-in.argfamining.com",
+   "port": 24050,
+   "country": "IN",
+   "region": "Maharashtra",
+   "kind": "solo",
+   "source": "https://argfamining.com/btc_how_to_mine.html"
+  },
+  {
+   "name": "Molepool RU",
+   "host": "ru.molepool.com",
+   "port": 3450,
+   "country": "RU",
+   "region": "Saint Petersburg",
+   "kind": "solo",
+   "source": "https://btc.molepool.com/help"
+  },
+  {
+   "name": "NexusPool LA",
+   "host": "nexuspool.io",
+   "port": 3350,
+   "country": "US",
+   "region": "California",
+   "kind": "solo",
+   "source": "https://nexuspool.io/docs/technical"
   }
  ]
 }
