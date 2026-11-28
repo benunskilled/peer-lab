@@ -1474,6 +1474,60 @@
    "region": "Bavaria",
    "kind": "solo",
    "source": "https://btc.ownblock.io/guide"
+  },
+  {
+   "name": "MinerHome relay (AntPool)",
+   "host": "btc.ethsvip.org",
+   "port": 40202,
+   "country": "US",
+   "region": "California",
+   "kind": "shared",
+   "source": "https://www.minerhome.org/?page_id=10"
+  },
+  {
+   "name": "QianJinQuan relay (AntPool)",
+   "host": "antbtct.vrflw.cc",
+   "port": 6443,
+   "country": "US",
+   "region": "California",
+   "kind": "shared",
+   "source": "https://qianjinquan.com/53.html"
+  },
+  {
+   "name": "NTMiner relay (Poolin)",
+   "host": "btc.etherminepool.cn",
+   "port": 40022,
+   "country": "US",
+   "region": "California",
+   "kind": "shared",
+   "source": "https://www.ntminer.cn/act2.html"
+  },
+  {
+   "name": "Pool China relay 1 (Poolin)",
+   "host": "btct1.poolcn.com",
+   "port": 61003,
+   "country": "CN",
+   "region": "Zhejiang",
+   "kind": "shared",
+   "source": "https://pool.cn.com/btc-pool/"
+  },
+  {
+   "name": "Pool China relay 2 (Poolin)",
+   "host": "btct2.poolcn.com",
+   "port": 61003,
+   "country": "MY",
+   "region": "Selangor",
+   "kind": "shared",
+   "source": "https://pool.cn.com/btc-pool/"
+  },
+  {
+   "name": "EMCD RU",
+   "host": "ru.hash.care",
+   "port": 3333,
+   "country": "RU",
+   "region": "Moscow",
+   "kind": "shared",
+   "source": "https://help.emcd.io/en/articles/16613290-how-to-connect-to-the-emcd-pool-and-start-mining-bitcoin-btc"
   }
  ]
 }
