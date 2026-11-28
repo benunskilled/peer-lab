@@ -1179,15 +1179,6 @@
    "source": "https://veinpool.fr/en/coin/btc"
   },
   {
-   "name": "m45core",
-   "host": "m45core.com",
-   "port": 3333,
-   "country": "US",
-   "region": "New Jersey",
-   "kind": "solo",
-   "source": "https://m45core.com/"
-  },
-  {
    "name": "Headframe",
    "host": "gate.headframe.io",
    "port": 3010,
@@ -1321,6 +1312,168 @@
    "region": "Quebec",
    "kind": "shared",
    "source": "https://asicpool.space/"
+  },
+  {
+   "name": "Parasite SG",
+   "host": "sin.parasite.wtf",
+   "port": 42069,
+   "country": "SG",
+   "region": null,
+   "kind": "shared",
+   "source": "https://sin.parasite.wtf/"
+  },
+  {
+   "name": "K1Pool EU",
+   "host": "eu.btc.k1pool.com",
+   "port": 2309,
+   "country": "FR",
+   "region": "Hauts-de-France",
+   "kind": "shared",
+   "source": "https://k1pool.com/es/status"
+  },
+  {
+   "name": "K1Pool US",
+   "host": "us.btc.k1pool.com",
+   "port": 2309,
+   "country": "CA",
+   "region": "Quebec",
+   "kind": "shared",
+   "source": "https://k1pool.com/es/status"
+  },
+  {
+   "name": "K1Pool CN",
+   "host": "cn.btc.k1pool.com",
+   "port": 2309,
+   "country": "HK",
+   "region": "Kowloon",
+   "kind": "shared",
+   "source": "https://k1pool.com/es/status"
+  },
+  {
+   "name": "K1Pool RU",
+   "host": "ru.btc.k1pool.org",
+   "port": 2309,
+   "country": "RU",
+   "region": "Moscow",
+   "kind": "shared",
+   "source": "https://k1pool.com/es/status"
+  },
+  {
+   "name": "BitcoinCashPool.org (BTC)",
+   "host": "eu.bitcoincashpool.org",
+   "port": 5555,
+   "country": "GE",
+   "region": "Tbilisi",
+   "kind": "solo",
+   "source": "https://bitcoincashpool.org/btc/"
+  },
+  {
+   "name": "Pool China relay 1 (AntPool)",
+   "host": "btct1.poolcn.com",
+   "port": 61002,
+   "country": "CN",
+   "region": "Zhejiang",
+   "kind": "shared",
+   "source": "https://pool.cn.com/btc-pool/"
+  },
+  {
+   "name": "Pool China relay 2 (AntPool)",
+   "host": "btct2.poolcn.com",
+   "port": 61002,
+   "country": "MY",
+   "region": "Selangor",
+   "kind": "shared",
+   "source": "https://pool.cn.com/btc-pool/"
+  },
+  {
+   "name": "NTMiner relay (AntPool)",
+   "host": "btc.etherminepool.cn",
+   "port": 40010,
+   "country": "US",
+   "region": "California",
+   "kind": "shared",
+   "source": "https://www.ntminer.cn/act2.html"
+  },
+  {
+   "name": "NTMiner relay (ViaBTC)",
+   "host": "nt.etherminepool.cn",
+   "port": 40522,
+   "country": "US",
+   "region": "California",
+   "kind": "shared",
+   "source": "https://www.ntminer.cn/act2.html"
+  },
+  {
+   "name": "NonceWard",
+   "host": "stratum.nonceward.com",
+   "port": 3350,
+   "country": "NL",
+   "region": "North Holland",
+   "kind": "solo",
+   "source": "https://pool.nonceward.com/bitcoin?tab=connect"
+  },
+  {
+   "name": "88Pool Solo",
+   "host": "solo.88pool.com",
+   "port": 3333,
+   "country": "CA",
+   "region": "British Columbia",
+   "kind": "solo",
+   "source": "https://bitcointalk.org/index.php?topic=5563123.0"
+  },
+  {
+   "name": "PoolBTCBR",
+   "host": "solopoolbtcbr.com.br",
+   "port": 3333,
+   "country": "BR",
+   "region": "Sao Paulo",
+   "kind": "solo",
+   "source": "https://www.poolbtcbr.com.br/tutorials.php"
+  },
+  {
+   "name": "Splash Pool",
+   "host": "stratum.splashpool.us",
+   "port": 3333,
+   "country": "US",
+   "region": "Ohio",
+   "kind": "shared",
+   "source": "https://bitcointalk.org/index.php?topic=5600524.0"
+  },
+  {
+   "name": "SoloMiners",
+   "host": "btc.solominers.space",
+   "port": 3335,
+   "country": "US",
+   "region": "Kansas",
+   "kind": "shared",
+   "source": "https://btc.solominers.space/"
+  },
+  {
+   "name": "MinePoolIs",
+   "host": "stratum.minepoolis.com",
+   "port": 4402,
+   "country": "US",
+   "region": "Virginia",
+   "kind": "solo",
+   "source": "https://minepoolis.com/site/mining/BTC"
+  },
+  {
+   "name": "LEPool",
+   "host": "mine.legendecho.net",
+   "port": 3333,
+   "country": "DE",
+   "region": "Baden-Wurttemberg",
+   "kind": "shared",
+   "source": "https://legendecho.net/"
+  },
+  {
+   "name": "OwnBlock EU",
+   "host": "btc.eu.ownblock.io",
+   "port": 6262,
+   "country": "DE",
+   "region": "Bavaria",
+   "kind": "solo",
+   "source": "https://btc.ownblock.io/guide"
   }
  ]
 }
