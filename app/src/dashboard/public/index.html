@@ -250,22 +250,6 @@
       <p class="hint" id="pool-no-miner" hidden>No miner needed: install a pool app on this Umbrel and race your own node against public pools.<br>
         Every pool app works right away, except DATUM: it needs a Bitcoin address first.</p>
       <div id="stratum-body">
-      <!-- "Find your fastest pool" (lib/stratum-auto.js): a test run over the
-           whole public list. While it is on the owner only watches; the choice
-           below and the table's switches are hidden. -->
-      <div class="auto-box">
-        <label class="switch-label" for="auto-toggle">
-          <input type="checkbox" id="auto-toggle" />
-          Find your fastest pool
-        </label>
-        <div class="auto-ask" id="auto-ask" hidden>
-          <span id="auto-ask-text"></span>
-          <span class="auto-ask-btns"><button type="button" id="auto-yes">Start</button><button type="button" class="secondary" id="auto-no">Cancel</button></span>
-        </div>
-        <div class="auto-card" id="auto-card" hidden></div>
-      </div>
-      <!-- Your own pool first, above the list (27.11.2026): a pool app on this
-           Umbrel, or any pool by hand. Below 128 rows it went unseen. -->
       <div class="pick-own">
       <div class="inline-form" id="pool-templates">
         <span class="hint">Local Umbrel pool:</span>
@@ -299,6 +283,22 @@
         <span id="pool-add-result" class="hint"></span>
       </form>
       </div>
+      <!-- "Find your fastest pool" (lib/stratum-auto.js): a test run over the
+           whole public list. Below the own pool: that is entered first. While it is on the owner only watches; the choice
+           below and the table's switches are hidden. -->
+      <div class="auto-box">
+        <label class="switch-label" for="auto-toggle">
+          <input type="checkbox" id="auto-toggle" />
+          Find your fastest pool
+        </label>
+        <div class="auto-ask" id="auto-ask" hidden>
+          <span id="auto-ask-text"></span>
+          <span class="auto-ask-btns"><button type="button" id="auto-yes">Start</button><button type="button" class="secondary" id="auto-no">Cancel</button></span>
+        </div>
+        <div class="auto-card" id="auto-card" hidden></div>
+      </div>
+      <!-- Your own pool first, above the list (27.11.2026): a pool app on this
+           Umbrel, or any pool by hand. Below 128 rows it went unseen. -->
       <!-- The public pools to race, by country (data/stratum-pools.json). A
            fresh install has none ticked; older installs see theirs ticked. -->
       <details class="pool-pick how" id="pool-pick">

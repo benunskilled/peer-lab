@@ -1608,7 +1608,11 @@ async function askAuto() {
   }
   const total = p ? p.total : null;
   const est = p && p.estimateMs != null ? ` Takes about ${fmtLong(p.estimateMs)}.` : '';
-  document.getElementById('auto-ask-text').textContent = `Test all ${total || ''} pools?${est} You can only watch while it runs.`;
+  // Without a pool of one's own the run still finds the fastest, but "where
+  // does mine stand" is the question most come with: said before it starts.
+  const found = localPoolsFound.length ? `${localPoolsFound.join(', ')} ${localPoolsFound.length === 1 ? 'is' : 'are'} on this Umbrel: add it above to see where it stands.` : 'No pool of yours is racing yet: add it above to see where it stands.';
+  const own = p && p.hasOwn === false ? `<br><b>${escapeHtml(found)}</b>` : '';
+  document.getElementById('auto-ask-text').innerHTML = `${escapeHtml(`Test all ${total || ''} pools?${est} You can only watch while it runs.`)}${own}`;
   ask.hidden = false;
 }
 

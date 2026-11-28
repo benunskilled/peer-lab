@@ -182,7 +182,7 @@ function estimateMs(queued, probeLeft, finished) {
 
 function preview() {
   const p = plan();
-  return { total: catalog.size, alreadyTested: p.tested.length, estimateMs: estimateMs(p.queue.length, [], []) };
+  return { total: catalog.size, alreadyTested: p.tested.length, hasOwn: p.ownId != null, estimateMs: estimateMs(p.queue.length, [], []) };
 }
 
 /** Starts a run. The owner's choice is replaced; every pool keeps its numbers. */
@@ -439,7 +439,7 @@ function status(now = Date.now()) {
     byContinent,
     screenBlocks: SCREEN_BLOCKS,
     // For "Run again": how long the next run would take.
-    estimateMs: s.state === 'done' ? preview().estimateMs : null,
+    ...(s.state === 'done' ? { estimateMs: preview().estimateMs, hasOwn: Boolean(own) } : { estimateMs: null }),
     pools,
   };
 }
