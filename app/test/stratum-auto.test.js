@@ -197,6 +197,22 @@ test('pools already tested before the run count as tested, and the best five sta
   assert.ok(s.remainingMs < auto.preview().estimateMs + 1);
 });
 
+test('without a local pool the run still finds the fastest, by their average', () => {
+  reset();
+  auto.start(0, () => 0.5);
+  const first = rows('probe').map((p) => p.pool_id);
+  const speed = new Map(first.map((id, i) => [id, i * 30]));
+  for (let i = 1; i <= 20; i += 1) {
+    block(i * 10 * MIN, (id) => speed.get(id) ?? 500);
+    auto.step(i * 10 * MIN + 1);
+  }
+  const s = auto.status(201 * MIN);
+  assert.equal(s.own, null);
+  assert.equal(s.rank, null);
+  assert.deepEqual(s.fastest.map((p) => p.id), first.slice(0, 5), 'the five fastest, fastest first');
+  assert.ok(s.fastest.every((p) => p.vsOwnMs == null && p.scoreMs != null));
+});
+
 test('the estimate: every listed pool for 20 blocks, ten at a time', () => {
   reset();
   const p = auto.preview();

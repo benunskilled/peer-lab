@@ -1654,6 +1654,7 @@ details.card.panel summary::before { margin: 0 2px 0 1px; width: 6px; height: 6p
 .auto-btns { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
 .auto-role { display: inline-block; width: 1.4em; }
 #stratum-race:not(.auto-on) .auto-col,
+#stratum-race.auto-noown .auto-col,
 #stratum-race.auto-on .pool-act,
 #stratum-race.auto-on .pick-own,
 #stratum-race.auto-on #pool-pick,
@@ -1665,3 +1666,4 @@ details.card.panel summary::before { margin: 0 2px 0 1px; width: 6px; height: 6p
 @media (max-width: 359px) {
   #stratum-race.auto-on .cards.cards #pool-table tr { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
+#stratum-race.auto-noown.auto-on .table-wrap.cards .pool-wins { display: block; }

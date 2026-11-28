@@ -1564,6 +1564,8 @@ function renderAuto(s) {
   const sec = document.getElementById('stratum-race');
   sec.classList.toggle('auto-on', on);
   sec.classList.toggle('auto-done', s.state === 'done');
+  // No local pool: nothing to be "vs", the pools are ranked by their average.
+  sec.classList.toggle('auto-noown', on && !s.own);
   const box = document.getElementById('auto-toggle');
   if (box && document.activeElement !== box && !box.disabled && document.getElementById('auto-ask').hidden) box.checked = on;
   const card = document.getElementById('auto-card');
@@ -1572,7 +1574,9 @@ function renderAuto(s) {
   const own = s.own ? `<b class="local-pool">${escapeHtml(s.own.label)}</b>` : null;
   let html;
   if (s.state === 'running') {
-    const where = own && s.of > 1 ? ` So far ${own} is <b>#${s.rank}</b> of ${s.of}.` : '';
+    const lead = s.fastest[0];
+    const where = own && s.of > 1 ? ` So far ${own} is <b>#${s.rank}</b> of ${s.of}.`
+      : !own && lead ? ` Fastest so far: <b>${escapeHtml(lead.name)}</b>.` : '';
     html = `<div class="auto-head"><b>Testing pools · ${s.tested} of ${s.total}</b><span class="hint">about ${fmtLong(s.remainingMs)} left</span></div>
       <progress max="${s.total}" value="${s.tested}"></progress>
       <p class="hint">Watching only: the pools change by themselves.${where}</p>`;
@@ -1581,8 +1585,8 @@ function renderAuto(s) {
     const head = own
       ? `<p class="auto-big">${own} is #${s.rank} of ${s.of}</p>
         <p class="hint">${s.faster} ${s.faster === 1 ? 'pool was' : 'pools were'} faster than yours, ${s.even} about even, ${s.slower} slower${s.silent ? `, ${s.silent} never sent work` : ''}.</p>`
-      : `<p class="hint">${s.silent ? `${s.silent} pools never sent work.` : ''}</p>`;
-    const list = s.fastest.map((p) => `<li>${pickFlag(p.country)} ${escapeHtml(p.name)}${p.vsOwnMs != null ? ` <span class="hint">${signedMs(p.vsOwnMs)} vs yours</span>` : ''}</li>`).join('');
+      : `<p class="hint">No local pool to compare with: ranked by how soon after the first job each pool's came.${s.silent ? ` ${s.silent} pools never sent work.` : ''}</p>`;
+    const list = s.fastest.map((p) => `<li>${pickFlag(p.country)} ${escapeHtml(p.name)}${own && p.vsOwnMs != null ? ` <span class="hint">${signedMs(p.vsOwnMs)} vs yours</span>` : !own && p.scoreMs != null ? ` <span class="hint">avg ${fmtMs(p.scoreMs)}</span>` : ''}</li>`).join('');
     const regions = Object.entries(s.byContinent).map(([c, n]) => `${escapeHtml(c)} <b>${escapeHtml(n)}</b>`).join(' · ');
     html = `<div class="auto-head"><b>Done · ${s.total} pools tested${took}</b>${s.finishedAt ? `<span class="hint">finished ${fmtDuration(Date.now() - s.finishedAt)} ago</span>` : ''}</div>
       ${head}
