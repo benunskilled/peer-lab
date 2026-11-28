@@ -40,6 +40,7 @@ const peerRotation = require('./lib/peer-rotation');
 const { pickedRegions, setPickedRegions } = require('./lib/peer-rotation/picks');
 const { whereOf } = require('./lib/queries/ranking-row');
 const stratumRace = require('./lib/stratum-race-toggle');
+const stratumAuto = require('./lib/stratum-auto');
 const logger = require('./lib/logger').make('dashboard');
 const { makeWriteSource } = require('./lib/write-source');
 
@@ -148,6 +149,9 @@ const MAX_POOL_ROWS = poolCatalog.size + MAX_POOLS;
 const enabledPools = () => db.instance.prepare('SELECT COUNT(*) AS n FROM stratum_pool WHERE enabled = 1').get().n;
 // Rows in the table: a removed or unticked one (chosen 0) is only kept for its
 // numbers and goes with them, so it takes no place here - Remove frees one.
+// While "Find your fastest pool" runs, and until its result is taken, the
+// pools are the run's: the owner watches (28.11.2026).
+const AUTO_LOCKED = 'Find your fastest pool is on - switch it off to change pools';
 const poolRows = () => db.instance.prepare('SELECT COUNT(*) AS n FROM stratum_pool WHERE chosen = 1').get().n;
 
 function sendJson(res, status, data) {
@@ -863,7 +867,10 @@ const routes = {
     const { scope } = await readBody(req);
     storageCache = null;
     if (scope === 'peers') return sendJson(res, 200, { ok: true, scope, ...db.resetPeerData() });
-    if (scope === 'pools') return sendJson(res, 200, { ok: true, scope, ...db.resetPoolHistory() });
+    if (scope === 'pools') {
+      if (stratumAuto.locked()) return sendJson(res, 409, { ok: false, error: AUTO_LOCKED });
+      return sendJson(res, 200, { ok: true, scope, ...db.resetPoolHistory() });
+    }
     return sendJson(res, 400, { error: 'scope must be "peers" or "pools"' });
   },
 
@@ -1032,6 +1039,7 @@ const routes = {
   // stays ticked. Remove in the table keeps them too; "Reset pool history" deletes.
   'POST /api/pools/catalog': async (req, res, url) => {
     const body = await readBody(req);
+    if (stratumAuto.locked()) return sendJson(res, 409, { ok: false, error: AUTO_LOCKED });
     const entry = poolCatalog.find(body.host, body.port);
     if (!entry) return sendJson(res, 400, { ok: false, error: 'not a pool on the list' });
     if (typeof body.enabled !== 'boolean') return sendJson(res, 400, { ok: false, error: 'enabled must be true or false' });
@@ -1064,6 +1072,31 @@ const routes = {
     return sendJson(res, 200, { ok: true, enabled: body.enabled, racing: enabledPools() });
   },
 
+  // "Find your fastest pool": the run, or when off what one would take.
+  'GET /api/pools/auto': async (req, res, url) => {
+    return sendJson(res, 200, stratumAuto.status());
+  },
+
+  // { on: true } starts a run (the race must be on), { on: false } ends it
+  // and keeps the pools racing now - "Use these" is the same.
+  'POST /api/pools/auto': async (req, res, url) => {
+    const { on } = await readBody(req);
+    if (typeof on !== 'boolean') return sendJson(res, 400, { ok: false, error: 'on must be true or false' });
+    try {
+      if (!on) {
+        stratumAuto.stop();
+      } else {
+        if (!stratumRace.isEnabled()) return sendJson(res, 409, { ok: false, error: 'switch Stratum Race on first' });
+        if (stratumAuto.readState().state === 'running') return sendJson(res, 409, { ok: false, error: 'already running' });
+        stratumAuto.start();
+      }
+    } catch (err) {
+      logger.error('find your fastest pool failed', { on, error: err.message });
+      return sendJson(res, 500, { ok: false, error: 'internal error' });
+    }
+    return sendJson(res, 200, { ok: true, state: stratumAuto.readState().state });
+  },
+
   'GET /api/pools': async (req, res, url) => {
     return sendJson(res, 200, queries.stratumRanking(poolRange(url.searchParams.get('range'))));
   },
@@ -1077,6 +1110,7 @@ const routes = {
     // single typo in this form. See lib/validate.js.
     const parsed = validatePool(body);
     if (!parsed.ok) return sendJson(res, 400, { error: parsed.error });
+    if (stratumAuto.locked()) return sendJson(res, 409, { ok: false, error: AUTO_LOCKED });
     // Every pool is a socket held open and a row per block; without a limit
     // the form could open them until the app ran out of either. Checked before
     // anything else, the name lookup included: a name that cannot be added is
@@ -1158,6 +1192,7 @@ const routes = {
 // ticking it again brings them back. Deleting is "Reset pool history" under
 // Data, on purpose (27.11.2026).
 async function poolRoute(req, res, id) {
+  if (stratumAuto.locked()) return sendJson(res, 409, { ok: false, error: AUTO_LOCKED });
   if (req.method === 'DELETE') {
     let removed;
     try {

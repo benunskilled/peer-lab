@@ -1373,8 +1373,13 @@ async function refreshPools() {
   // Only the newest answer is drawn: an older one landing last would show its
   // range's numbers under the button just chosen.
   const seq = ++poolsSeq;
-  const pools = await api(`/api/pools?range=${encodeURIComponent(range)}`);
+  const [pools, auto] = await Promise.all([
+    api(`/api/pools?range=${encodeURIComponent(range)}`),
+    // Without it the table is still the table: the run's card just stays as it was.
+    api('/api/pools/auto').catch(() => autoStatus),
+  ]);
   if (seq !== poolsSeq) return;
+  renderAuto(auto);
   renderPools(pools);
   refreshPoolPick();
 }
@@ -1528,34 +1533,156 @@ function localPool(host) {
     || /^(10\.|127\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(h);
 }
 
+// ---- Find your fastest pool (lib/stratum-auto.js) ----
+
+let autoStatus = null; // the last answer of /api/pools/auto
+const AUTO_ROLE = {
+  own: { icon: '🏠', why: 'Your pool: races all the way through' },
+  top: { icon: '★', why: 'One of the five fastest so far: stays until a faster one comes' },
+  probe: { icon: '↻', why: 'On trial: at least 20 blocks, then it stays or makes room' },
+};
+
+// "2 days 9 h", "5 h": the run is long, minutes would be noise.
+function fmtLong(ms) {
+  const h = Math.max(1, Math.round(ms / 3600000));
+  const d = Math.floor(h / 24);
+  const r = h % 24;
+  if (!d) return `${h} h`;
+  return `${d} ${d === 1 ? 'day' : 'days'}${r ? ` ${r} h` : ''}`;
+}
+
+function signedMs(ms) {
+  if (ms == null) return '-';
+  const n = Math.round(ms);
+  return `${n < 0 ? '−' : '+'}${Math.abs(n).toLocaleString('en-US')} ms`;
+}
+
+function renderAuto(s) {
+  if (!s) return;
+  autoStatus = s;
+  const on = s.state !== 'off';
+  const sec = document.getElementById('stratum-race');
+  sec.classList.toggle('auto-on', on);
+  sec.classList.toggle('auto-done', s.state === 'done');
+  const box = document.getElementById('auto-toggle');
+  if (box && document.activeElement !== box && !box.disabled && document.getElementById('auto-ask').hidden) box.checked = on;
+  const card = document.getElementById('auto-card');
+  card.hidden = !on;
+  if (!on) return;
+  const own = s.own ? `<b class="local-pool">${escapeHtml(s.own.label)}</b>` : null;
+  let html;
+  if (s.state === 'running') {
+    const where = own && s.of > 1 ? ` So far ${own} is <b>#${s.rank}</b> of ${s.of}.` : '';
+    html = `<div class="auto-head"><b>Testing pools · ${s.tested} of ${s.total}</b><span class="hint">about ${fmtLong(s.remainingMs)} left</span></div>
+      <progress max="${s.total}" value="${s.tested}"></progress>
+      <p class="hint">Watching only: the pools change by themselves.${where}</p>`;
+  } else {
+    const took = s.finishedAt && s.startedAt ? ` in ${fmtLong(s.finishedAt - s.startedAt)}` : '';
+    const head = own
+      ? `<p class="auto-big">${own} is #${s.rank} of ${s.of}</p>
+        <p class="hint">${s.faster} ${s.faster === 1 ? 'pool was' : 'pools were'} faster than yours, ${s.even} about even, ${s.slower} slower${s.silent ? `, ${s.silent} never sent work` : ''}.</p>`
+      : `<p class="hint">${s.silent ? `${s.silent} pools never sent work.` : ''}</p>`;
+    const list = s.fastest.map((p) => `<li>${pickFlag(p.country)} ${escapeHtml(p.name)}${p.vsOwnMs != null ? ` <span class="hint">${signedMs(p.vsOwnMs)} vs yours</span>` : ''}</li>`).join('');
+    const regions = Object.entries(s.byContinent).map(([c, n]) => `${escapeHtml(c)} <b>${escapeHtml(n)}</b>`).join(' · ');
+    html = `<div class="auto-head"><b>Done · ${s.total} pools tested${took}</b>${s.finishedAt ? `<span class="hint">finished ${fmtDuration(Date.now() - s.finishedAt)} ago</span>` : ''}</div>
+      ${head}
+      <p class="auto-sub">Fastest for your node</p>
+      <ol class="auto-top">${list}</ol>
+      ${regions ? `<p class="hint">By region: ${regions}</p>` : ''}
+      <div class="auto-btns"><button type="button" data-action="auto-use">Use these</button><button type="button" class="secondary" data-action="auto-again">Run again</button></div>`;
+  }
+  setHtml('auto-card', html);
+}
+
+// Switching it on asks first, with how long the run takes: after that one
+// can only watch.
+async function askAuto() {
+  const ask = document.getElementById('auto-ask');
+  let p = autoStatus;
+  if (!p || p.estimateMs == null) {
+    try { p = await api('/api/pools/auto'); } catch { p = null; }
+  }
+  const total = p ? p.total : null;
+  const est = p && p.estimateMs != null ? ` Takes about ${fmtLong(p.estimateMs)}.` : '';
+  document.getElementById('auto-ask-text').textContent = `Test all ${total || ''} pools?${est} You can only watch while it runs.`;
+  ask.hidden = false;
+}
+
+async function setAuto(on) {
+  const box = document.getElementById('auto-toggle');
+  box.disabled = true;
+  try {
+    await api('/api/pools/auto', { method: 'POST', body: JSON.stringify({ on }) });
+    showToast(on ? 'Testing every pool. The first ten connect within half a minute.' : 'Kept the pools racing now.', 'success');
+  } catch (err) {
+    showToast(`Could not change Find your fastest pool: ${err.message}`, 'error');
+  } finally {
+    box.disabled = false;
+    document.getElementById('auto-ask').hidden = true;
+    const s = await api('/api/pools/auto').catch(() => null);
+    if (s) { box.checked = s.state !== 'off'; renderAuto(s); }
+    refreshPools();
+  }
+}
+
+document.getElementById('auto-toggle').addEventListener('change', (e) => {
+  if (e.target.checked) {
+    // Not on before the answer: the box shows the question's outcome.
+    e.target.checked = false;
+    askAuto();
+  } else {
+    setAuto(false);
+  }
+});
+document.getElementById('auto-yes').addEventListener('click', () => setAuto(true));
+document.getElementById('auto-no').addEventListener('click', () => { document.getElementById('auto-ask').hidden = true; });
+document.getElementById('auto-card').addEventListener('click', (e) => {
+  const b = e.target.closest('button[data-action]');
+  if (!b) return;
+  if (b.dataset.action === 'auto-use') setAuto(false);
+  if (b.dataset.action === 'auto-again') askAuto();
+});
+
 function renderPools(pools) {
   // This table owns the enabled checkboxes, and a poll landing on a
   // just-clicked one puts it straight back.
   if (deferRender('pools', '#pool-table', () => renderPools(pools))) return;
   const tbody = document.querySelector('#pool-table tbody');
   if (!pools.length) {
-    tbody.innerHTML = '<tr><td colspan="10" class="hint">No pools yet - tick some under Choose pools, or add your own.</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="11" class="hint">No pools yet - tick some under Choose pools, or add your own.</td></tr>';
     foldSums();
     return;
   }
   // Remove on every pool, the list's too: out of the race and the table right
   // here, numbers kept - the same as an untick under "Choose pools" (27.11.2026).
-  tbody.innerHTML = pools.map((p) => `
+  // During "Find your fastest pool": each pool's part in the run, the local
+  // pool first, then the five, then the ones on trial.
+  const run = autoStatus && autoStatus.state === 'running' ? autoStatus : null;
+  const part = new Map(run ? run.pools.filter((r) => r.id != null).map((r) => [r.id, r]) : []);
+  const order = (p) => (localPool(p.host) ? 0 : part.get(p.id)?.status === 'top' ? 1 : part.has(p.id) ? 2 : 3);
+  const rows = run ? [...pools].sort((a, b) => order(a) - order(b) || (part.get(a.id)?.vsOwnMs ?? Infinity) - (part.get(b.id)?.vsOwnMs ?? Infinity)) : pools;
+  tbody.innerHTML = rows.map((p) => {
+    const r = part.get(p.id);
+    const role = !run ? '' : localPool(p.host) ? AUTO_ROLE.own : r ? AUTO_ROLE[r.status] : null;
+    const seen = r && r.status === 'probe' ? `${r.blocks || 0} of ${run.screenBlocks}` : p.seen;
+    return `
     <tr data-key="pool:${p.id}" tabindex="0" class="can-act${p.enabled ? '' : ' pool-off'}">
-      <td><b${localPool(p.host) ? ' class="local-pool"' : ''}>${escapeHtml(p.label)}</b>${localPool(p.host) ? ' <span class="off-tag local-tag">local</span>' : ''}${p.wonLastRace ? ' <span class="trophy" title="Won the most recent race">🏆</span>' : ''}${p.enabled ? '' : ' <span class="off-tag">Off</span>'}</td>
+      <td>${role ? `<span class="auto-role" title="${escapeHtml(role.why)}">${role.icon}</span>` : ''}<b${localPool(p.host) ? ' class="local-pool"' : ''}>${escapeHtml(p.label)}</b>${localPool(p.host) ? ' <span class="off-tag local-tag">local</span>' : ''}${p.wonLastRace ? ' <span class="trophy" title="Won the most recent race">🏆</span>' : ''}${p.enabled ? '' : ' <span class="off-tag">Off</span>'}</td>
       <td class="client">${escapeHtml(`${p.host}:${p.port}`)}</td>
-      <td><b>${p.wins}</b></td>
+      <td class="auto-col">${localPool(p.host) ? '–' : signedMs(r?.vsOwnMs)}</td>
+      <td class="pool-wins"><b>${p.wins}</b></td>
       <td>${fmtPct(p.winPct)}</td>
       <td>${fmtMs(p.lastMs)}</td>
       <td>${fmtMs(p.avgMs)}</td>
-      <td>${p.seen}</td>
+      <td>${seen}</td>
       <td>${p.misses}</td>
-      <td class="pool-enabled">
+      <td class="pool-enabled pool-act">
         <label class="switch-label"><input type="checkbox" data-action="toggle-pool" data-id="${p.id}" ${p.enabled ? 'checked' : ''} /><span class="sr-only">Enabled</span></label>
       </td>
-      <td><button class="secondary danger" data-action="delete-pool" data-id="${p.id}">Remove</button></td>
+      <td class="pool-act"><button class="secondary danger" data-action="delete-pool" data-id="${p.id}">Remove</button></td>
     </tr>
-  `).join('');
+  `;
+  }).join('');
   markOpenRow();
   foldSums();
 }

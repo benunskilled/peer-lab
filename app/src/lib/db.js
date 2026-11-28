@@ -262,6 +262,26 @@ CREATE TABLE IF NOT EXISTS stratum_observation (
 -- still need an index, and this one is already on every install.
 CREATE INDEX IF NOT EXISTS idx_stratum_obs_pool_latency ON stratum_observation(pool_id, latency_ms);
 
+-- "Find your fastest pool" (lib/stratum-auto.js): every listed pool in the
+-- test run, its place in it and, once tested, what it did. The run itself
+-- (running or done, since when, whose pool is "yours") is in meta.
+CREATE TABLE IF NOT EXISTS stratum_auto_pool (
+  host TEXT NOT NULL,
+  port INTEGER NOT NULL,
+  pool_id INTEGER,
+  status TEXT NOT NULL,          -- queued | probe | top | done
+  pos INTEGER NOT NULL DEFAULT 0,
+  joined_at INTEGER,
+  ended_at INTEGER,
+  early INTEGER NOT NULL DEFAULT 0,
+  blocks INTEGER,
+  misses INTEGER,
+  reports INTEGER,
+  score_ms REAL,
+  vs_own_ms REAL,
+  PRIMARY KEY (host, port)
+);
+
 CREATE TABLE IF NOT EXISTS meta (
   key TEXT PRIMARY KEY,
   value TEXT
@@ -585,6 +605,9 @@ function resetPoolHistory() {
     db.prepare(`DELETE FROM stratum_observation`).run();
     db.prepare(`DELETE FROM stratum_race`).run();
     db.prepare(`DELETE FROM stratum_pool WHERE chosen = 0`).run();
+    // The last "Find your fastest pool" result was made of those numbers.
+    // (Not while a run is on: the dashboard refuses the reset then.)
+    db.prepare(`DELETE FROM stratum_auto_pool`).run();
     // The race worker writes a race still being checked with Core later; this
     // tells it the race belongs to the history just thrown away.
     db.prepare(`INSERT INTO meta (key, value) VALUES ('stratum_reset_at', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`).run(String(Date.now()));

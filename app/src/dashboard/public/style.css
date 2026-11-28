@@ -1631,3 +1631,37 @@ details.card.panel summary::before { margin: 0 2px 0 1px; width: 6px; height: 6p
   .cc-filter { display: none; }
   .cc-select { display: block; }
 }
+
+/* Find your fastest pool (28.11.2026): the switch, the question before a
+   run, and the card while it runs and once it is done. While on, the owner
+   only watches: the choice of pools and the table's switches are hidden. */
+.auto-box { margin: 0 0 14px; padding-bottom: 12px; border-bottom: 1px solid var(--border); }
+.auto-ask { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 10px 0 0; padding: 10px 14px;
+  border: 1px solid var(--border); border-radius: 10px; background: var(--panel-2); font-size: 14px; }
+.auto-ask-btns { display: flex; gap: 8px; }
+.auto-card { margin: 10px 0 0; padding: 12px 14px; border: 1px solid var(--border); border-radius: 10px; background: var(--panel-2); }
+.auto-card p { margin: 6px 0 0; }
+.auto-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; font-size: 13px; }
+.auto-card progress { display: block; width: 100%; height: 6px; margin: 8px 0 0; border: 0; border-radius: 3px;
+  background: var(--border); appearance: none; -webkit-appearance: none; overflow: hidden; }
+.auto-card progress::-webkit-progress-bar { background: var(--border); border-radius: 3px; }
+.auto-card progress::-webkit-progress-value { background: var(--accent); border-radius: 3px; }
+.auto-card progress::-moz-progress-bar { background: var(--accent); border-radius: 3px; }
+.auto-card .auto-big { font-size: 20px; font-weight: 700; margin-top: 10px; }
+.auto-card .auto-sub { font-weight: 600; font-size: 13px; margin-top: 12px; }
+.auto-top { margin: 6px 0 0; padding-left: 22px; line-height: 1.45; }
+.auto-top li { margin: 6px 0; }
+.auto-btns { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.auto-role { display: inline-block; width: 1.4em; }
+#stratum-race:not(.auto-on) .auto-col,
+#stratum-race.auto-on .pool-act,
+#stratum-race.auto-on .pick-own,
+#stratum-race.auto-on #pool-pick,
+#stratum-race.auto-done #stratum-range,
+#stratum-race.auto-done .table-wrap { display: none; }
+/* A phone card holds four values: during a run "vs yours" takes the place of Wins (Win % says it too). */
+#stratum-race.auto-on .table-wrap.cards .pool-wins { display: none; }
+#stratum-race.auto-on .cards.cards #pool-table tr { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+@media (max-width: 359px) {
+  #stratum-race.auto-on .cards.cards #pool-table tr { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}

@@ -250,6 +250,20 @@
       <p class="hint" id="pool-no-miner" hidden>No miner needed: install a pool app on this Umbrel and race your own node against public pools.<br>
         Every pool app works right away, except DATUM: it needs a Bitcoin address first.</p>
       <div id="stratum-body">
+      <!-- "Find your fastest pool" (lib/stratum-auto.js): a test run over the
+           whole public list. While it is on the owner only watches; the choice
+           below and the table's switches are hidden. -->
+      <div class="auto-box">
+        <label class="switch-label" for="auto-toggle">
+          <input type="checkbox" id="auto-toggle" />
+          Find your fastest pool
+        </label>
+        <div class="auto-ask" id="auto-ask" hidden>
+          <span id="auto-ask-text"></span>
+          <span class="auto-ask-btns"><button type="button" id="auto-yes">Start</button><button type="button" class="secondary" id="auto-no">Cancel</button></span>
+        </div>
+        <div class="auto-card" id="auto-card" hidden></div>
+      </div>
       <!-- Your own pool first, above the list (27.11.2026): a pool app on this
            Umbrel, or any pool by hand. Below 128 rows it went unseen. -->
       <div class="pick-own">
@@ -313,17 +327,18 @@
             <tr>
               <th>Pool</th>
               <th data-drop="3">Host:Port</th>
-              <th title="How often this pool sent the first job for a new block">Wins</th>
+              <th class="auto-col" data-card="vs yours" title="How much sooner (−) or later (+) than your pool this pool's job came, on the same blocks of the test run">vs yours</th>
+              <th class="pool-wins" title="How often this pool sent the first job for a new block">Wins</th>
               <th title="Wins out of the blocks it was raced for">Win %</th>
               <th data-card="Last" title="How long after the first pool's job this pool's job came, for the newest block">Last block</th>
               <th data-card="Avg" title="How long after the first pool's job this pool's job came, on average over the range">Average</th>
               <th data-drop="1" title="New blocks this pool was raced for in the range">Seen</th>
               <th data-drop="1" title="Blocks it sent no job for within the race's time">Miss</th>
-              <th>Enabled</th>
-              <th></th>
+              <th class="pool-act">Enabled</th>
+              <th class="pool-act"></th>
             </tr>
           </thead>
-          <tbody><tr class="skeleton" aria-hidden="true"><td colspan="10"><i></i><i></i></td></tr><tr class="skeleton" aria-hidden="true"><td colspan="10"><i></i><i></i></td></tr><tr class="skeleton" aria-hidden="true"><td colspan="10"><i></i><i></i></td></tr></tbody>
+          <tbody><tr class="skeleton" aria-hidden="true"><td colspan="11"><i></i><i></i></td></tr><tr class="skeleton" aria-hidden="true"><td colspan="11"><i></i><i></i></td></tr><tr class="skeleton" aria-hidden="true"><td colspan="11"><i></i><i></i></td></tr></tbody>
         </table>
       </div>
       </div>

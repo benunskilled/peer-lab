@@ -21,6 +21,7 @@ const { canonical, encodings } = require('./lib/prevhash');
 const rpc = require('./lib/rpc');
 const live = require('./lib/stratum-live');
 const catalog = require('./lib/pool-catalog');
+const auto = require('./lib/stratum-auto');
 
 // Pools change through the dashboard. Since 26.11.2026 a tick in "Choose
 // pools" adds one and an untick deletes it - often, and a pool unticked kept
@@ -372,6 +373,18 @@ function writeRaceRows(race, { misses }) {
   }
 }
 
+// A finished race, written with its misses: "Find your fastest pool" then
+// moves on (lib/stratum-auto.js), and a pool it swapped is connected or
+// dropped now rather than on the next 30-second pass.
+function recordRace(race) {
+  writeRace(race, { misses: true });
+  try {
+    if (auto.step()) syncConnections();
+  } catch (err) {
+    logger.warn('find your fastest pool could not move on', { error: err.message });
+  }
+}
+
 /**
  * Does Core know the block this race was about?
  *
@@ -459,7 +472,7 @@ async function settleRace(race, attempt = 0) {
     });
     return undefined;
   }
-  if (known === true) return writeRace(race, { misses: true });
+  if (known === true) return recordRace(race);
   // Core has said it does not know this block: if the race is cut short
   // before it is asked again, it is not written (R-2611-05: a made-up hash
   // won a race that way, on switching off).
@@ -483,7 +496,7 @@ async function settleRace(race, attempt = 0) {
   }
   if (known === null && !race.unknownToCore) {
     logger.warn('Core could not be asked about a race\'s block - recorded unchecked', { prevhash: race.prevhash });
-    return writeRace(race, { misses: true });
+    return recordRace(race);
   }
   logger.warn('a pool sent a job for a block Core does not know - race not recorded', {
     prevhash: race.prevhash,

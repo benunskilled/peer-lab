@@ -50,4 +50,6 @@ function withRows(rows) {
   });
 }
 
-module.exports = { find, withRows, checked: data.checked, size: data.pools.length };
+const all = () => data.pools;
+
+module.exports = { find, withRows, all, checked: data.checked, size: data.pools.length };
