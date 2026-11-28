@@ -1402,6 +1402,7 @@ const TAG_WHY = {
   solo: 'Solo: whoever finds a block keeps it.',
   shared: "Shared: the pool's miners split the reward.",
   routed: 'Routed: the closest server is chosen for you, so where it stands is not fixed.',
+  relay: (pool) => `Relay: passes on ${pool}'s jobs from here, so you see what the extra hop costs.`,
 };
 // The tag sits inside the row's label: a tap on it must not tick the pool.
 document.getElementById('pool-pick-list').addEventListener('click', (e) => {
@@ -1446,7 +1447,7 @@ function renderPoolPick() {
   // A search looks through every pool, also from "Racing": it is how a new one is found.
   const kind = poolKind === 'racing' && q ? 'all' : poolKind;
   const pools = poolPick.pools.filter((p) => (kind === 'all' || (kind === 'racing' ? p.enabled : p.kind === kind))
-    && (!q || [p.name, p.host, p.region, pickCountry(p.country), p.routed ? 'routed' : ''].some((t) => t && t.toLowerCase().includes(q))));
+    && (!q || [p.name, p.host, p.region, pickCountry(p.country), p.routed ? 'routed' : '', p.relay ? 'relay ' + p.relay : ''].some((t) => t && t.toLowerCase().includes(q))));
   const racing = poolPick.racing;
   // Each tab says how many pools it holds, so opening on "Racing" does not
   // look like all there is.
@@ -1496,8 +1497,8 @@ function renderPoolPick() {
   const full = racing >= poolPick.max;
   setHtml('pool-pick-list', shown.length ? shown.map((p) => {
     const where = p.country ? [p.region, pickCountry(p.country)].filter(Boolean).join(', ') : 'closest server';
-    const tag = p.routed ? `${p.kind} · routed` : p.kind;
-    const why = [TAG_WHY[p.kind], p.routed ? TAG_WHY.routed : ''].filter(Boolean).join(' ');
+    const tag = p.relay ? `relay → ${p.relay}` : p.routed ? `${p.kind} · routed` : p.kind;
+    const why = p.relay ? TAG_WHY.relay(p.relay) : [TAG_WHY[p.kind], p.routed ? TAG_WHY.routed : ''].filter(Boolean).join(' ');
     const off = full && !p.enabled;
     return `<li><label class="${p.enabled ? 'on' : ''}"${off ? ` title="At most ${poolPick.max} pools race at once - switch one off first"` : ''}>
       <span class="n">${pickFlag(p.country)} ${escapeHtml(p.name)}</span>

@@ -1374,7 +1374,8 @@
    "country": "CN",
    "region": "Zhejiang",
    "kind": "shared",
-   "source": "https://pool.cn.com/btc-pool/"
+   "source": "https://pool.cn.com/btc-pool/",
+   "relay": "AntPool"
   },
   {
    "name": "Pool China relay 2 (AntPool)",
@@ -1383,7 +1384,8 @@
    "country": "MY",
    "region": "Selangor",
    "kind": "shared",
-   "source": "https://pool.cn.com/btc-pool/"
+   "source": "https://pool.cn.com/btc-pool/",
+   "relay": "AntPool"
   },
   {
    "name": "NTMiner relay (AntPool)",
@@ -1392,7 +1394,8 @@
    "country": "US",
    "region": "California",
    "kind": "shared",
-   "source": "https://www.ntminer.cn/act2.html"
+   "source": "https://www.ntminer.cn/act2.html",
+   "relay": "AntPool"
   },
   {
    "name": "NTMiner relay (ViaBTC)",
@@ -1401,7 +1404,8 @@
    "country": "US",
    "region": "California",
    "kind": "shared",
-   "source": "https://www.ntminer.cn/act2.html"
+   "source": "https://www.ntminer.cn/act2.html",
+   "relay": "ViaBTC"
   },
   {
    "name": "NonceWard",
@@ -1482,7 +1486,8 @@
    "country": "US",
    "region": "California",
    "kind": "shared",
-   "source": "https://www.minerhome.org/?page_id=10"
+   "source": "https://www.minerhome.org/?page_id=10",
+   "relay": "AntPool"
   },
   {
    "name": "QianJinQuan relay (AntPool)",
@@ -1491,7 +1496,8 @@
    "country": "US",
    "region": "California",
    "kind": "shared",
-   "source": "https://qianjinquan.com/53.html"
+   "source": "https://qianjinquan.com/53.html",
+   "relay": "AntPool"
   },
   {
    "name": "NTMiner relay (Poolin)",
@@ -1500,7 +1506,8 @@
    "country": "US",
    "region": "California",
    "kind": "shared",
-   "source": "https://www.ntminer.cn/act2.html"
+   "source": "https://www.ntminer.cn/act2.html",
+   "relay": "Poolin"
   },
   {
    "name": "Pool China relay 1 (Poolin)",
@@ -1509,7 +1516,8 @@
    "country": "CN",
    "region": "Zhejiang",
    "kind": "shared",
-   "source": "https://pool.cn.com/btc-pool/"
+   "source": "https://pool.cn.com/btc-pool/",
+   "relay": "Poolin"
   },
   {
    "name": "Pool China relay 2 (Poolin)",
@@ -1518,7 +1526,8 @@
    "country": "MY",
    "region": "Selangor",
    "kind": "shared",
-   "source": "https://pool.cn.com/btc-pool/"
+   "source": "https://pool.cn.com/btc-pool/",
+   "relay": "Poolin"
   },
   {
    "name": "EMCD RU",

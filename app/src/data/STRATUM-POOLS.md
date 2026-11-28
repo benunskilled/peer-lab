@@ -8,6 +8,7 @@ Public Bitcoin pools that send work to anyone over plain stratum V1 (TCP): they 
 
 - `name`: what the results table shows. Unique, so two servers of one pool can be told apart.
 - `country`, `region`: where the server address was on the day of checking, looked up by hand in Peer Lab's own `geo/` table, not what the pool says. `null` with `"routed": true` when the address picks the closest server for the user (a distributor in front of the pool, a different answer by location, or one anycast address) and so says nothing fixed about where the server is.
+- `relay`: for a relay, the name of the pool whose jobs it passes on (e.g. `"AntPool"`); `kind` is that pool's. The relay's own place is `country`/`region`, so the race shows what the extra hop costs from there.
 - `kind`: `solo` (the finder gets the block) or `shared`.
 - `source`: the pool's own page that lists the address.
 - `loginRefused`: the pool answers the login with "no" and sends jobs all the same. Only Braiins Pool (shared), on trial since 26.11.2026: a big name, kept while its jobs keep coming.
