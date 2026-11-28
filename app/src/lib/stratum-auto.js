@@ -148,7 +148,11 @@ function summary(lat, vs) {
  * Who the run would start with: the local pools, the ones already tested
  * (with the five best among them as the first "top"), and the queue.
  */
-function plan() {
+// Which pools a run tests: all on the list, or only solo or shared ones.
+const KINDS = ['all', 'solo', 'shared'];
+const ofKind = (kind) => (e) => kind === 'all' || (e && e.kind === kind);
+
+function plan(kind = 'all') {
   const rows = chosenRows();
   const own = rows.filter((r) => isLocalHost(r.host));
   const ownId = own.find((r) => r.enabled)?.id ?? own[0]?.id ?? null;
@@ -156,7 +160,7 @@ function plan() {
   const hist = historyOf(publicRows.map((r) => r.id), ownId);
   const all = publicRows
     .map((r) => ({ row: r, ...hist.get(r.id) }))
-    .filter((t) => t.blocks >= SCREEN_BLOCKS && catalog.find(t.row.host, t.row.port));
+    .filter((t) => t.blocks >= SCREEN_BLOCKS && ofKind(kind)(catalog.find(t.row.host, t.row.port)));
   // Usable ones first: a pool that never sends work does not start on top.
   all.sort((a, b) => (usable(b) - usable(a)) || compareRank(a, b));
   // One per listed pool: a 1.0 database may hold it in two spellings (review).
@@ -170,7 +174,7 @@ function plan() {
     tested.push(t);
   }
   const tops = tested.filter(usable).slice(0, TOP);
-  const queue = catalog.all().filter((p) => !done.has(`${p.host}:${p.port}`));
+  const queue = catalog.all().filter((p) => ofKind(kind)(p) && !done.has(`${p.host}:${p.port}`));
   return { rows, own, ownId, publicRows, tested, tops, queue };
 }
 
@@ -196,15 +200,23 @@ function estimateMs(queued, probeLeft) {
   return Math.round(Math.max(blocks, longest) * BLOCK_MS);
 }
 
+// What a run of each kind would take, for the question before it starts.
 function preview() {
-  const p = plan();
-  return { total: catalog.size, alreadyTested: p.tested.length, hasOwn: p.ownId != null, estimateMs: estimateMs(p.queue.length, []) };
+  const kinds = {};
+  let hasOwn = false;
+  for (const kind of KINDS) {
+    const p = plan(kind);
+    hasOwn = p.ownId != null;
+    kinds[kind] = { total: p.tested.length + p.queue.length, estimateMs: estimateMs(p.queue.length, []) };
+  }
+  return { total: kinds.all.total, estimateMs: kinds.all.estimateMs, hasOwn, kinds };
 }
 
 /** Starts a run. The owner's choice is replaced; every pool keeps its numbers. */
-function start(now = Date.now(), random = Math.random) {
+function start(now = Date.now(), random = Math.random, kind = 'all') {
+  if (!KINDS.includes(kind)) throw new Error(`unknown kind ${kind}`);
   return db.instance.transaction(() => {
-    const p = plan();
+    const p = plan(kind);
     db.instance.prepare('DELETE FROM stratum_auto_pool').run();
     const ins = db.instance.prepare(`INSERT INTO stratum_auto_pool
       (host, port, pool_id, status, pos, joined_at, ended_at, blocks, misses, reports, score_ms, vs_own_ms)
@@ -232,7 +244,7 @@ function start(now = Date.now(), random = Math.random) {
     // The five and the local pools race all the way through, a paused one too.
     for (const id of [...keep, ...p.own.map((r) => r.id)]) db.instance.prepare('UPDATE stratum_pool SET enabled = 1 WHERE id = ?').run(id);
     db.instance.prepare(`UPDATE stratum_auto_pool SET was_top = 1 WHERE status = 'top'`).run();
-    writeState({ state: 'running', startedAt: now, ownId: p.ownId, total: catalog.size });
+    writeState({ state: 'running', startedAt: now, ownId: p.ownId, kind });
     fill(now);
     return true;
   }).immediate();
@@ -437,6 +449,7 @@ function statusNow(now) {
   for (const p of best) if (p.continent && !byContinent[p.continent]) byContinent[p.continent] = p.name;
   return {
     state: s.state,
+    kind: s.kind || 'all',
     startedAt: s.startedAt,
     finishedAt: s.finishedAt || null,
     total: rows.length,
@@ -454,12 +467,12 @@ function statusNow(now) {
     byContinent,
     screenBlocks: SCREEN_BLOCKS,
     // For "Run again": how long the next run would take.
-    ...(s.state === 'done' ? (({ estimateMs, hasOwn }) => ({ estimateMs, hasOwn }))(preview()) : { estimateMs: null }),
+    ...(s.state === 'done' ? (({ estimateMs, hasOwn, kinds }) => ({ estimateMs, hasOwn, kinds }))(preview()) : { estimateMs: null }),
     pools,
   };
 }
 
 module.exports = {
-  start, stop, step, status, locked, preview, isLocalHost, queueOrder, continentOf, readState,
+  KINDS, start, stop, step, status, locked, preview, isLocalHost, queueOrder, continentOf, readState,
   TOP, PROBES, SCREEN_BLOCKS, GRACE_MS, BLOCK_MS, META_KEY,
 };

@@ -1536,6 +1536,10 @@ function localPool(host) {
 // ---- Find your fastest pool (lib/stratum-auto.js) ----
 
 let autoStatus = null; // the last answer of /api/pools/auto
+// Which pools the next run tests: all, solo or shared. Starts on all each time.
+let autoKind = 'all';
+let autoKinds = null; // what each would take, from the last answer
+const KIND_WORD = { all: '', solo: 'solo ', shared: 'shared ' };
 const AUTO_ROLE = {
   own: { icon: '🏠', why: 'Your pool: races all the way through' },
   top: { icon: '★', why: 'One of the five fastest so far: stays until a faster one comes' },
@@ -1577,7 +1581,7 @@ function renderAuto(s) {
     const lead = s.fastest[0];
     const where = own && s.of > 1 ? ` So far ${own} is <b>#${s.rank}</b> of ${s.of}.`
       : !own && lead ? ` Fastest so far: <b>${escapeHtml(lead.name)}</b>.` : '';
-    html = `<div class="auto-head"><b>Testing pools · ${s.tested} of ${s.total}</b><span class="hint">about ${fmtLong(s.remainingMs)} left</span></div>
+    html = `<div class="auto-head"><b>Testing ${KIND_WORD[s.kind] || ''}pools · ${s.tested} of ${s.total}</b><span class="hint">about ${fmtLong(s.remainingMs)} left</span></div>
       <progress max="${s.total}" value="${s.tested}"></progress>
       <p class="hint">Watching only: the pools change by themselves.${where}</p>`;
   } else {
@@ -1588,7 +1592,7 @@ function renderAuto(s) {
       : `<p class="hint">No local pool to compare with: ranked by how soon after the first job each pool's came.${s.silent ? ` ${s.silent} pools never sent work.` : ''}</p>`;
     const list = s.fastest.map((p) => `<li>${pickFlag(p.country)} ${escapeHtml(p.name)}${own && p.vsOwnMs != null ? ` <span class="hint">${signedMs(p.vsOwnMs)} vs yours</span>` : !own && p.scoreMs != null ? ` <span class="hint">avg ${fmtMs(p.scoreMs)}</span>` : ''}</li>`).join('');
     const regions = Object.entries(s.byContinent).map(([c, n]) => `${escapeHtml(c)} <b>${escapeHtml(n)}</b>`).join(' · ');
-    html = `<div class="auto-head"><b>Done · ${s.total} pools tested${took}</b>${s.finishedAt ? `<span class="hint">finished ${fmtDuration(Date.now() - s.finishedAt)} ago</span>` : ''}</div>
+    html = `<div class="auto-head"><b>Done · ${s.total} ${KIND_WORD[s.kind] || ''}pools tested${took}</b>${s.finishedAt ? `<span class="hint">finished ${fmtDuration(Date.now() - s.finishedAt)} ago</span>` : ''}</div>
       ${head}
       <p class="auto-sub">Fastest for your node</p>
       <ol class="auto-top">${list}</ol>
@@ -1603,24 +1607,42 @@ function renderAuto(s) {
 async function askAuto() {
   const ask = document.getElementById('auto-ask');
   let p = autoStatus;
-  if (!p || p.estimateMs == null) {
+  if (!p || !p.kinds) {
     try { p = await api('/api/pools/auto'); } catch { p = null; }
   }
-  const total = p ? p.total : null;
-  const est = p && p.estimateMs != null ? ` Takes about ${fmtLong(p.estimateMs)}.` : '';
+  autoKinds = p && p.kinds;
+  autoKind = 'all';
+  autoAsk = p;
+  drawAsk();
+  ask.hidden = false;
+}
+
+let autoAsk = null;
+function drawAsk() {
+  const p = autoAsk;
+  const k = autoKinds && autoKinds[autoKind];
+  setHtml('auto-kind', autoKinds ? ['all', 'solo', 'shared'].map((kind) =>
+    `<button type="button" data-auto-kind="${kind}" class="${kind === autoKind ? 'on' : ''}" aria-pressed="${kind === autoKind}">${kind[0].toUpperCase()}${kind.slice(1)} <b>${autoKinds[kind].total}</b></button>`).join('') : '');
+  const est = k ? ` Takes about ${fmtLong(k.estimateMs)}.` : '';
   // A pool app on this Umbrel that is not racing: said before the run starts,
   // so it is compared against. Nothing when there is none to add.
   const found = `${localPoolsFound.join(', ')} ${localPoolsFound.length === 1 ? 'is' : 'are'} on this Umbrel: add it above to see where it stands.`;
   const own = p && p.hasOwn === false && localPoolsFound.length ? `<br><b>${escapeHtml(found)}</b>` : '';
-  document.getElementById('auto-ask-text').innerHTML = `${escapeHtml(`Test all ${total || ''} pools?${est} You can only watch while it runs.`)}${own}`;
-  ask.hidden = false;
+  document.getElementById('auto-ask-text').innerHTML = `${escapeHtml(`${est.trim()} You can only watch while it runs.`)}${own}`;
 }
+
+document.getElementById('auto-kind').addEventListener('click', (e) => {
+  const b = e.target.closest('button[data-auto-kind]');
+  if (!b) return;
+  autoKind = b.dataset.autoKind;
+  drawAsk();
+});
 
 async function setAuto(on) {
   const box = document.getElementById('auto-toggle');
   box.disabled = true;
   try {
-    await api('/api/pools/auto', { method: 'POST', body: JSON.stringify({ on }) });
+    await api('/api/pools/auto', { method: 'POST', body: JSON.stringify(on ? { on, kind: autoKind } : { on }) });
     showToast(on ? 'Testing every pool. The first ten connect within half a minute.' : 'Kept the pools racing now.', 'success');
   } catch (err) {
     showToast(`Could not change Find your fastest pool: ${err.message}`, 'error');

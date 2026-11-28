@@ -249,6 +249,34 @@ test('the estimate: every listed pool for 20 blocks, ten at a time', () => {
   assert.equal(p.estimateMs, Math.round((list.length * auto.SCREEN_BLOCKS / auto.PROBES) * auto.BLOCK_MS));
 });
 
+test('a run of solo or shared pools tests only those', async () => {
+  reset();
+  const shared = list.find((p) => p.kind === 'shared');
+  addPool(shared.name, shared.host, shared.port, 1);
+  const solo = list.filter((p) => p.kind === 'solo').length;
+  const pv = auto.preview();
+  assert.equal(pv.kinds.solo.total, solo);
+  assert.equal(pv.kinds.shared.total + pv.kinds.solo.total, list.length);
+  assert.equal(pv.kinds.solo.estimateMs, Math.round(solo * auto.SCREEN_BLOCKS / auto.PROBES * auto.BLOCK_MS));
+  auto.start(0, () => 0.5, 'solo');
+  const all = db.instance.prepare('SELECT host, port FROM stratum_auto_pool').all();
+  assert.equal(all.length, solo);
+  const kindOf = (h, p) => list.find((x) => x.host === h && x.port === p).kind;
+  assert.ok(all.every((r) => kindOf(r.host, r.port) === 'solo'));
+  assert.ok(!racing().some((r) => r.host === shared.host), 'a shared pool is out of a solo run');
+  const s = auto.status(1);
+  assert.equal(s.kind, 'solo');
+  assert.equal(s.total, solo);
+  assert.throws(() => auto.start(0, Math.random, 'pps'));
+  auto.stop();
+  toggle.setEnabled(true);
+  assert.equal((await api('/api/pools/auto', { on: true, kind: 'pps' })).status, 400);
+  assert.equal((await api('/api/pools/auto', { on: true, kind: 'shared' })).body.state, 'running');
+  assert.equal(auto.status().total, list.length - solo);
+  auto.stop();
+  toggle.setEnabled(false);
+});
+
 test('the queue goes round the world', () => {
   const order = auto.queueOrder(list.slice(), () => 0.3).slice(0, 6).map((p) => auto.continentOf(p.country));
   assert.equal(new Set(order).size, 6);

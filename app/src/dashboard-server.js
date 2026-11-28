@@ -1077,18 +1077,19 @@ const routes = {
     return sendJson(res, 200, stratumAuto.status());
   },
 
-  // { on: true } starts a run (the race must be on), { on: false } ends it
+  // { on: true, kind } starts a run over all, solo or shared pools (the race must be on), { on: false } ends it
   // and keeps the pools racing now - "Use these" is the same.
   'POST /api/pools/auto': async (req, res, url) => {
-    const { on } = await readBody(req);
+    const { on, kind = 'all' } = await readBody(req);
     if (typeof on !== 'boolean') return sendJson(res, 400, { ok: false, error: 'on must be true or false' });
+    if (!stratumAuto.KINDS.includes(kind)) return sendJson(res, 400, { ok: false, error: 'kind must be all, solo or shared' });
     try {
       if (!on) {
         stratumAuto.stop();
       } else {
         if (!stratumRace.isEnabled()) return sendJson(res, 409, { ok: false, error: 'switch Stratum Race on first' });
         if (stratumAuto.readState().state === 'running') return sendJson(res, 409, { ok: false, error: 'already running' });
-        stratumAuto.start();
+        stratumAuto.start(Date.now(), Math.random, kind);
       }
     } catch (err) {
       logger.error('find your fastest pool failed', { on, error: err.message });
