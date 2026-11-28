@@ -84,7 +84,7 @@ test('start: the local pool stays, the rest of the choice goes, ten listed pools
   const s = auto.status(0);
   assert.equal(s.state, 'running');
   assert.equal(s.total, list.length);
-  assert.equal(s.own.label, 'GoBrrr');
+  assert.equal(s.own, null, 'no yardstick before its first job in the run');
   // Every row kept: the numbers stay for later.
   assert.equal(db.instance.prepare(`SELECT chosen FROM stratum_pool WHERE host = 'pool.example.org'`).get().chosen, 0);
 });
@@ -211,6 +211,28 @@ test('without a local pool the run still finds the fastest, by their average', (
   assert.equal(s.rank, null);
   assert.deepEqual(s.fastest.map((p) => p.id), first.slice(0, 5), 'the five fastest, fastest first');
   assert.ok(s.fastest.every((p) => p.vsOwnMs == null && p.scoreMs != null));
+});
+
+test('review: one pool in two spellings, a paused local pool, and a missing row', () => {
+  reset();
+  const own = addPool('GoBrrr', 'gobrrr', 3333);
+  db.instance.prepare('UPDATE stratum_pool SET enabled = 0 WHERE id = ?').run(own);
+  const e = list[3];
+  const a = addPool(e.name, e.host, e.port, 1);
+  const b = addPool(e.name, e.host.toUpperCase(), e.port, 1);
+  for (let k = 1; k <= 20; k += 1) block(-k * 10 * MIN, (id) => (id === a ? 10 : id === b ? 20 : undefined));
+  assert.doesNotThrow(() => auto.start(0, () => 0.5));
+  assert.equal(rows('top').length, 1, 'the better spelling is on top, once');
+  assert.equal(db.instance.prepare('SELECT enabled FROM stratum_pool WHERE id = ?').get(own).enabled, 1, 'a local pool races through');
+  // The own pool sends nothing in the run: no "#1 of ..." without a yardstick.
+  const probe = rows('probe')[0].pool_id;
+  for (let i = 1; i <= 5; i += 1) block(i * 10 * MIN, (id) => (id === own ? undefined : id === probe ? (i === 3 ? undefined : 100) : 200));
+  const st = auto.status(60 * MIN);
+  assert.equal(st.own, null);
+  assert.equal(st.rank, null);
+  const p = st.pools.find((x) => x.id === probe);
+  assert.equal(p.misses, 1, 'the block with no row is a miss for the sieve');
+  assert.equal(Math.round(p.scoreMs), 100, 'but not an 8 s time in the average');
 });
 
 test('the estimate: every listed pool for 20 blocks, ten at a time', () => {

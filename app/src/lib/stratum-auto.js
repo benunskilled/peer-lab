@@ -157,19 +157,39 @@ function plan() {
   const ownId = own.find((r) => r.enabled)?.id ?? own[0]?.id ?? null;
   const publicRows = rows.filter((r) => !isLocalHost(r.host));
   const hist = historyOf(publicRows.map((r) => r.id), ownId);
-  const tested = publicRows
+  const all = publicRows
     .map((r) => ({ row: r, ...hist.get(r.id) }))
     .filter((t) => t.blocks >= SCREEN_BLOCKS && catalog.find(t.row.host, t.row.port));
-  tested.sort((a, b) => rankValue(a) - rankValue(b));
-  const done = new Set(tested.map((t) => catalog.find(t.row.host, t.row.port)).map((p) => `${p.host}:${p.port}`));
+  // Usable ones first: a pool that never sends work does not start on top.
+  all.sort((a, b) => (usable(b) - usable(a)) || compareRank(a, b));
+  // One per listed pool: a 1.0 database may hold it in two spellings (review).
+  const done = new Set();
+  const tested = [];
+  for (const t of all) {
+    const e = catalog.find(t.row.host, t.row.port);
+    const k = `${e.host}:${e.port}`;
+    if (done.has(k)) continue;
+    done.add(k);
+    tested.push(t);
+  }
+  const tops = tested.filter(usable).slice(0, TOP);
   const queue = catalog.all().filter((p) => !done.has(`${p.host}:${p.port}`));
-  return { rows, own, ownId, publicRows, tested, queue };
+  return { rows, own, ownId, publicRows, tested, tops, queue };
 }
 
-function rankValue(p) {
-  if (p.vsOwnMs != null) return p.vsOwnMs;
-  return p.scoreMs ?? Infinity;
+// One order for all: the paired gap to the own pool where there is one
+// (those first), else how far behind the first job on average. The two are
+// on different scales and are never compared with each other (review).
+function compareRank(a, b) {
+  const av = a.vsOwnMs != null;
+  const bv = b.vsOwnMs != null;
+  if (av && bv) return a.vsOwnMs - b.vsOwnMs;
+  if (av !== bv) return av ? -1 : 1;
+  return (a.scoreMs ?? Infinity) - (b.scoreMs ?? Infinity);
 }
+
+// Sent work for at least half the blocks it had.
+const usable = (st) => st.blocks > 0 && st.misses * 2 < st.blocks;
 
 // Blocks to go, as a time: what the probes still need and the queue at the
 // blocks a pool has taken so far (20 until there is something to go by).
@@ -193,11 +213,13 @@ function start(now = Date.now(), random = Math.random) {
     const ins = db.instance.prepare(`INSERT INTO stratum_auto_pool
       (host, port, pool_id, status, pos, joined_at, ended_at, blocks, misses, reports, score_ms, vs_own_ms)
       VALUES (@host, @port, @pool_id, @status, @pos, @joined_at, @ended_at, @blocks, @misses, @reports, @score_ms, @vs_own_ms)`);
-    p.tested.forEach((t, i) => {
+    const topSet = new Set(p.tops);
+    p.tested.forEach((t) => {
       const entry = catalog.find(t.row.host, t.row.port);
+      const top = topSet.has(t);
       ins.run({
-        host: entry.host, port: entry.port, pool_id: t.row.id, status: i < TOP ? 'top' : 'done', pos: 0,
-        joined_at: i < TOP ? now : null, ended_at: i < TOP ? null : now,
+        host: entry.host, port: entry.port, pool_id: t.row.id, status: top ? 'top' : 'done', pos: 0,
+        joined_at: top ? now : null, ended_at: top ? null : now,
         blocks: t.blocks, misses: t.misses, reports: t.reports, score_ms: t.scoreMs, vs_own_ms: t.vsOwnMs,
       });
     });
@@ -208,10 +230,12 @@ function start(now = Date.now(), random = Math.random) {
       });
     });
     // Out of the race: every public pool that is not one of the five.
-    const keep = new Set(p.tested.slice(0, TOP).map((t) => t.row.id));
+    const keep = new Set(p.tops.map((t) => t.row.id));
     const out = db.instance.prepare('UPDATE stratum_pool SET chosen = 0, enabled = 0 WHERE id = ?');
     for (const r of p.publicRows) if (!keep.has(r.id)) out.run(r.id);
-    for (const id of keep) db.instance.prepare('UPDATE stratum_pool SET enabled = 1 WHERE id = ?').run(id);
+    // The five and the local pools race all the way through, a paused one too.
+    for (const id of [...keep, ...p.own.map((r) => r.id)]) db.instance.prepare('UPDATE stratum_pool SET enabled = 1 WHERE id = ?').run(id);
+    db.instance.prepare(`UPDATE stratum_auto_pool SET was_top = 1 WHERE status = 'top'`).run();
     writeState({ state: 'running', startedAt: now, ownId: p.ownId, total: catalog.size });
     fill(now);
     return true;
@@ -272,24 +296,37 @@ function chancesOf(entry, races) {
 
 const timeIn = (race, poolId) => race.ms.get(poolId) ?? missMs();
 
+// A block a pool had a row for: sent its job (the time) or not (a miss,
+// counted as the whole window). A block with no row at all - the worker
+// writes none for a pool that was reconnecting or not yet ready - counts as
+// a miss for the sieve, so a pool that never connects goes, but stays out of
+// the averages: one blip as 8 s would outweigh the 25 ms that decide (review).
 function statsOf(entry, races, ownId) {
   const mine = chancesOf(entry, races);
-  const lat = mine.map((r) => timeIn(r, entry.pool_id));
+  const lat = [];
   const vs = [];
-  if (ownId != null && ownId !== entry.pool_id) {
-    for (const r of mine) {
+  let absent = 0;
+  for (const r of mine) {
+    if (!r.ms.has(entry.pool_id)) {
+      absent += 1;
+      continue;
+    }
+    const ms = timeIn(r, entry.pool_id);
+    lat.push(ms);
+    if (ownId != null && ownId !== entry.pool_id) {
       const own = r.ms.get(ownId);
-      if (own != null) vs.push(timeIn(r, entry.pool_id) - own);
+      if (own != null) vs.push(ms - own);
     }
   }
-  return { races: mine, ...summary(lat, vs) };
+  const sum = summary(lat, vs);
+  return { races: mine, ...sum, blocks: mine.length, misses: sum.misses + absent };
 }
 
 // A probe against one of the five, on the blocks both had: the mean of
 // (probe - top) and on how many blocks.
 function against(probe, top, races) {
   const theirs = new Set(chancesOf(top, races));
-  const both = chancesOf(probe, races).filter((r) => theirs.has(r));
+  const both = chancesOf(probe, races).filter((r) => theirs.has(r) && r.ms.has(probe.pool_id) && r.ms.has(top.pool_id));
   if (!both.length) return { diff: null, n: 0, behind: [] };
   const d = both.map((r) => timeIn(r, probe.pool_id) - timeIn(r, top.pool_id));
   return { diff: d.reduce((a, b) => a + b, 0) / d.length, n: d.length, behind: d };
@@ -322,7 +359,7 @@ function step(now = Date.now()) {
       let worst = null;
       for (const t of tops) {
         const st = statsOf(t, races, s.ownId);
-        if (!worst || rankValue(st) > rankValue(worst.st)) worst = { t, st };
+        if (!worst || compareRank(st, worst.st) > 0) worst = { t, st };
       }
       return worst && worst.t;
     };
@@ -339,21 +376,22 @@ function step(now = Date.now()) {
         if (silent || slow) leave(p, 1);
         continue;
       }
-      const usable = st.misses * 2 < n;
+      const ok = usable(st);
+      const promote = db.instance.prepare(`UPDATE stratum_auto_pool SET status = 'top', was_top = 1 WHERE host = ? AND port = ?`);
       if (tops.length < TOP) {
-        if (usable) {
-          db.instance.prepare(`UPDATE stratum_auto_pool SET status = 'top' WHERE host = ? AND port = ?`).run(p.host, p.port);
+        if (ok) {
+          promote.run(p.host, p.port);
           tops = [...tops, { ...p, status: 'top' }];
         } else leave(p);
         continue;
       }
-      if (usable && cmp.diff != null && cmp.diff <= -PROMOTE_MS) {
-        db.instance.prepare(`UPDATE stratum_auto_pool SET status = 'top' WHERE host = ? AND port = ?`).run(p.host, p.port);
+      if (ok && cmp.diff != null && cmp.diff <= -PROMOTE_MS) {
+        promote.run(p.host, p.port);
         tops = tops.filter((t) => t !== w).concat({ ...p, status: 'top' });
         leave(w);
         continue;
       }
-      if (usable && n < MAX_BLOCKS && (cmp.diff == null || Math.abs(cmp.diff) < PROMOTE_MS)) continue;
+      if (ok && n < MAX_BLOCKS && (cmp.diff == null || Math.abs(cmp.diff) < PROMOTE_MS)) continue;
       leave(p);
     }
 
@@ -374,8 +412,12 @@ function step(now = Date.now()) {
   }).immediate();
 }
 
-/** The run as the page shows it. */
+/** The run as the page shows it, read in one go (review: a step between reads). */
 function status(now = Date.now()) {
+  return db.instance.transaction(() => statusNow(now))();
+}
+
+function statusNow(now) {
   const s = readState();
   if (s.state === 'off') return { state: 'off', ...preview() };
   const races = runRaces(s.startedAt);
@@ -409,15 +451,19 @@ function status(now = Date.now()) {
     // A top from before the run keeps its earlier numbers until it has new ones.
     if (st && !st.blocks) Object.assign(p, { blocks: e.blocks, misses: e.misses, reports: e.reports, scoreMs: e.score_ms, vsOwnMs: e.vs_own_ms });
     if (e.status === 'probe') probeLeft.push(Math.max(0, SCREEN_BLOCKS - (p.blocks || 0)));
-    if (e.status === 'done' && e.joined_at != null && !(e.ended_at === e.joined_at)) finished.push(e.blocks || 0);
+    // How long a trial took, for the estimate: not a top's time on top.
+    if (e.status === 'done' && e.joined_at != null && e.ended_at !== e.joined_at && !e.was_top) finished.push(e.blocks || 0);
     pools.push(p);
   }
   const measured = pools.filter((p) => p.blocks && p.reports);
+  // A local pool that has not sent a job in the run (paused, down) is no
+  // yardstick: then it is as if there were none (review).
+  const ownSeen = own && measured.some((p) => p.vsOwnMs != null) ? own : null;
   const faster = measured.filter((p) => p.vsOwnMs != null && p.vsOwnMs < -EVEN_MS).length;
   const even = measured.filter((p) => p.vsOwnMs != null && Math.abs(p.vsOwnMs) <= EVEN_MS).length;
   const slower = measured.filter((p) => p.vsOwnMs != null && p.vsOwnMs > EVEN_MS).length;
   const rank = measured.filter((p) => p.vsOwnMs != null && p.vsOwnMs < 0).length + 1;
-  const best = [...measured].sort((a, b) => rankValue(a) - rankValue(b));
+  const best = [...measured].sort(compareRank);
   const byContinent = {};
   for (const p of best) if (p.continent && !p.early && !byContinent[p.continent]) byContinent[p.continent] = p.name;
   return {
@@ -428,9 +474,9 @@ function status(now = Date.now()) {
     tested: rows.length - queued - probeLeft.length,
     queued,
     remainingMs: s.state === 'running' ? estimateMs(queued, probeLeft, finished) : 0,
-    own: own ? { id: own.id, label: own.label } : null,
-    rank: own ? rank : null,
-    of: measured.length + (own ? 1 : 0),
+    own: ownSeen ? { id: ownSeen.id, label: ownSeen.label } : null,
+    rank: ownSeen ? rank : null,
+    of: measured.length + (ownSeen ? 1 : 0),
     faster,
     even,
     slower,
@@ -439,7 +485,7 @@ function status(now = Date.now()) {
     byContinent,
     screenBlocks: SCREEN_BLOCKS,
     // For "Run again": how long the next run would take.
-    ...(s.state === 'done' ? { estimateMs: preview().estimateMs, hasOwn: Boolean(own) } : { estimateMs: null }),
+    ...(s.state === 'done' ? (({ estimateMs, hasOwn }) => ({ estimateMs, hasOwn }))(preview()) : { estimateMs: null }),
     pools,
   };
 }
