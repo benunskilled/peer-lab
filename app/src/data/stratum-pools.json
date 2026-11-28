@@ -1537,6 +1537,51 @@
    "region": "Moscow",
    "kind": "shared",
    "source": "https://help.emcd.io/en/articles/16613290-how-to-connect-to-the-emcd-pool-and-start-mining-bitcoin-btc"
+  },
+  {
+   "name": "SoloHash Singapore",
+   "host": "solo-sg.solohash.co.uk",
+   "port": 3333,
+   "country": "SG",
+   "region": null,
+   "kind": "solo",
+   "source": "https://solohash.co.uk/getting-started"
+  },
+  {
+   "name": "DRPool",
+   "host": "solo.drminer.xyz",
+   "port": 3333,
+   "country": "DE",
+   "region": "Hesse",
+   "kind": "solo",
+   "source": "https://solo.drminer.xyz/api/v1/coins/btc"
+  },
+  {
+   "name": "PowerMining",
+   "host": "pool.powermining.io",
+   "port": 3333,
+   "country": "DE",
+   "region": "Hesse",
+   "kind": "solo",
+   "source": "https://pool.powermining.io/"
+  },
+  {
+   "name": "Go Brrr Pool",
+   "host": "pool.gobrrr.me",
+   "port": 3333,
+   "country": "AT",
+   "region": "Vienna",
+   "kind": "solo",
+   "source": "https://pool.gobrrr.me/"
+  },
+  {
+   "name": "Parasite US Los Angeles",
+   "host": "lax.parasite.wtf",
+   "port": 42069,
+   "country": "US",
+   "region": "California",
+   "kind": "shared",
+   "source": "https://lax.parasite.wtf/"
   }
  ]
 }
