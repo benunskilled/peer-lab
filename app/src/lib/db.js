@@ -273,7 +273,6 @@ CREATE TABLE IF NOT EXISTS stratum_auto_pool (
   pos INTEGER NOT NULL DEFAULT 0,
   joined_at INTEGER,
   ended_at INTEGER,
-  early INTEGER NOT NULL DEFAULT 0,
   was_top INTEGER NOT NULL DEFAULT 0,
   blocks INTEGER,
   misses INTEGER,

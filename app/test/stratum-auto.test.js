@@ -89,19 +89,22 @@ test('start: the local pool stays, the rest of the choice goes, ten listed pools
   assert.equal(db.instance.prepare(`SELECT chosen FROM stratum_pool WHERE host = 'pool.example.org'`).get().chosen, 0);
 });
 
-test('a probe that sends nothing goes after five blocks, and the next takes its place', () => {
+test('a probe that sends nothing still gets its 20 blocks, then goes, and the next takes its place', () => {
   reset();
   const own = addPool('GoBrrr', 'gobrrr', 3333);
   auto.start(0, () => 0.5);
   const dead = rows('probe')[0].pool_id;
-  for (let i = 1; i <= 4; i += 1) block(i * 10 * MIN, (id) => (id === dead ? undefined : id === own ? 100 : 200));
-  assert.equal(auto.step(45 * MIN), false);
-  block(50 * MIN, (id) => (id === dead ? undefined : id === own ? 100 : 200));
-  assert.equal(auto.step(51 * MIN), true);
+  for (let i = 1; i <= 19; i += 1) {
+    block(i * 10 * MIN, (id) => (id === dead ? undefined : id === own ? 100 : 200));
+    auto.step(i * 10 * MIN + 1);
+  }
+  assert.equal(db.instance.prepare('SELECT status FROM stratum_auto_pool WHERE pool_id = ?').get(dead).status, 'probe', 'no one goes early');
+  block(200 * MIN, (id) => (id === dead ? undefined : id === own ? 100 : 200));
+  assert.equal(auto.step(201 * MIN), true);
   const gone = db.instance.prepare('SELECT * FROM stratum_auto_pool WHERE pool_id = ?').get(dead);
   assert.equal(gone.status, 'done');
-  assert.equal(gone.early, 1);
-  assert.equal(gone.misses, 5);
+  assert.equal(gone.blocks, 20);
+  assert.equal(gone.misses, 20);
   assert.equal(rows('probe').length, auto.PROBES, 'its place is filled');
   assert.ok(!racing().some((p) => p.id === dead));
 });
@@ -135,26 +138,30 @@ test('after 20 blocks the first probes fill the five; a clearly faster one repla
   assert.equal(db.instance.prepare('SELECT status FROM stratum_auto_pool WHERE pool_id = ?').get(out).status, 'done');
 });
 
-test('too close to call: kept to 40 blocks, then let go', () => {
+test('every pool is measured on its own 20 blocks only; a tie does not take a place', () => {
   reset();
   addPool('GoBrrr', 'gobrrr', 3333);
   auto.start(0, () => 0.5);
-  // Everyone the same: the first five fill the top after 20, the other five
-  // tie with them and stay on until 40.
   let i = 0;
-  const run = (n) => {
+  const run = (n, ms) => {
     for (let k = 0; k < n; k += 1) {
       i += 1;
-      block(i * 10 * MIN, () => 100);
+      block(i * 10 * MIN, ms);
       auto.step(i * 10 * MIN + 1);
     }
   };
-  run(20);
-  const tied = rows('probe').slice(0, 5).map((p) => p.pool_id);
-  run(19);
-  for (const id of tied) assert.equal(db.instance.prepare('SELECT status FROM stratum_auto_pool WHERE pool_id = ?').get(id).status, 'probe');
-  run(1);
-  for (const id of tied) assert.equal(db.instance.prepare('SELECT status FROM stratum_auto_pool WHERE pool_id = ?').get(id).status, 'done');
+  run(20, () => 100);
+  const tops = rows('top');
+  assert.equal(tops.length, 5);
+  assert.ok(tops.every((t) => t.blocks === 20));
+  const tied = rows('done').map((d) => d.pool_id);
+  assert.equal(tied.length, 5, 'the other five tied with the five and went after 20');
+  // The five race on; their numbers stay those of their 20 test blocks.
+  run(25, () => 300);
+  for (const t of rows('top')) {
+    assert.equal(t.blocks, 20);
+    assert.equal(Math.round(t.score_ms), 100);
+  }
 });
 
 test('the run ends when every listed pool is tested: local pool and the five keep racing', () => {
