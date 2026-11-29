@@ -1,8 +1,8 @@
 'use strict';
 
-// "Find your fastest pool" (lib/stratum-auto.js): the test run over the
-// public list, moved on block by block, and the dashboard locking the pools
-// while it is on.
+// "Find your fastest pool" (lib/stratum-auto.js): every listed pool tested
+// the same 20 blocks, timed after Core's announcement, and the dashboard
+// locking the pools while it is on.
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -35,30 +35,33 @@ test.after(() => {
   fs.rmSync(tmpDir, { recursive: true, force: true });
 });
 
-async function api(pathname, body) {
+async function api(pathname, body, method = 'POST') {
   const res = await fetch(`${baseUrl}${pathname}`, body === undefined ? {} : {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+    method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
   });
   return { status: res.status, body: await res.json().catch(() => null) };
 }
 
 function reset() {
-  for (const t of ['stratum_observation', 'stratum_race', 'stratum_pool', 'stratum_auto_pool']) db.instance.prepare(`DELETE FROM ${t}`).run();
+  for (const t of ['stratum_observation', 'stratum_race', 'relay_race', 'stratum_pool', 'stratum_auto_pool']) db.instance.prepare(`DELETE FROM ${t}`).run();
   auto.stop();
 }
 
-function addPool(label, host, port, isDefault = 0) {
+function addPool(label, host, port, isDefault = 0, enabled = 1) {
   return Number(db.instance
-    .prepare('INSERT INTO stratum_pool (label, host, port, enabled, is_default, created_at) VALUES (?, ?, ?, 1, ?, 0)')
-    .run(label, host, port, isDefault).lastInsertRowid);
+    .prepare('INSERT INTO stratum_pool (label, host, port, enabled, is_default, created_at) VALUES (?, ?, ?, ?, ?, 0)')
+    .run(label, host, port, enabled, isDefault).lastInsertRowid);
 }
 
 let raceNo = 0;
-// One block: `ms(poolId)` gives each racing pool's time, null for a miss,
-// undefined for no row at all (not connected).
-function block(at, ms) {
+// One block at `at`: `ms(poolId)` gives each racing pool's time behind the
+// first, null for a miss, undefined for no row at all (not connected). Core
+// announced it `coreLead` ms before the first job, or never (coreLead null).
+function block(at, ms, coreLead = 100) {
   raceNo += 1;
-  const id = Number(db.instance.prepare('INSERT INTO stratum_race (prevhash, created_at) VALUES (?, ?)').run(`h${raceNo}`, at).lastInsertRowid);
+  const hash = `h${raceNo}`;
+  const id = Number(db.instance.prepare('INSERT INTO stratum_race (prevhash, created_at) VALUES (?, ?)').run(hash, at).lastInsertRowid);
+  if (coreLead != null) db.instance.prepare('INSERT INTO relay_race (block_hash, detected_at) VALUES (?, ?)').run(hash, at - coreLead);
   for (const { id: poolId } of db.instance.prepare('SELECT id FROM stratum_pool WHERE chosen = 1 AND enabled = 1').all()) {
     const v = ms(poolId);
     if (v === undefined) continue;
@@ -68,188 +71,126 @@ function block(at, ms) {
 
 const racing = () => db.instance.prepare('SELECT id, host, label FROM stratum_pool WHERE chosen = 1 AND enabled = 1 ORDER BY id').all();
 const rows = (status) => db.instance.prepare('SELECT * FROM stratum_auto_pool WHERE status = ? ORDER BY pos').all(status);
+const statusOf = (poolId) => db.instance.prepare('SELECT status FROM stratum_auto_pool WHERE pool_id = ?').get(poolId)?.status;
 
-test('start: the local pool stays, the rest of the choice goes, ten listed pools go on trial', () => {
+// Blocks every ten minutes from block `from`, stepping after each.
+function blocks(from, n, ms, coreLead = 100) {
+  for (let i = from; i < from + n; i += 1) {
+    block(i * 10 * MIN, ms, coreLead);
+    auto.step(i * 10 * MIN + 1);
+  }
+  return from + n;
+}
+
+test('start: the local pool stays (a paused one too), the rest of the choice goes, fifteen go on trial', () => {
   reset();
-  const own = addPool('GoBrrr', 'gobrrr-pool_ckpool_1', 3333);
+  const own = addPool('GoBrrr', 'gobrrr-pool_ckpool_1', 3333, 0, 0);
   addPool('Mine', 'pool.example.org', 3333);
   addPool(list[0].name, list[0].host, list[0].port, 1);
   auto.start(0, () => 0.5);
   const r = racing();
-  assert.equal(r.length, 11);
-  assert.ok(r.some((p) => p.id === own));
+  assert.equal(r.length, 1 + auto.PROBES);
+  assert.ok(r.some((p) => p.id === own), 'the paused local pool races through');
   assert.ok(!r.some((p) => p.host === 'pool.example.org'), 'a hand-added public pool is out for the run');
+  assert.equal(db.instance.prepare(`SELECT chosen FROM stratum_pool WHERE host = 'pool.example.org'`).get().chosen, 0, 'kept for its numbers');
   assert.equal(rows('probe').length, auto.PROBES);
   assert.equal(rows('queued').length, list.length - auto.PROBES);
-  const s = auto.status(0);
+  const s = auto.status();
   assert.equal(s.state, 'running');
   assert.equal(s.total, list.length);
   assert.equal(s.own, null, 'no yardstick before its first job in the run');
-  // Every row kept: the numbers stay for later.
-  assert.equal(db.instance.prepare(`SELECT chosen FROM stratum_pool WHERE host = 'pool.example.org'`).get().chosen, 0);
+  assert.equal(s.rank, null);
 });
 
-test('a probe that sends nothing still gets its 20 blocks, then goes, and the next takes its place', () => {
-  reset();
-  const own = addPool('GoBrrr', 'gobrrr', 3333);
-  auto.start(0, () => 0.5);
-  const dead = rows('probe')[0].pool_id;
-  for (let i = 1; i <= 19; i += 1) {
-    block(i * 10 * MIN, (id) => (id === dead ? undefined : id === own ? 100 : 200));
-    auto.step(i * 10 * MIN + 1);
-  }
-  assert.equal(db.instance.prepare('SELECT status FROM stratum_auto_pool WHERE pool_id = ?').get(dead).status, 'probe', 'no one goes early');
-  block(200 * MIN, (id) => (id === dead ? undefined : id === own ? 100 : 200));
-  assert.equal(auto.step(201 * MIN), true);
-  const gone = db.instance.prepare('SELECT * FROM stratum_auto_pool WHERE pool_id = ?').get(dead);
-  assert.equal(gone.status, 'done');
-  assert.equal(gone.blocks, 20);
-  assert.equal(gone.misses, 20);
-  assert.equal(rows('probe').length, auto.PROBES, 'its place is filled');
-  assert.ok(!racing().some((p) => p.id === dead));
-});
-
-test('after 20 blocks the first probes fill the five; a clearly faster one replaces the slowest', () => {
+test('every pool gets exactly its 20 blocks, a silent one too, and then the next takes its place', () => {
   reset();
   const own = addPool('GoBrrr', 'gobrrr', 3333);
   auto.start(0, () => 0.5);
   const first = rows('probe').map((p) => p.pool_id);
-  // Each probe a little slower than the one before: 0, 10, 20 ... ms.
-  const speed = new Map(first.map((id, i) => [id, i * 10]));
-  for (let i = 1; i <= 20; i += 1) {
-    block(i * 10 * MIN, (id) => (id === own ? 50 : speed.get(id) ?? 500));
-    auto.step(i * 10 * MIN + 1);
+  const dead = first[0];
+  let i = blocks(1, 19, (id) => (id === dead ? undefined : id === own ? 100 : 200));
+  assert.ok(first.every((id) => statusOf(id) === 'probe'), 'no one goes early');
+  i = blocks(i, 1, (id) => (id === dead ? undefined : id === own ? 100 : 200));
+  for (const id of first) {
+    const r = db.instance.prepare('SELECT * FROM stratum_auto_pool WHERE pool_id = ?').get(id);
+    assert.equal(r.status, 'done');
+    assert.equal(r.blocks, 20, 'no one longer either');
   }
-  const tops = rows('top').map((t) => t.pool_id).sort((a, b) => a - b);
-  assert.equal(tops.length, auto.TOP);
-  // The ten all finished on the same block: the first five in the list took the places.
-  assert.equal(rows('probe').length, auto.PROBES);
-  const fresh = rows('probe')[0].pool_id;
-  const slowestTop = Math.max(...tops.map((id) => speed.get(id)));
-  // The new probe is 100 ms faster than the slowest of the five.
-  for (let i = 21; i <= 41; i += 1) {
-    block(i * 10 * MIN, (id) => (id === own ? 50 : id === fresh ? slowestTop - 100 : speed.get(id) ?? 400));
-    auto.step(i * 10 * MIN + 1);
-  }
-  const now = rows('top').map((t) => t.pool_id);
-  assert.ok(now.includes(fresh), 'promoted');
-  const out = first.find((id) => speed.get(id) === slowestTop);
-  assert.ok(!now.includes(out), 'the slowest of the five made room');
-  assert.equal(db.instance.prepare('SELECT status FROM stratum_auto_pool WHERE pool_id = ?').get(out).status, 'done');
+  const gone = db.instance.prepare('SELECT * FROM stratum_auto_pool WHERE pool_id = ?').get(dead);
+  assert.equal(gone.misses, 20);
+  assert.equal(gone.reports, 0);
+  assert.equal(rows('probe').length, auto.PROBES, 'the next fifteen');
+  assert.ok(!racing().some((p) => first.includes(p.id)));
 });
 
-test('every pool is measured on its own 20 blocks only; a tie does not take a place', () => {
-  reset();
-  addPool('GoBrrr', 'gobrrr', 3333);
-  auto.start(0, () => 0.5);
-  let i = 0;
-  const run = (n, ms) => {
-    for (let k = 0; k < n; k += 1) {
-      i += 1;
-      block(i * 10 * MIN, ms);
-      auto.step(i * 10 * MIN + 1);
-    }
-  };
-  run(20, () => 100);
-  const tops = rows('top');
-  assert.equal(tops.length, 5);
-  assert.ok(tops.every((t) => t.blocks === 20));
-  const tied = rows('done').map((d) => d.pool_id);
-  assert.equal(tied.length, 5, 'the other five tied with the five and went after 20');
-  // The five race on; their numbers stay those of their 20 test blocks.
-  run(25, () => 300);
-  for (const t of rows('top')) {
-    assert.equal(t.blocks, 20);
-    assert.equal(Math.round(t.score_ms), 100);
-  }
-});
-
-test('the run ends when every listed pool is tested: local pool and the five keep racing', () => {
+test('timed after Core: comparable across groups; a block Core never announced does not count', () => {
   reset();
   const own = addPool('GoBrrr', 'gobrrr', 3333);
   auto.start(0, () => 0.5);
-  let i = 0;
-  // The five that fill the top first are fast; every later pool sends nothing
-  // and goes after five blocks.
+  const a = rows('probe')[0].pool_id;
+  // First group: the race's first job comes 100 ms after Core; pool a is
+  // 30 ms behind the first, the own pool 80 ms.
+  let i = blocks(1, 3, (id) => (id === own ? 80 : id === a ? 30 : 0), null);
+  assert.equal(auto.status().pools.find((p) => p.id === a).blocks, 0, 'blocks Core did not announce are no chances');
+  i = blocks(i, 20, (id) => (id === own ? 80 : id === a ? 30 : 0));
+  const done = db.instance.prepare('SELECT * FROM stratum_auto_pool WHERE pool_id = ?').get(a);
+  assert.equal(done.blocks, 20);
+  assert.equal(Math.round(done.score_ms), 130, '100 ms after Core plus 30');
+  assert.equal(Math.round(done.vs_own_ms), -50);
+  // A later group whose first job comes 400 ms after Core: a pool 0 ms behind
+  // that first is still slower than a, as it is after Core.
+  const b = rows('probe')[0].pool_id;
+  blocks(i, 20, (id) => (id === own ? 80 : 0), 400);
+  const later = db.instance.prepare('SELECT * FROM stratum_auto_pool WHERE pool_id = ?').get(b);
+  assert.equal(Math.round(later.score_ms), 400);
+  assert.ok(later.score_ms > done.score_ms);
+});
+
+test('the run ends when every listed pool had its 20: only the local pool races, "Use these" adds the five fastest', () => {
+  reset();
+  const own = addPool('GoBrrr', 'gobrrr', 3333);
+  auto.start(0, () => 0.5);
   const fast = new Set(rows('probe').slice(0, 5).map((p) => p.pool_id));
-  while (auto.readState().state === 'running' && i < 2000) {
-    i += 1;
-    block(i * 10 * MIN, (id) => (id === own ? 100 : fast.has(id) ? 50 : i <= 20 ? 300 : undefined));
+  let i = 1;
+  while (auto.readState().state === 'running' && i < 1000) {
+    block(i * 10 * MIN, (id) => (id === own ? 100 : fast.has(id) ? 10 : i <= 20 ? 300 : undefined));
     auto.step(i * 10 * MIN + 1);
+    i += 1;
   }
-  const s = auto.status(i * 10 * MIN + 2);
+  const s = auto.status();
   assert.equal(s.state, 'done');
   assert.equal(s.queued, 0);
   assert.equal(s.tested, list.length);
-  assert.deepEqual(racing().map((p) => p.id).sort((a, b) => a - b), [own, ...fast].sort((a, b) => a - b));
+  assert.deepEqual(racing().map((p) => p.id), [own], 'only the local pool after the end');
   assert.equal(s.fastest.length, 5);
+  const fastNames = db.instance.prepare(`SELECT label FROM stratum_pool WHERE id IN (${[...fast].join(',')})`).all().map((r) => r.label);
+  assert.deepEqual(new Set(s.fastest.map((p) => p.name)), new Set(fastNames));
   assert.ok(s.fastest.every((p) => p.vsOwnMs < 0));
   assert.equal(s.rank, 6, 'five faster than yours');
   assert.ok(s.silent > 100, 'pools that never sent work are counted');
   assert.equal(s.remainingMs, 0);
+  auto.stop({ use: true });
+  assert.equal(auto.readState().state, 'off');
+  assert.deepEqual(racing().map((p) => p.id).sort((x, y) => x - y), [own, ...fast].sort((x, y) => x - y));
 });
 
-test('pools already tested before the run count as tested, and the best five start on top', () => {
+test('pools racing before the run with 20 blocks count as tested; a paused one and a second spelling do not', () => {
   reset();
   const own = addPool('GoBrrr', 'gobrrr', 3333);
-  const seven = list.slice(0, 7).map((p, i) => addPool(p.name, p.host, p.port, 1) && { id: null, i, p });
-  const ids = racing().filter((r) => r.id !== own).map((r) => r.id);
-  for (let k = 1; k <= 20; k += 1) block(-k * 10 * MIN, (id) => (id === own ? 100 : ids.indexOf(id) * 20));
-  auto.start(0, () => 0.5);
-  assert.equal(rows('top').length, 5);
-  assert.deepEqual(rows('top').map((t) => t.pool_id).sort((a, b) => a - b), ids.slice(0, 5));
-  assert.equal(rows('done').length, 2, 'the other two are tested already and out');
-  assert.equal(rows('queued').length + rows('probe').length, list.length - seven.length);
-  const s = auto.status(1);
-  assert.ok(s.remainingMs < auto.preview().estimateMs + 1);
-});
-
-test('without a local pool the run still finds the fastest, by their average', () => {
-  reset();
-  auto.start(0, () => 0.5);
-  const first = rows('probe').map((p) => p.pool_id);
-  const speed = new Map(first.map((id, i) => [id, i * 30]));
-  for (let i = 1; i <= 20; i += 1) {
-    block(i * 10 * MIN, (id) => speed.get(id) ?? 500);
-    auto.step(i * 10 * MIN + 1);
-  }
-  const s = auto.status(201 * MIN);
-  assert.equal(s.own, null);
-  assert.equal(s.rank, null);
-  assert.deepEqual(s.fastest.map((p) => p.id), first.slice(0, 5), 'the five fastest, fastest first');
-  assert.ok(s.fastest.every((p) => p.vsOwnMs == null && p.scoreMs != null));
-});
-
-test('review: one pool in two spellings, a paused local pool, and a missing row', () => {
-  reset();
-  const own = addPool('GoBrrr', 'gobrrr', 3333);
-  db.instance.prepare('UPDATE stratum_pool SET enabled = 0 WHERE id = ?').run(own);
-  const e = list[3];
-  const a = addPool(e.name, e.host, e.port, 1);
-  const b = addPool(e.name, e.host.toUpperCase(), e.port, 1);
-  for (let k = 1; k <= 20; k += 1) block(-k * 10 * MIN, (id) => (id === a ? 10 : id === b ? 20 : undefined));
+  const a = addPool(list[1].name, list[1].host, list[1].port, 1);
+  const twin = addPool(list[1].name, list[1].host.toUpperCase(), list[1].port, 1);
+  const paused = addPool(list[2].name, list[2].host, list[2].port, 1, 0);
+  for (let k = 20; k >= 1; k -= 1) block(-k * 10 * MIN, (id) => (id === own ? 100 : id === a ? 10 : id === twin ? 20 : undefined));
+  db.instance.prepare('INSERT INTO stratum_observation (race_id, pool_id, latency_ms) SELECT id, ?, 5 FROM stratum_race').run(paused);
   assert.doesNotThrow(() => auto.start(0, () => 0.5));
-  assert.equal(rows('top').length, 1, 'the better spelling is on top, once');
-  assert.equal(db.instance.prepare('SELECT enabled FROM stratum_pool WHERE id = ?').get(own).enabled, 1, 'a local pool races through');
-  // The own pool sends nothing in the run: no "#1 of ..." without a yardstick.
-  const probe = rows('probe')[0].pool_id;
-  for (let i = 1; i <= 5; i += 1) block(i * 10 * MIN, (id) => (id === own ? undefined : id === probe ? (i === 3 ? undefined : 100) : 200));
-  const st = auto.status(60 * MIN);
-  assert.equal(st.own, null);
-  assert.equal(st.rank, null);
-  const p = st.pools.find((x) => x.id === probe);
-  assert.equal(p.misses, 1, 'the block with no row is a miss for the sieve');
-  assert.equal(Math.round(p.scoreMs), 100, 'but not an 8 s time in the average');
+  const done = rows('done');
+  assert.equal(done.length, 1);
+  assert.equal(done[0].pool_id, a);
+  assert.equal(Math.round(done[0].vs_own_ms), -90);
+  assert.ok(rows('queued').concat(rows('probe')).some((r) => r.host === list[2].host), 'the paused one is tested in the run');
 });
 
-test('the estimate: every listed pool for 20 blocks, ten at a time', () => {
-  reset();
-  const p = auto.preview();
-  assert.equal(p.total, list.length);
-  assert.equal(p.estimateMs, Math.round((list.length * auto.SCREEN_BLOCKS / auto.PROBES) * auto.BLOCK_MS));
-});
-
-test('a run of solo or shared pools tests only those', async () => {
+test('a run of solo or shared pools tests only those; many local pools leave fewer places', async () => {
   reset();
   const shared = list.find((p) => p.kind === 'shared');
   addPool(shared.name, shared.host, shared.port, 1);
@@ -264,17 +205,26 @@ test('a run of solo or shared pools tests only those', async () => {
   const kindOf = (h, p) => list.find((x) => x.host === h && x.port === p).kind;
   assert.ok(all.every((r) => kindOf(r.host, r.port) === 'solo'));
   assert.ok(!racing().some((r) => r.host === shared.host), 'a shared pool is out of a solo run');
-  const s = auto.status(1);
-  assert.equal(s.kind, 'solo');
-  assert.equal(s.total, solo);
+  assert.equal(auto.status().kind, 'solo');
   assert.throws(() => auto.start(0, Math.random, 'pps'));
   auto.stop();
-  toggle.setEnabled(true);
-  assert.equal((await api('/api/pools/auto', { on: true, kind: 'pps' })).status, 400);
-  assert.equal((await api('/api/pools/auto', { on: true, kind: 'shared' })).body.state, 'running');
-  assert.equal(auto.status().total, list.length - solo);
+  // Seven local pools: thirteen places, twenty connections in all.
+  for (let k = 0; k < 7; k += 1) addPool(`L${k}`, `local${k}`, 3333);
+  auto.start(0, () => 0.5);
+  assert.equal(racing().length, 20);
   auto.stop();
+  for (let k = 7; k < 20; k += 1) addPool(`L${k}`, `local${k}`, 3333);
+  toggle.setEnabled(true);
+  assert.equal((await api('/api/pools/auto', { on: true })).status, 409, 'no place left');
+  assert.equal((await api('/api/pools/auto', { on: true, kind: 'pps' })).status, 400);
   toggle.setEnabled(false);
+});
+
+test('the estimate: every listed pool for 20 blocks, fifteen at a time', () => {
+  reset();
+  const p = auto.preview();
+  assert.equal(p.total, list.length);
+  assert.equal(p.estimateMs, Math.round((list.length * auto.SCREEN_BLOCKS / auto.PROBES) * auto.BLOCK_MS));
 });
 
 test('the queue goes round the world', () => {
@@ -282,7 +232,12 @@ test('the queue goes round the world', () => {
   assert.equal(new Set(order).size, 6);
 });
 
-test('while it is on, the pools cannot be changed; off keeps the pools racing', async () => {
+test('local: container names, .local, private and local IPv6 - not public IPv6 or names that start with 10.', () => {
+  for (const h of ['gobrrr-pool_ckpool_1', 'umbrel.local', '10.21.0.5', '192.168.1.2', '172.20.0.3', '::1', 'fd00::1', '[fe80::1]']) assert.ok(auto.isLocalHost(h), h);
+  for (const h of ['2001:db8::1', '10.example.org', 'solo.ckpool.org', '8.8.8.8', '172.32.0.1']) assert.ok(!auto.isLocalHost(h), h);
+});
+
+test('while it is on, the pools cannot be changed; switching the race off ends it', async () => {
   reset();
   toggle.setEnabled(false);
   assert.equal((await api('/api/pools/auto', { on: true })).status, 409, 'the race has to be on');
@@ -294,15 +249,13 @@ test('while it is on, the pools cannot be changed; off keeps the pools racing', 
   assert.equal((await api('/api/pools/catalog', { host: p.host, port: p.port, enabled: true })).status, 409);
   assert.equal((await api('/api/pools', { label: 'x', host: 'pool.example.net', port: 3333 })).status, 409);
   const one = racing()[0].id;
-  const del = await fetch(`${baseUrl}/api/pools/${one}`, { method: 'DELETE', headers: { 'Content-Type': 'application/json' } });
-  assert.equal(del.status, 409);
+  assert.equal((await api(`/api/pools/${one}`, {}, 'DELETE')).status, 409);
+  assert.equal((await api(`/api/pools/${one}`, { enabled: false }, 'PATCH')).status, 409);
   assert.equal((await api('/api/reset', { scope: 'pools' })).status, 409);
   const st = await api('/api/pools/auto');
-  assert.equal(st.body.state, 'running');
-  assert.equal(st.body.pools.filter((x) => x.status === 'probe').length, 10);
-  const before = racing().length;
-  assert.equal((await api('/api/pools/auto', { on: false })).body.state, 'off');
-  assert.equal(racing().length, before);
+  assert.equal(st.body.pools.filter((x) => x.status === 'probe').length, auto.PROBES);
+  assert.equal((await api('/api/stratum/toggle', { enabled: false })).status, 200);
+  assert.equal(auto.readState().state, 'off', 'off ends the run');
   assert.equal((await api('/api/pools/catalog', { host: p.host, port: p.port, enabled: true })).status, 200);
   toggle.setEnabled(false);
 });

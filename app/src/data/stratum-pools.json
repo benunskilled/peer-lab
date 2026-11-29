@@ -1,5 +1,5 @@
 {
- "checked": "2026-11-26",
+ "checked": "2026-11-28",
  "note": "Public Bitcoin stratum V1 endpoints (plain TCP) that send jobs to an unregistered username. Each was connected to and sent a job for the current block on the date above; country and region from the server address (geo/), not from the pool. See STRATUM-POOLS.md.",
  "pools": [
   {

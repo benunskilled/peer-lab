@@ -1527,10 +1527,13 @@ function setPoolCountry(cc) {
 // A pool on this Umbrel or this network: a container name (no dot, as the
 // pool apps are reached), a private address or a .local name. Orange with a
 // "local" tag in the table, like "Your pool" on the block card (27.11.2026).
+// The same rule as the server's (lib/stratum-auto.js isLocalHost): a public
+// IPv6 address has no dot either, "10.example.org" is a name (R-2811-04).
 function localPool(host) {
-  const h = String(host || '').toLowerCase();
-  return !h.includes('.') || h.endsWith('.local')
-    || /^(10\.|127\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(h);
+  const h = String(host || '').toLowerCase().replace(/^\[|\]$/g, '');
+  if (/^\d{1,3}(\.\d{1,3}){3}$/.test(h)) return /^(10\.|127\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(h);
+  if (h.includes(':')) return h === '::1' || /^f[cd]/.test(h) || /^fe[89ab]/.test(h);
+  return !h.includes('.') || h.endsWith('.local');
 }
 
 // ---- Find your fastest pool (lib/stratum-auto.js) ----
@@ -1542,8 +1545,7 @@ let autoKinds = null; // what each would take, from the last answer
 const KIND_WORD = { all: '', solo: 'solo ', shared: 'shared ' };
 const AUTO_ROLE = {
   own: { icon: '🏠', why: 'Your pool: races all the way through' },
-  top: { icon: '★', why: 'One of the five fastest so far: stays until a faster one comes' },
-  probe: { icon: '↻', why: 'On trial: at least 20 blocks, then it stays or makes room' },
+  probe: { icon: '↻', why: 'On trial: 20 blocks, like every pool, then the next one' },
 };
 
 // "2 days 9 h", "5 h": the run is long, minutes would be noise.
@@ -1589,8 +1591,8 @@ function renderAuto(s) {
     const head = own
       ? `<p class="auto-big">${own} is #${s.rank} of ${s.of}</p>
         <p class="hint">${s.faster} ${s.faster === 1 ? 'pool was' : 'pools were'} faster than yours, ${s.even} about even, ${s.slower} slower${s.silent ? `, ${s.silent} never sent work` : ''}.</p>`
-      : `<p class="hint">No local pool to compare with: ranked by how soon after the first job each pool's came.${s.silent ? ` ${s.silent} pools never sent work.` : ''}</p>`;
-    const list = s.fastest.map((p) => `<li>${pickFlag(p.country)} ${escapeHtml(p.name)}${own && p.vsOwnMs != null ? ` <span class="hint">${signedMs(p.vsOwnMs)} vs yours</span>` : !own && p.scoreMs != null ? ` <span class="hint">avg ${fmtMs(p.scoreMs)}</span>` : ''}</li>`).join('');
+      : `<p class="hint">No local pool to compare with: ranked by how soon after your node's Core announced the block each pool's job came.${s.silent ? ` ${s.silent} pools never sent work.` : ''}</p>`;
+    const list = s.fastest.map((p) => `<li>${pickFlag(p.country)} ${escapeHtml(p.name)}${own && p.vsOwnMs != null ? ` <span class="hint">${signedMs(p.vsOwnMs)} vs yours</span>` : !own && p.scoreMs != null ? ` <span class="hint">${signedMs(p.scoreMs)} after Core</span>` : ''}</li>`).join('');
     const regions = Object.entries(s.byContinent).map(([c, n]) => `${escapeHtml(c)} <b>${escapeHtml(n)}</b>`).join(' · ');
     html = `<div class="auto-head"><b>Done · ${s.total} ${KIND_WORD[s.kind] || ''}pools tested${took}</b>${s.finishedAt ? `<span class="hint">finished ${fmtDuration(Date.now() - s.finishedAt)} ago</span>` : ''}</div>
       ${head}
@@ -1638,12 +1640,12 @@ document.getElementById('auto-kind').addEventListener('click', (e) => {
   drawAsk();
 });
 
-async function setAuto(on) {
+async function setAuto(on, use = false) {
   const box = document.getElementById('auto-toggle');
   box.disabled = true;
   try {
-    await api('/api/pools/auto', { method: 'POST', body: JSON.stringify(on ? { on, kind: autoKind } : { on }) });
-    showToast(on ? 'Testing every pool. The first ten connect within half a minute.' : 'Kept the pools racing now.', 'success');
+    await api('/api/pools/auto', { method: 'POST', body: JSON.stringify(on ? { on, kind: autoKind } : { on, use }) });
+    showToast(on ? 'Testing the pools. The first ones connect within half a minute.' : use ? 'The five fastest race from now on.' : 'Ended. Your own pools race on.', 'success');
   } catch (err) {
     showToast(`Could not change Find your fastest pool: ${err.message}`, 'error');
   } finally {
@@ -1669,7 +1671,7 @@ document.getElementById('auto-no').addEventListener('click', () => { document.ge
 document.getElementById('auto-card').addEventListener('click', (e) => {
   const b = e.target.closest('button[data-action]');
   if (!b) return;
-  if (b.dataset.action === 'auto-use') setAuto(false);
+  if (b.dataset.action === 'auto-use') setAuto(false, true);
   if (b.dataset.action === 'auto-again') askAuto();
 });
 
@@ -1689,7 +1691,7 @@ function renderPools(pools) {
   // pool first, then the five, then the ones on trial.
   const run = autoStatus && autoStatus.state === 'running' ? autoStatus : null;
   const part = new Map(run ? run.pools.filter((r) => r.id != null).map((r) => [r.id, r]) : []);
-  const order = (p) => (localPool(p.host) ? 0 : part.get(p.id)?.status === 'top' ? 1 : part.has(p.id) ? 2 : 3);
+  const order = (p) => (localPool(p.host) ? 0 : part.has(p.id) ? 1 : 2);
   const rows = run ? [...pools].sort((a, b) => order(a) - order(b) || (part.get(a.id)?.vsOwnMs ?? Infinity) - (part.get(b.id)?.vsOwnMs ?? Infinity)) : pools;
   tbody.innerHTML = rows.map((p) => {
     const r = part.get(p.id);

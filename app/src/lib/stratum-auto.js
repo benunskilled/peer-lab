@@ -1,35 +1,41 @@
 'use strict';
 
 /**
- * "Find your fastest pool": a test run over every pool on the public list.
+ * "Find your fastest pool": a test run over the pools on the public list -
+ * all of them, or only the solo or only the shared ones.
  *
- * While it runs the owner only watches. The race holds the owner's local
- * pools, the five fastest found so far ("top") and ten on trial ("probe").
- * Every pool is tested the same: exactly 20 blocks, none sooner out, none
- * kept longer, and the result counts those 20 only - a five that stays on
- * top longer is not measured on more (28.11.2026). After its 20 a pool takes
- * the place of the slowest of the five if it was faster on the same blocks,
- * else it goes, and the next pool from the queue takes its place. When the
- * queue is empty the race keeps the local pools and the five, and the page
- * shows the result.
+ * Every pool is tested the same (28.11.2026): exactly 20 blocks, fifteen at a
+ * time, none sooner out and none kept longer. The owner's local pools race
+ * all the way through. While it runs the owner only watches. When every pool
+ * has had its 20 the race keeps only the local pools, and the page shows the
+ * ranking; "Use these" adds the five fastest (29.11.2026).
+ *
+ * The yardstick is Core: how long after this node's Core announced the block
+ * a pool's job came. The race's own times are "behind the first pool of that
+ * block", and that first pool changes with every group - pools tested in
+ * different groups could not be compared on it. Core's moment is the same
+ * whoever races, and a block Core never announced is no block for the run
+ * (R-2811-04: unconfirmed races counted). "vs yours" is a pool's mean
+ * against the local pool's, both after Core, on the same blocks.
  *
  * The run lives in the database, not in a process: the dashboard starts and
  * stops it, the stratum worker moves it on after each block (step), and a
  * restart of either picks it up where it was. Every change is one IMMEDIATE
  * transaction, as the other writers here.
- *
- * Times are what the race stores: how far behind the first pool of that
- * block each pool's job came. A block a pool had and sent nothing for counts
- * as the whole race window - a pool that is often silent does not look good.
  */
 
+const net = require('net');
 const db = require('./db');
 const config = require('./config');
 const catalog = require('./pool-catalog');
+const { canonical } = require('./prevhash');
 
 const META_KEY = 'stratum_auto';
-const TOP = 5;
-const PROBES = 10;
+const KINDS = ['all', 'solo', 'shared'];
+const PROBES = 15;
+// What the race holds at most (dashboard-server.js MAX_POOLS): the local
+// pools come first, the trial places get what is left.
+const MAX_RACING = 20;
 const SCREEN_BLOCKS = 20;
 const EVEN_MS = 50;
 // A pool just switched in needs a moment to connect and get its first job;
@@ -38,6 +44,8 @@ const GRACE_MS = 60_000;
 const BLOCK_MS = 10 * 60_000;
 // The blocks a pool already has from before the run that make it tested.
 const HISTORY_RACES = 100;
+// How far apart Core's announcement and a race may start and still be one block.
+const CORE_MATCH_MS = 5 * 60_000;
 
 const missMs = () => config.stratumRaceTimeoutMs || 8000;
 
@@ -51,10 +59,15 @@ const CONTINENT = {
 };
 const continentOf = (country) => (country ? CONTINENT[country] || 'Europe' : null);
 
+// On this Umbrel or this network: a container name (no dot), a .local name,
+// a private IPv4 or a local IPv6 address. A public IPv6 address has no dot
+// either, and "10.example.org" starts like a private one (R-2811-04).
 function isLocalHost(host) {
-  const h = String(host || '').toLowerCase();
-  return !h.includes('.') || h.endsWith('.local')
-    || /^(10\.|127\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(h);
+  const h = String(host || '').toLowerCase().replace(/^\[|\]$/g, '');
+  const ip = net.isIP(h);
+  if (ip === 4) return /^(10\.|127\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(h);
+  if (ip === 6) return h === '::1' || /^f[cd]/.test(h) || /^fe[89ab]/.test(h);
+  return !h.includes('.') || h.endsWith('.local');
 }
 
 function readState() {
@@ -79,6 +92,7 @@ function locked() {
 }
 
 const chosenRows = () => db.instance.prepare('SELECT * FROM stratum_pool WHERE chosen = 1 ORDER BY id').all();
+const ofKind = (kind) => (e) => kind === 'all' || Boolean(e && e.kind === kind);
 
 // Shuffled, then one from each part of the world in turn, so that a run
 // stopped halfway has still seen pools from everywhere.
@@ -101,105 +115,122 @@ function queueOrder(pools, random = Math.random) {
   return out;
 }
 
-// What a pool did in the last HISTORY_RACES blocks: enough of them and it
-// counts as tested before the run begins.
-function historyOf(poolIds, ownId) {
-  if (!poolIds.length) return new Map();
-  const races = db.instance.prepare('SELECT id FROM stratum_race ORDER BY created_at DESC, id DESC LIMIT ?').all(HISTORY_RACES).map((r) => r.id);
-  if (!races.length) return new Map();
+/**
+ * Races with Core's moment for their block, oldest first: each
+ * { at, core, ms: Map(poolId -> latency or null) }. A race whose block Core
+ * did not announce (relay_race, written by the relay profiler on ZMQ
+ * hashblock) is left out. Either the races since `since`, or the last `last`.
+ */
+function coreRaces({ since = 0, last = null }) {
+  const races = last
+    ? db.instance.prepare('SELECT id, prevhash, created_at AS at FROM stratum_race ORDER BY created_at DESC, id DESC LIMIT ?').all(last).reverse()
+    : db.instance.prepare('SELECT id, prevhash, created_at AS at FROM stratum_race WHERE created_at >= ? ORDER BY created_at, id').all(since);
+  if (!races.length) return [];
+  const from = races[0].at - CORE_MATCH_MS;
+  const to = races[races.length - 1].at + CORE_MATCH_MS;
+  const core = new Map();
+  for (const r of db.instance.prepare('SELECT block_hash AS hash, detected_at AS at FROM relay_race WHERE detected_at BETWEEN ? AND ?').all(from, to)) {
+    core.set(canonical(r.hash), r.at);
+  }
+  const kept = [];
+  for (const r of races) {
+    const c = core.get(r.prevhash);
+    if (c != null && Math.abs(r.at - c) <= CORE_MATCH_MS) kept.push({ id: r.id, at: r.at, core: c, ms: new Map() });
+  }
+  if (!kept.length) return [];
+  const byId = new Map(kept.map((r) => [r.id, r]));
   const rows = db.instance
     .prepare(`SELECT race_id AS race, pool_id AS pool, latency_ms AS ms FROM stratum_observation
-              WHERE race_id IN (${races.map(() => '?').join(',')})`)
-    .all(...races);
-  const byRace = new Map();
-  for (const r of rows) {
-    if (!byRace.has(r.race)) byRace.set(r.race, new Map());
-    byRace.get(r.race).set(r.pool, r.ms);
-  }
-  const out = new Map();
-  for (const id of poolIds) {
-    const lat = [];
-    const vs = [];
-    // Its newest 20, like everyone in the run (28.11.2026: the same measure for all).
-    for (const race of races) {
-      const m = byRace.get(race);
-      if (!m || !m.has(id)) continue;
-      if (lat.length >= SCREEN_BLOCKS) break;
-      const ms = m.get(id) ?? missMs();
-      lat.push(ms);
-      const own = ownId != null ? m.get(ownId) : null;
-      if (own != null) vs.push(ms - own);
-    }
-    out.set(id, summary(lat, vs));
-  }
-  return out;
+              WHERE race_id IN (${kept.map(() => '?').join(',')})`)
+    .all(...kept.map((r) => r.id));
+  for (const r of rows) byId.get(r.race).ms.set(r.pool, r.ms);
+  return kept;
 }
 
-function summary(lat, vs) {
-  const miss = missMs();
-  const misses = lat.filter((ms) => ms >= miss).length;
-  return {
-    blocks: lat.length,
-    misses,
-    reports: lat.length - misses,
-    scoreMs: lat.length ? lat.reduce((a, b) => a + b, 0) / lat.length : null,
-    vsOwnMs: vs.length ? vs.reduce((a, b) => a + b, 0) / vs.length : null,
-  };
+// How long after Core this pool's job came in this race; a miss counts as
+// the whole window. undefined when the pool has no row for the race.
+function afterCore(race, poolId) {
+  if (!race.ms.has(poolId)) return undefined;
+  const ms = race.ms.get(poolId) ?? missMs();
+  return race.at + ms - race.core;
 }
 
 /**
- * Who the run would start with: the local pools, the ones already tested
- * (with the five best among them as the first "top"), and the queue.
+ * A pool's numbers on the given races. A block with no row at all - the
+ * worker writes none for a pool that was reconnecting or not yet ready -
+ * counts as a miss, so a pool that never connects shows as silent, but
+ * stays out of the mean: one blip as 8 s would outweigh what decides.
  */
-// Which pools a run tests: all on the list, or only solo or shared ones.
-const KINDS = ['all', 'solo', 'shared'];
-const ofKind = (kind) => (e) => kind === 'all' || (e && e.kind === kind);
+function statsOn(poolId, races) {
+  const times = [];
+  let misses = 0;
+  for (const r of races) {
+    const t = afterCore(r, poolId);
+    if (t === undefined || r.ms.get(poolId) == null) misses += 1;
+    if (t !== undefined) times.push(t);
+  }
+  return {
+    blocks: races.length,
+    misses,
+    reports: races.length - misses,
+    scoreMs: times.length ? times.reduce((a, b) => a + b, 0) / times.length : null,
+  };
+}
 
+// A pool's test blocks: the first 20 after it joined (and the grace).
+const chancesOf = (entry, races) => races.filter((r) => r.at > entry.joined_at + GRACE_MS).slice(0, SCREEN_BLOCKS);
+
+// The local pool's mean after Core on the given races; null when it sent nothing.
+function ownScore(ownId, races) {
+  if (ownId == null) return null;
+  const times = races.map((r) => afterCore(r, ownId)).filter((t, i) => t !== undefined && races[i].ms.get(ownId) != null);
+  return times.length ? times.reduce((a, b) => a + b, 0) / times.length : null;
+}
+
+const byScore = (a, b) => (a.scoreMs ?? Infinity) - (b.scoreMs ?? Infinity);
+
+/**
+ * Who the run would start with: the local pools, the listed pools racing
+ * now that already have their 20 blocks, and the queue.
+ */
 function plan(kind = 'all') {
   const rows = chosenRows();
   const own = rows.filter((r) => isLocalHost(r.host));
   const ownId = own.find((r) => r.enabled)?.id ?? own[0]?.id ?? null;
   const publicRows = rows.filter((r) => !isLocalHost(r.host));
-  const hist = historyOf(publicRows.map((r) => r.id), ownId);
-  const all = publicRows
-    .map((r) => ({ row: r, ...hist.get(r.id) }))
-    .filter((t) => t.blocks >= SCREEN_BLOCKS && ofKind(kind)(catalog.find(t.row.host, t.row.port)));
-  // Usable ones first: a pool that never sends work does not start on top.
-  all.sort((a, b) => (usable(b) - usable(a)) || compareRank(a, b));
-  // One per listed pool: a 1.0 database may hold it in two spellings (review).
+  // Only pools that race now: a paused one is not known to work (R-2811-04).
+  // A pool added by hand that is not on the list is not part of a run.
+  const racing = publicRows.filter((r) => {
+    const e = catalog.find(r.host, r.port);
+    return r.enabled && e && ofKind(kind)(e);
+  });
+  const history = racing.length ? coreRaces({ last: HISTORY_RACES }) : [];
   const done = new Set();
   const tested = [];
-  for (const t of all) {
-    const e = catalog.find(t.row.host, t.row.port);
+  for (const r of racing) {
+    const e = catalog.find(r.host, r.port);
     const k = `${e.host}:${e.port}`;
+    // One per listed pool: a 1.0 database may hold it in two spellings (review).
     if (done.has(k)) continue;
+    // Its newest 20 blocks, like everyone in the run.
+    const mine = history.filter((race) => race.ms.has(r.id)).slice(-SCREEN_BLOCKS);
+    if (mine.length < SCREEN_BLOCKS) continue;
     done.add(k);
-    tested.push(t);
+    const st = statsOn(r.id, mine);
+    const o = ownScore(ownId, mine);
+    tested.push({ row: r, entry: e, ...st, vsOwnMs: st.scoreMs != null && o != null ? st.scoreMs - o : null });
   }
-  const tops = tested.filter(usable).slice(0, TOP);
   const queue = catalog.all().filter((p) => ofKind(kind)(p) && !done.has(`${p.host}:${p.port}`));
-  return { rows, own, ownId, publicRows, tested, tops, queue };
+  const places = Math.min(PROBES, MAX_RACING - own.length);
+  return { own, ownId, publicRows, tested, queue, places };
 }
 
-// One order for all: the paired gap to the own pool where there is one
-// (those first), else how far behind the first job on average. The two are
-// on different scales and are never compared with each other (review).
-function compareRank(a, b) {
-  const av = a.vsOwnMs != null;
-  const bv = b.vsOwnMs != null;
-  if (av && bv) return a.vsOwnMs - b.vsOwnMs;
-  if (av !== bv) return av ? -1 : 1;
-  return (a.scoreMs ?? Infinity) - (b.scoreMs ?? Infinity);
-}
-
-// Sent work for at least half the blocks it had.
-const usable = (st) => st.blocks > 0 && st.misses * 2 < st.blocks;
-
-// Blocks to go, as a time: what the probes still need and 20 for each
-// pool in the queue, ten at a time.
-function estimateMs(queued, probeLeft) {
-  const blocks = (queued * SCREEN_BLOCKS + probeLeft.reduce((a, b) => a + b, 0)) / PROBES;
-  const longest = probeLeft.length ? Math.max(...probeLeft) : 0;
+// Blocks to go, as a time: what the pools on trial still need and 20 for
+// each pool in the queue, `places` at a time.
+function estimateMs(queued, left, places) {
+  if (places <= 0) return null;
+  const blocks = (queued * SCREEN_BLOCKS + left.reduce((a, b) => a + b, 0)) / places;
+  const longest = left.length ? Math.max(...left) : 0;
   return Math.round(Math.max(blocks, longest) * BLOCK_MS);
 }
 
@@ -207,12 +238,14 @@ function estimateMs(queued, probeLeft) {
 function preview() {
   const kinds = {};
   let hasOwn = false;
+  let places = PROBES;
   for (const kind of KINDS) {
     const p = plan(kind);
     hasOwn = p.ownId != null;
-    kinds[kind] = { total: p.tested.length + p.queue.length, estimateMs: estimateMs(p.queue.length, []) };
+    places = p.places;
+    kinds[kind] = { total: p.tested.length + p.queue.length, estimateMs: estimateMs(p.queue.length, [], p.places) };
   }
-  return { total: kinds.all.total, estimateMs: kinds.all.estimateMs, hasOwn, kinds };
+  return { total: kinds.all.total, estimateMs: kinds.all.estimateMs, hasOwn, places, kinds };
 }
 
 /** Starts a run. The owner's choice is replaced; every pool keeps its numbers. */
@@ -220,49 +253,70 @@ function start(now = Date.now(), random = Math.random, kind = 'all') {
   if (!KINDS.includes(kind)) throw new Error(`unknown kind ${kind}`);
   return db.instance.transaction(() => {
     const p = plan(kind);
+    if (p.places <= 0) {
+      const err = new Error(`${p.own.length} local pools leave no place to test others - remove some first`);
+      err.code = 'NO_PLACES';
+      throw err;
+    }
     db.instance.prepare('DELETE FROM stratum_auto_pool').run();
     const ins = db.instance.prepare(`INSERT INTO stratum_auto_pool
       (host, port, pool_id, status, pos, joined_at, ended_at, blocks, misses, reports, score_ms, vs_own_ms)
       VALUES (@host, @port, @pool_id, @status, @pos, @joined_at, @ended_at, @blocks, @misses, @reports, @score_ms, @vs_own_ms)`);
-    const topSet = new Set(p.tops);
-    p.tested.forEach((t) => {
-      const entry = catalog.find(t.row.host, t.row.port);
-      const top = topSet.has(t);
-      ins.run({
-        host: entry.host, port: entry.port, pool_id: t.row.id, status: top ? 'top' : 'done', pos: 0,
-        joined_at: top ? now : null, ended_at: top ? null : now,
-        blocks: t.blocks, misses: t.misses, reports: t.reports, score_ms: t.scoreMs, vs_own_ms: t.vsOwnMs,
-      });
-    });
+    for (const t of p.tested) {
+      ins.run({ host: t.entry.host, port: t.entry.port, pool_id: t.row.id, status: 'done', pos: 0, joined_at: null, ended_at: now,
+        blocks: t.blocks, misses: t.misses, reports: t.reports, score_ms: t.scoreMs, vs_own_ms: t.vsOwnMs });
+    }
     queueOrder([...p.queue], random).forEach((entry, i) => {
-      ins.run({
-        host: entry.host, port: entry.port, pool_id: null, status: 'queued', pos: i + 1, joined_at: null, ended_at: null,
-        blocks: null, misses: null, reports: null, score_ms: null, vs_own_ms: null,
-      });
+      ins.run({ host: entry.host, port: entry.port, pool_id: null, status: 'queued', pos: i + 1, joined_at: null, ended_at: null,
+        blocks: null, misses: null, reports: null, score_ms: null, vs_own_ms: null });
     });
-    // Out of the race: every public pool that is not one of the five.
-    const keep = new Set(p.tops.map((t) => t.row.id));
+    // Out of the race: every public pool. The local ones race all the way
+    // through, a paused one too.
     const out = db.instance.prepare('UPDATE stratum_pool SET chosen = 0, enabled = 0 WHERE id = ?');
-    for (const r of p.publicRows) if (!keep.has(r.id)) out.run(r.id);
-    // The five and the local pools race all the way through, a paused one too.
-    for (const id of [...keep, ...p.own.map((r) => r.id)]) db.instance.prepare('UPDATE stratum_pool SET enabled = 1 WHERE id = ?').run(id);
-    db.instance.prepare(`UPDATE stratum_auto_pool SET was_top = 1 WHERE status = 'top'`).run();
-    writeState({ state: 'running', startedAt: now, ownId: p.ownId, kind });
-    fill(now);
+    for (const r of p.publicRows) out.run(r.id);
+    for (const r of p.own) db.instance.prepare('UPDATE stratum_pool SET enabled = 1 WHERE id = ?').run(r.id);
+    writeState({ state: 'running', startedAt: now, ownId: p.ownId, kind, places: p.places });
+    fill(now, p.places);
     return true;
   }).immediate();
 }
 
-/** Off: the pools racing now stay, as the owner's own choice again. */
-function stop() {
-  db.instance.prepare('DELETE FROM meta WHERE key = ?').run(META_KEY);
+// The tested pools that sent work, fastest first.
+function fastest(n) {
+  return db.instance
+    .prepare(`SELECT host, port FROM stratum_auto_pool
+              WHERE status = 'done' AND reports > 0 AND score_ms IS NOT NULL ORDER BY score_ms LIMIT ?`)
+    .all(n);
 }
 
-// Probe places filled from the queue, in its order.
-function fill(now) {
+/**
+ * Off. With `use`, the five fastest of a finished run join the race; else
+ * the pools racing now stay, as the owner's own choice again.
+ */
+function stop({ use = false } = {}) {
+  db.instance.transaction(() => {
+    const s = readState();
+    if (use && s.state === 'done') {
+      for (const f of fastest(5)) {
+        const entry = catalog.find(f.host, f.port);
+        if (!entry) continue;
+        const row = db.instance.prepare('SELECT id FROM stratum_pool WHERE lower(host) = lower(?) AND port = ? ORDER BY chosen DESC, id').get(entry.host, entry.port);
+        if (row) db.instance.prepare('UPDATE stratum_pool SET chosen = 1, enabled = 1, label = ? WHERE id = ?').run(entry.name, row.id);
+        else {
+          db.instance.prepare('INSERT INTO stratum_pool (label, host, port, enabled, is_default, created_at) VALUES (?, ?, ?, 1, 1, ?)')
+            .run(entry.name, entry.host, entry.port, Date.now());
+        }
+      }
+    }
+    db.instance.prepare('DELETE FROM meta WHERE key = ?').run(META_KEY);
+  }).immediate();
+}
+
+// Trial places filled from the queue, in its order.
+function fill(now, places) {
   const probes = db.instance.prepare(`SELECT COUNT(*) AS n FROM stratum_auto_pool WHERE status = 'probe'`).get().n;
-  if (probes >= PROBES) return 0;
-  const next = db.instance.prepare(`SELECT host, port FROM stratum_auto_pool WHERE status = 'queued' ORDER BY pos LIMIT ?`).all(PROBES - probes);
+  if (probes >= places) return 0;
+  const next = db.instance.prepare(`SELECT host, port FROM stratum_auto_pool WHERE status = 'queued' ORDER BY pos LIMIT ?`).all(places - probes);
   for (const q of next) {
     const entry = catalog.find(q.host, q.port);
     let id = null;
@@ -286,66 +340,6 @@ function fill(now) {
 }
 
 /**
- * The blocks of the run: for each, every pool's time. A pool's chances are
- * the blocks after it joined (and a short grace) until it left.
- */
-function runRaces(startedAt) {
-  const races = db.instance.prepare('SELECT id, created_at AS at FROM stratum_race WHERE created_at >= ? ORDER BY created_at, id').all(startedAt);
-  if (!races.length) return [];
-  const rows = db.instance
-    .prepare(`SELECT o.race_id AS race, o.pool_id AS pool, o.latency_ms AS ms FROM stratum_observation o
-              JOIN stratum_race r ON r.id = o.race_id WHERE r.created_at >= ?`)
-    .all(startedAt);
-  const byRace = new Map(races.map((r) => [r.id, { at: r.at, ms: new Map() }]));
-  for (const r of rows) byRace.get(r.race)?.ms.set(r.pool, r.ms);
-  return [...byRace.values()];
-}
-
-// A pool's test blocks: the first 20 after it joined (and the grace).
-function chancesOf(entry, races) {
-  return races.filter((r) => r.at > entry.joined_at + GRACE_MS && (entry.ended_at == null || r.at <= entry.ended_at)).slice(0, SCREEN_BLOCKS);
-}
-
-const timeIn = (race, poolId) => race.ms.get(poolId) ?? missMs();
-
-// A block a pool had a row for: sent its job (the time) or not (a miss,
-// counted as the whole window). A block with no row at all - the worker
-// writes none for a pool that was reconnecting or not yet ready - counts as
-// a miss, so a pool that never connects shows as silent, but stays out of
-// the averages: one blip as 8 s would outweigh the gaps that decide (review).
-function statsOf(entry, races, ownId) {
-  const mine = chancesOf(entry, races);
-  const lat = [];
-  const vs = [];
-  let absent = 0;
-  for (const r of mine) {
-    if (!r.ms.has(entry.pool_id)) {
-      absent += 1;
-      continue;
-    }
-    const ms = timeIn(r, entry.pool_id);
-    lat.push(ms);
-    if (ownId != null && ownId !== entry.pool_id) {
-      const own = r.ms.get(ownId);
-      if (own != null) vs.push(ms - own);
-    }
-  }
-  const sum = summary(lat, vs);
-  return { races: mine, ...sum, blocks: mine.length, misses: sum.misses + absent };
-}
-
-// A pool against one of the five, on its own test blocks that the other
-// raced too (a top races on after its 20): the mean of (pool - top).
-function against(probe, top, races) {
-  const both = chancesOf(probe, races).filter((r) => r.at > top.joined_at + GRACE_MS && r.ms.has(probe.pool_id) && r.ms.has(top.pool_id));
-  if (!both.length) return null;
-  const d = both.map((r) => timeIn(r, probe.pool_id) - timeIn(r, top.pool_id));
-  return d.reduce((a, b) => a + b, 0) / d.length;
-}
-
-const statsRow = (e) => ({ blocks: e.blocks, misses: e.misses, reports: e.reports, scoreMs: e.score_ms, vsOwnMs: e.vs_own_ms });
-
-/**
  * After a block: moves the run on. Returns true when the pools racing
  * changed, so the worker connects and drops at once.
  */
@@ -353,57 +347,28 @@ function step(now = Date.now()) {
   return db.instance.transaction(() => {
     const s = readState();
     if (s.state !== 'running') return false;
-    const races = runRaces(s.startedAt);
-    const entries = db.instance.prepare(`SELECT * FROM stratum_auto_pool WHERE status IN ('probe', 'top')`).all();
-    let tops = entries.filter((e) => e.status === 'top');
-    const probes = entries.filter((e) => e.status === 'probe');
+    const races = coreRaces({ since: s.startedAt });
+    const probes = db.instance.prepare(`SELECT * FROM stratum_auto_pool WHERE status IN ('probe', 'top')`).all();
     let changed = false;
-
-    // A pool's numbers are saved once, when its 20 blocks are done: the
-    // result is made of those, also for one that stays on top.
-    const save = db.instance.prepare(`UPDATE stratum_auto_pool SET status = @status, was_top = @was_top,
-      blocks = @blocks, misses = @misses, reports = @reports, score_ms = @score_ms, vs_own_ms = @vs_own_ms WHERE host = @host AND port = @port`);
-    const leave = (e) => {
-      db.instance.prepare(`UPDATE stratum_auto_pool SET status = 'done', ended_at = ? WHERE host = ? AND port = ?`).run(now, e.host, e.port);
-      db.instance.prepare('UPDATE stratum_pool SET chosen = 0, enabled = 0 WHERE id = ?').run(e.pool_id);
-      changed = true;
-    };
-    const weakest = () => tops.reduce((w, t) => (!w || compareRank(statsRow(t), statsRow(w)) > 0 ? t : w), null);
-
-    // A top promoted by a build before 28.11. had no numbers saved: its 20 now.
-    for (const t of tops) {
-      if (t.blocks != null) continue;
-      const st = statsOf(t, races, s.ownId);
-      save.run({ host: t.host, port: t.port, status: 'top', was_top: 1, blocks: st.blocks, misses: st.misses,
-        reports: st.reports, score_ms: st.scoreMs, vs_own_ms: st.vsOwnMs });
-      Object.assign(t, { blocks: st.blocks, misses: st.misses, reports: st.reports, score_ms: st.scoreMs, vs_own_ms: st.vsOwnMs });
-    }
-
     for (const p of probes) {
-      const st = statsOf(p, races, s.ownId);
-      if (st.blocks < SCREEN_BLOCKS) continue;
-      const ok = usable(st);
-      const w = tops.length >= TOP ? weakest() : null;
-      const diff = w ? against(p, w, races) : null;
-      const top = ok && (tops.length < TOP || (diff != null && diff < 0));
-      save.run({ host: p.host, port: p.port, status: top ? 'top' : 'probe', was_top: top ? 1 : 0, blocks: st.blocks,
-        misses: st.misses, reports: st.reports, score_ms: st.scoreMs, vs_own_ms: st.vsOwnMs });
-      const done = { ...p, blocks: st.blocks, misses: st.misses, reports: st.reports, score_ms: st.scoreMs, vs_own_ms: st.vsOwnMs };
-      if (!top) {
-        leave(p);
-        continue;
-      }
-      if (w) {
-        tops = tops.filter((t) => t !== w);
-        leave(w);
-      }
-      tops = [...tops, { ...done, status: 'top' }];
+      const mine = chancesOf(p, races);
+      // A five from a build before 29.11. leaves at once with what it has.
+      if (mine.length < SCREEN_BLOCKS && p.status === 'probe') continue;
+      // Its numbers are saved once, from its 20 blocks.
+      const st = statsOn(p.pool_id, mine);
+      const o = ownScore(s.ownId, mine);
+      db.instance.prepare(`UPDATE stratum_auto_pool SET status = 'done', ended_at = ?, blocks = ?, misses = ?, reports = ?,
+        score_ms = ?, vs_own_ms = ? WHERE host = ? AND port = ?`)
+        .run(now, st.blocks, st.misses, st.reports, st.scoreMs, st.scoreMs != null && o != null ? st.scoreMs - o : null, p.host, p.port);
+      db.instance.prepare('UPDATE stratum_pool SET chosen = 0, enabled = 0 WHERE id = ?').run(p.pool_id);
+      changed = true;
     }
-
-    if (fill(now)) changed = true;
+    if (fill(now, s.places || PROBES)) changed = true;
     const left = db.instance.prepare(`SELECT COUNT(*) AS n FROM stratum_auto_pool WHERE status IN ('probe', 'queued')`).get().n;
     if (!left) {
-      writeState({ ...s, state: 'done', finishedAt: now });
+      // The local pool's number is kept with the result: the races are not
+      // read again for it, and later blocks do not change it.
+      writeState({ ...s, state: 'done', finishedAt: now, ownMs: ownScore(s.ownId, races) });
       changed = true;
     }
     return changed;
@@ -411,71 +376,73 @@ function step(now = Date.now()) {
 }
 
 /** The run as the page shows it, read in one go (review: a step between reads). */
-function status(now = Date.now()) {
-  return db.instance.transaction(() => statusNow(now))();
+function status() {
+  return db.instance.transaction(() => statusNow())();
 }
 
-function statusNow(now) {
+function statusNow() {
   const s = readState();
   if (s.state === 'off') return { state: 'off', ...preview() };
-  const races = runRaces(s.startedAt);
-  const own = s.ownId != null ? db.instance.prepare('SELECT id, label FROM stratum_pool WHERE id = ?').get(s.ownId) : null;
+  const running = s.state === 'running';
+  const races = running ? coreRaces({ since: s.startedAt }) : [];
+  const ownMs = running ? ownScore(s.ownId, races) : s.ownMs ?? null;
+  const ownRow = s.ownId != null ? db.instance.prepare('SELECT id, label FROM stratum_pool WHERE id = ?').get(s.ownId) : null;
+  // A local pool that has not sent a job in the run (paused, down) is no
+  // yardstick: then it is as if there were none (R-2811-04).
+  const own = ownRow && ownMs != null ? ownRow : null;
   const rows = db.instance.prepare('SELECT * FROM stratum_auto_pool ORDER BY pos').all();
   const pools = [];
-  const probeLeft = [];
+  const left = [];
   let queued = 0;
   for (const e of rows) {
     if (e.status === 'queued') {
       queued += 1;
       continue;
     }
-    // A probe's numbers so far; everyone else's are saved (their 20 blocks).
-    const live = e.status === 'probe';
-    const st = live ? statsOf(e, races, s.ownId) : null;
     const entry = catalog.find(e.host, e.port);
-    const p = {
+    let st = { blocks: e.blocks, misses: e.misses, reports: e.reports, scoreMs: e.score_ms };
+    let vs = e.vs_own_ms;
+    // A pool on trial: its numbers so far, against the local pool on the same blocks.
+    if (e.status !== 'done') {
+      const mine = chancesOf(e, races);
+      st = statsOn(e.pool_id, mine);
+      const o = ownScore(s.ownId, mine);
+      vs = st.scoreMs != null && o != null ? st.scoreMs - o : null;
+      left.push(SCREEN_BLOCKS - st.blocks);
+    }
+    pools.push({
       id: e.status === 'done' ? null : e.pool_id,
       name: entry ? entry.name : e.host,
       country: entry ? entry.country : null,
       continent: entry ? continentOf(entry.country) : null,
-      status: e.status,
-      blocks: st ? st.blocks : e.blocks,
-      misses: st ? st.misses : e.misses,
-      reports: st ? st.reports : e.reports,
-      scoreMs: st ? st.scoreMs : e.score_ms,
-      vsOwnMs: st && st.vsOwnMs != null ? st.vsOwnMs : e.vs_own_ms,
-    };
-    if (e.status === 'probe') probeLeft.push(Math.max(0, SCREEN_BLOCKS - (p.blocks || 0)));
-    pools.push(p);
+      status: e.status === 'done' ? 'done' : 'probe',
+      ...st,
+      vsOwnMs: own ? vs : null,
+    });
   }
-  const measured = pools.filter((p) => p.blocks && p.reports);
-  // A local pool that has not sent a job in the run (paused, down) is no
-  // yardstick: then it is as if there were none (review).
-  const ownSeen = own && measured.some((p) => p.vsOwnMs != null) ? own : null;
-  const faster = measured.filter((p) => p.vsOwnMs != null && p.vsOwnMs < -EVEN_MS).length;
-  const even = measured.filter((p) => p.vsOwnMs != null && Math.abs(p.vsOwnMs) <= EVEN_MS).length;
-  const slower = measured.filter((p) => p.vsOwnMs != null && p.vsOwnMs > EVEN_MS).length;
-  const rank = measured.filter((p) => p.vsOwnMs != null && p.vsOwnMs < 0).length + 1;
-  const best = [...measured].sort(compareRank);
+  const measured = pools.filter((p) => p.status === 'done' && p.reports && p.scoreMs != null).sort(byScore);
+  const faster = own ? measured.filter((p) => p.scoreMs < ownMs - EVEN_MS).length : 0;
+  const even = own ? measured.filter((p) => Math.abs(p.scoreMs - ownMs) <= EVEN_MS).length : 0;
+  const slower = own ? measured.filter((p) => p.scoreMs > ownMs + EVEN_MS).length : 0;
   const byContinent = {};
-  for (const p of best) if (p.continent && !byContinent[p.continent]) byContinent[p.continent] = p.name;
+  for (const p of measured) if (p.continent && !byContinent[p.continent]) byContinent[p.continent] = p.name;
   return {
     state: s.state,
     kind: s.kind || 'all',
     startedAt: s.startedAt,
     finishedAt: s.finishedAt || null,
     total: rows.length,
-    tested: rows.length - queued - probeLeft.length,
+    tested: rows.length - queued - left.length,
     queued,
-    remainingMs: s.state === 'running' ? estimateMs(queued, probeLeft) : 0,
-    own: ownSeen ? { id: ownSeen.id, label: ownSeen.label } : null,
-    rank: ownSeen ? rank : null,
-    of: measured.length + (ownSeen ? 1 : 0),
+    remainingMs: running ? estimateMs(queued, left, s.places || PROBES) : 0,
+    own: own ? { id: own.id, label: own.label, scoreMs: ownMs } : null,
+    rank: own ? measured.filter((p) => p.scoreMs < ownMs).length + 1 : null,
+    of: measured.length + (own ? 1 : 0),
     faster,
     even,
     slower,
     silent: pools.filter((p) => p.status === 'done' && p.blocks && !p.reports).length,
-    fastest: best.filter((p) => p.status === 'top').slice(0, TOP),
+    fastest: measured.slice(0, 5),
     byContinent,
     screenBlocks: SCREEN_BLOCKS,
     // For "Run again": how long the next run would take.
@@ -486,5 +453,5 @@ function statusNow(now) {
 
 module.exports = {
   KINDS, start, stop, step, status, locked, preview, isLocalHost, queueOrder, continentOf, readState,
-  TOP, PROBES, SCREEN_BLOCKS, GRACE_MS, BLOCK_MS, META_KEY,
+  PROBES, SCREEN_BLOCKS, GRACE_MS, BLOCK_MS, META_KEY,
 };
