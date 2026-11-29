@@ -410,9 +410,13 @@ function openOnce() {
 // behind the first pool and for as long as it liked: no result of this one.
 // That run ends here; the pools it had racing stay, as the owner's choice
 // (R-2911-01). The owner starts a new run.
+// So does one whose "vs yours" is a difference of two means, from before
+// it was taken block by block (no paired count) - R-2911-01.
 function endOldRun() {
   db.transaction(() => {
-    if (!db.prepare(`SELECT 1 FROM stratum_auto_pool WHERE status = 'top' LIMIT 1`).get()) return;
+    const old = db.prepare(`SELECT 1 FROM stratum_auto_pool
+      WHERE status = 'top' OR (status = 'done' AND vs_own_ms IS NOT NULL AND paired IS NULL) LIMIT 1`).get();
+    if (!old) return;
     db.prepare(`DELETE FROM stratum_auto_pool`).run();
     db.prepare(`DELETE FROM meta WHERE key = 'stratum_auto'`).run();
   }).immediate();

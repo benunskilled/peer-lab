@@ -1530,7 +1530,7 @@ function setPoolCountry(cc) {
 // The same rule as the server's (lib/stratum-auto.js isLocalHost): a public
 // IPv6 address has no dot either, "10.example.org" is a name (R-2811-04).
 function localPool(host) {
-  const h = String(host || '').toLowerCase().replace(/^\[|\]$/g, '').replace(/\.$/, '');
+  const h = String(host || '').toLowerCase().replace(/^\[|\]$/g, '').replace(/\.$/, '').replace(/^::ffff:(?=\d+\.)/, '');
   if (/^\d{1,3}(\.\d{1,3}){3}$/.test(h)) return /^(10\.|127\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(h);
   if (h.includes(':')) {
     // ::1 in any spelling, fc00::/7, fe80::/10 - by the first group's value.
@@ -1550,6 +1550,9 @@ function localPool(host) {
 // ---- Find your fastest pool (lib/stratum-auto.js) ----
 
 let autoStatus = null; // the last answer of /api/pools/auto
+// The whole ranking stays open across redraws: the card is drawn anew
+// whenever "finished … ago" moves on (review).
+let autoAllOpen = false;
 // Which pools the next run tests: all, solo or shared. Starts on all each time.
 let autoKind = 'all';
 let autoKinds = null; // what each would take, from the last answer
@@ -1618,7 +1621,7 @@ function renderAuto(s) {
         <td>${p.reports ?? 0} of ${p.blocks ?? 0}</td>
         ${own ? `<td>${p.paired ?? 0}</td>` : ''}
       </tr>`).join('');
-    const all = rows ? `<details class="auto-all"><summary>All ${s.ranking.length} pools</summary>
+    const all = rows ? `<details class="auto-all"${autoAllOpen ? ' open' : ''}><summary>All ${s.ranking.length} pools</summary>
       <p class="hint">${s.fewReports ? `Answered fewer than ${s.minReports} of their ${s.screenBlocks} blocks: listed last, not among the fastest. ` : ''}${own ? '“Both” is on how many blocks yours and that pool both had a job, which “vs yours” compares.' : ''}</p>
       <div class="auto-rank-wrap"><table class="auto-rank"><thead><tr><th>#</th><th>Pool</th><th>${own ? 'vs yours' : 'After Core'}</th><th>Answered</th>${own ? '<th>Both</th>' : ''}</tr></thead>
       <tbody>${rows}</tbody></table></div></details>` : '';
@@ -1682,7 +1685,7 @@ async function setAuto(on, use = false) {
     const r = await api('/api/pools/auto', { method: 'POST', body: JSON.stringify(on ? { on, kind: autoKind } : { on, use }) });
     // As many as joined: fewer when the race was nearly full (R-2911-01).
     const added = r && r.added;
-    const usedText = !added ? 'None of them fit: the race is full.'
+    const usedText = !added ? 'No pool was added: none had enough answers, or the race is full.'
       : added === 1 ? 'The fastest races from now on.' : `The ${added} fastest race from now on.`;
     showToast(on ? 'Testing the pools. The first ones connect within half a minute.' : use ? usedText : 'Ended. The pools racing now stay.', 'success');
   } catch (err) {
@@ -1707,6 +1710,10 @@ document.getElementById('auto-toggle').addEventListener('change', (e) => {
 });
 document.getElementById('auto-yes').addEventListener('click', () => setAuto(true));
 document.getElementById('auto-no').addEventListener('click', () => { document.getElementById('auto-ask').hidden = true; });
+// 'toggle' does not bubble: caught on the way down.
+document.getElementById('auto-card').addEventListener('toggle', (e) => {
+  if (e.target.classList && e.target.classList.contains('auto-all')) autoAllOpen = e.target.open;
+}, true);
 document.getElementById('auto-card').addEventListener('click', (e) => {
   const b = e.target.closest('button[data-action]');
   if (!b) return;

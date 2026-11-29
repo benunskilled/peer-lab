@@ -757,6 +757,10 @@ function applyToggle() {
       // Switched off (or off and on) meanwhile: that pass decides.
       if (gen !== generation || lastToggleState !== true) return;
       recentReady = true;
+      // From here this worker listens: a block Core announces from now on
+      // and nobody raced is a block the pools on trial missed. One it
+      // announced while the worker was down is no one's (lib/stratum-auto.js).
+      try { auto.markListening(Date.now()); } catch (err) { logger.warn('could not note the race listening', { error: err.message }); }
       try { syncConnections(); } catch (err) { logger.warn('syncConnections failed', { error: err.message }); }
     });
   } else {

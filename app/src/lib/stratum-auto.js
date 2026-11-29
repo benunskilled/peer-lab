@@ -54,6 +54,12 @@ const CORE_SILENT_BLOCKS = 3;
 // A pool with fewer of its 20 blocks answered is listed, but not among the
 // fastest: one lucky job among absences is no result (R-2911-01).
 const MIN_REPORTS = 15;
+// A block Core announced with no race of it is the pools' miss only this
+// long after: a race is written up to about 11 minutes after its block, when
+// Core could not be asked at once (stratum-race.js VERIFY_RETRY_MS).
+const UNRACED_AFTER_MS = 15 * 60_000;
+// Since when the race worker listens (meta): blocks before were no one's.
+const LISTENING_KEY = 'stratum_listening_since';
 
 const missMs = () => config.stratumRaceTimeoutMs || 8000;
 
@@ -73,7 +79,7 @@ const continentOf = (country) => (country ? CONTINENT[country] || 'Europe' : nul
 // Written out (0:0:0:0:0:0:0:1 is ::1) and with a closing dot (miner.local.)
 // it is the same address (R-2911-01).
 function isLocalHost(host) {
-  const h = String(host || '').toLowerCase().replace(/^\[|\]$/g, '').replace(/\.$/, '');
+  const h = String(host || '').toLowerCase().replace(/^\[|\]$/g, '').replace(/\.$/, '').replace(/^::ffff:(?=\d+\.)/, '');
   const ip = net.isIP(h);
   if (ip === 4) return /^(10\.|127\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(h);
   if (ip === 6) {
@@ -90,6 +96,12 @@ function isLocalHost(host) {
     return (first & 0xfe00) === 0xfc00 || (first & 0xffc0) === 0xfe80;
   }
   return !h.includes('.') || h.endsWith('.local');
+}
+
+function markListening(now = Date.now()) {
+  db.instance
+    .prepare('INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value')
+    .run(LISTENING_KEY, String(now));
 }
 
 function readState() {
@@ -146,7 +158,9 @@ function queueOrder(pools, random = Math.random) {
  * In a run (`since`), a block Core announced and no pool raced is a block
  * too, with no row for anyone - a miss, outside the mean. Else a run whose
  * pools all went silent would wait for a race that never comes (R-2911-01).
- * Only once it is CORE_MATCH_MS old: its race may still be on its way.
+ * Only once it is UNRACED_AFTER_MS old - its race may still be on its way -
+ * and only while the worker was listening: a block during a crash or a
+ * restart is no pool's miss (review).
  */
 function coreRaces({ since = 0, last = null, now = Date.now() }) {
   const races = last
@@ -177,8 +191,10 @@ function coreRaces({ since = 0, last = null, now = Date.now() }) {
     for (const r of rows) byId.get(r.race).ms.set(r.pool, r.ms);
   }
   if (!last) {
+    const row = db.instance.prepare('SELECT value FROM meta WHERE key = ?').get(LISTENING_KEY);
+    const listening = row ? Number(row.value) + GRACE_MS : Infinity;
     for (const [hash, at] of core) {
-      if (!raced.has(hash) && at >= since && at <= now - CORE_MATCH_MS) kept.push({ id: null, at, core: at, ms: new Map() });
+      if (!raced.has(hash) && at >= since && at >= listening && at <= now - UNRACED_AFTER_MS) kept.push({ id: null, at, core: at, ms: new Map() });
     }
     kept.sort((a, b) => a.at - b.at);
   }
@@ -270,11 +286,12 @@ function plan(kind = 'all') {
     const k = `${e.host}:${e.port}`;
     // One per listed pool: a 1.0 database may hold it in two spellings (review).
     if (done.has(k)) continue;
-    // Its newest 20 blocks since it first raced, like everyone in the run: a
-    // block it had no row for counts as a miss here too (R-2911-01).
-    const first = history.findIndex((race) => race.ms.has(r.id));
-    const mine = first < 0 ? [] : history.slice(first).slice(-SCREEN_BLOCKS);
-    if (mine.length < SCREEN_BLOCKS) continue;
+    // The last 20 blocks, and a row on every one: a block without one may be
+    // a pause as well as a drop, and either way it would count against the
+    // pool here, not in the run - such a pool is tested in the run (R-2911-01,
+    // review).
+    const mine = history.slice(-SCREEN_BLOCKS);
+    if (mine.length < SCREEN_BLOCKS || !mine.every((race) => race.ms.has(r.id))) continue;
     done.add(k);
     tested.push({ row: r, entry: e, ...statsOn(r.id, mine), ...vsOwnOn(r.id, ownId, mine) });
   }
@@ -574,5 +591,5 @@ function statusNow() {
 
 module.exports = {
   KINDS, CORE_RECENT_MS, start, stop, step, status, locked, preview, isLocalHost, queueOrder, continentOf, readState,
-  PROBES, SCREEN_BLOCKS, GRACE_MS, BLOCK_MS, META_KEY, MIN_REPORTS, estimateMs,
+  PROBES, SCREEN_BLOCKS, GRACE_MS, BLOCK_MS, META_KEY, MIN_REPORTS, UNRACED_AFTER_MS, estimateMs, markListening,
 };

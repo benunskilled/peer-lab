@@ -45,6 +45,7 @@ async function api(pathname, body, method = 'POST') {
 function reset() {
   for (const t of ['stratum_observation', 'stratum_race', 'relay_race', 'stratum_pool', 'stratum_auto_pool']) db.instance.prepare(`DELETE FROM ${t}`).run();
   auto.stop();
+  db.instance.prepare(`DELETE FROM meta WHERE key = 'stratum_listening_since'`).run();
   // Core announced a block lately: a run can start.
   db.instance.prepare(`INSERT INTO relay_race (block_hash, detected_at) VALUES ('warm', ?)`).run(Date.now());
 }
@@ -190,6 +191,16 @@ test('pools racing before the run with 20 blocks count as tested; a paused one a
   assert.equal(done[0].pool_id, a);
   assert.equal(Math.round(done[0].vs_own_ms), -90);
   assert.ok(rows('queued').concat(rows('probe')).some((r) => r.host === list[2].host), 'the paused one is tested in the run');
+
+  // A pool paused for some of its last 20 blocks is tested in the run, not
+  // judged on the pause (review).
+  reset();
+  const own2 = addPool('GoBrrr', 'gobrrr', 3333);
+  const b = addPool(list[1].name, list[1].host, list[1].port, 1);
+  for (let k = 20; k >= 1; k -= 1) block(-k * 10 * MIN, (id) => (id === own2 ? 100 : id === b && k > 5 ? 10 : undefined));
+  auto.start(0, () => 0.5);
+  assert.equal(rows('done').length, 0);
+  assert.ok(rows('queued').concat(rows('probe')).some((r) => r.host === list[1].host));
 });
 
 test('a run of solo or shared pools tests only those; many local pools leave fewer places', async () => {
@@ -286,12 +297,16 @@ test('R-2911-01: a run whose pools all went quiet still moves on Core\'s blocks'
   auto.start(0, () => 0.5);
   const first = rows('probe').map((p) => p.pool_id);
   // Core announces a block every ten minutes, no pool sends anything: no race.
-  for (let i = 1; i <= 20; i += 1) {
+  for (let i = 1; i <= 21; i += 1) {
     db.instance.prepare('INSERT INTO relay_race (block_hash, detected_at) VALUES (?, ?)').run(`q${i}`, i * 10 * MIN);
   }
-  auto.step(20 * 10 * MIN + 1);
+  auto.step(30 * 10 * MIN);
+  assert.ok(first.every((id) => statusOf(id) === 'probe'), 'not while the worker was not listening');
+  // The worker listens from just after block 1: blocks 2-21 count.
+  auto.markListening(10 * MIN + 1);
+  auto.step(21 * 10 * MIN + 1);
   assert.ok(first.some((id) => statusOf(id) === 'probe'), 'the last block may still have its race coming');
-  auto.step(20 * 10 * MIN + 6 * MIN);
+  auto.step(21 * 10 * MIN + auto.UNRACED_AFTER_MS);
   for (const id of first) {
     const r = db.instance.prepare('SELECT * FROM stratum_auto_pool WHERE pool_id = ?').get(id);
     assert.equal(r.status, 'done');
@@ -327,6 +342,11 @@ test('R-2911-01: a run left by the test build with five on top ends when the dat
   assert.equal(auto.readState().state, 'off');
   assert.equal(db.instance.prepare('SELECT COUNT(*) AS n FROM stratum_auto_pool').get().n, 0);
   assert.equal(racing().length, before, 'the pools it had racing stay, as the owner\'s choice');
+  // And one whose "vs yours" came before it was block by block.
+  auto.start(0, () => 0.5);
+  db.instance.prepare(`UPDATE stratum_auto_pool SET status = 'done', blocks = 20, reports = 20, score_ms = 100, vs_own_ms = -5, paired = NULL WHERE pos = 1`).run();
+  db.endOldRun();
+  assert.equal(auto.readState().state, 'off');
 });
 
 test('R-2911-01: two pools added at once cannot both take the last place', async () => {
@@ -363,7 +383,7 @@ test('the queue goes round the world', () => {
 });
 
 test('local: container names, .local, private and local IPv6 - not public IPv6 or names that start with 10.', () => {
-  for (const h of ['gobrrr-pool_ckpool_1', 'umbrel.local', 'miner.local.', '10.21.0.5', '192.168.1.2', '172.20.0.3', '::1', '0:0:0:0:0:0:0:1', 'fd00::1', '[fe80::1]']) assert.ok(auto.isLocalHost(h), h);
+  for (const h of ['gobrrr-pool_ckpool_1', 'umbrel.local', 'miner.local.', '10.21.0.5', '192.168.1.2', '172.20.0.3', '::1', '0:0:0:0:0:0:0:1', '::ffff:192.168.1.5', 'fd00::1', '[fe80::1]']) assert.ok(auto.isLocalHost(h), h);
   for (const h of ['2001:db8::1', 'fec0::1', '::', '10.example.org', 'solo.ckpool.org', '8.8.8.8', '172.32.0.1']) assert.ok(!auto.isLocalHost(h), h);
 });
 
