@@ -46,6 +46,11 @@ const BLOCK_MS = 10 * 60_000;
 const HISTORY_RACES = 100;
 // How far apart Core's announcement and a race may start and still be one block.
 const CORE_MATCH_MS = 5 * 60_000;
+// A run is timed on Core's announcements (relay_race, written by the relay
+// profiler on ZMQ hashblock): none in this long and a run would never move.
+const CORE_RECENT_MS = 3 * 60 * 60_000;
+// This many blocks in a row raced and never announced by Core: the page says so.
+const CORE_SILENT_BLOCKS = 3;
 
 const missMs = () => config.stratumRaceTimeoutMs || 8000;
 
@@ -225,6 +230,16 @@ function plan(kind = 'all') {
   return { own, ownId, publicRows, tested, queue, places };
 }
 
+// The trial places of a run; a state from an earlier test build has none stored.
+function placesOf(s) {
+  if (s.places != null) return s.places;
+  const locals = chosenRows().filter((r) => isLocalHost(r.host)).length;
+  return Math.max(0, Math.min(PROBES, MAX_RACING - locals));
+}
+
+// When Core last announced a block to this app, or null.
+const lastCoreAt = () => db.instance.prepare('SELECT MAX(detected_at) AS at FROM relay_race').get().at ?? null;
+
 // Blocks to go, as a time: what the pools on trial still need and 20 for
 // each pool in the queue, `places` at a time.
 function estimateMs(queued, left, places) {
@@ -258,6 +273,12 @@ function start(now = Date.now(), random = Math.random, kind = 'all') {
       err.code = 'NO_PLACES';
       throw err;
     }
+    const core = lastCoreAt();
+    if (core == null || now - core > CORE_RECENT_MS) {
+      const err = new Error('Core has not announced a block to Peer Lab lately (ZMQ hashblock) - the test is timed on it');
+      err.code = 'NO_CORE';
+      throw err;
+    }
     db.instance.prepare('DELETE FROM stratum_auto_pool').run();
     const ins = db.instance.prepare(`INSERT INTO stratum_auto_pool
       (host, port, pool_id, status, pos, joined_at, ended_at, blocks, misses, reports, score_ms, vs_own_ms)
@@ -281,11 +302,13 @@ function start(now = Date.now(), random = Math.random, kind = 'all') {
   }).immediate();
 }
 
-// The tested pools that sent work, fastest first.
-function fastest(n) {
+// The tested pools that sent work, fastest first: against the local pool
+// where the run had one, else after Core - the order the page shows.
+function fastest(n, byOwn) {
   return db.instance
     .prepare(`SELECT host, port FROM stratum_auto_pool
-              WHERE status = 'done' AND reports > 0 AND score_ms IS NOT NULL ORDER BY score_ms LIMIT ?`)
+              WHERE status = 'done' AND reports > 0 AND score_ms IS NOT NULL
+              ORDER BY ${byOwn ? 'vs_own_ms IS NULL, vs_own_ms,' : ''} score_ms LIMIT ?`)
     .all(n);
 }
 
@@ -297,7 +320,9 @@ function stop({ use = false } = {}) {
   db.instance.transaction(() => {
     const s = readState();
     if (use && s.state === 'done') {
-      for (const f of fastest(5)) {
+      // Five, or what is left of the race's twenty (review).
+      const racingNow = db.instance.prepare('SELECT COUNT(*) AS n FROM stratum_pool WHERE chosen = 1 AND enabled = 1').get().n;
+      for (const f of fastest(Math.max(0, Math.min(5, MAX_RACING - racingNow)), s.ownMs != null)) {
         const entry = catalog.find(f.host, f.port);
         if (!entry) continue;
         const row = db.instance.prepare('SELECT id FROM stratum_pool WHERE lower(host) = lower(?) AND port = ? ORDER BY chosen DESC, id').get(entry.host, entry.port);
@@ -348,12 +373,11 @@ function step(now = Date.now()) {
     const s = readState();
     if (s.state !== 'running') return false;
     const races = coreRaces({ since: s.startedAt });
-    const probes = db.instance.prepare(`SELECT * FROM stratum_auto_pool WHERE status IN ('probe', 'top')`).all();
+    const probes = db.instance.prepare(`SELECT * FROM stratum_auto_pool WHERE status = 'probe'`).all();
     let changed = false;
     for (const p of probes) {
       const mine = chancesOf(p, races);
-      // A five from a build before 29.11. leaves at once with what it has.
-      if (mine.length < SCREEN_BLOCKS && p.status === 'probe') continue;
+      if (mine.length < SCREEN_BLOCKS) continue;
       // Its numbers are saved once, from its 20 blocks.
       const st = statsOn(p.pool_id, mine);
       const o = ownScore(s.ownId, mine);
@@ -363,7 +387,7 @@ function step(now = Date.now()) {
       db.instance.prepare('UPDATE stratum_pool SET chosen = 0, enabled = 0 WHERE id = ?').run(p.pool_id);
       changed = true;
     }
-    if (fill(now, s.places || PROBES)) changed = true;
+    if (fill(now, placesOf(s))) changed = true;
     const left = db.instance.prepare(`SELECT COUNT(*) AS n FROM stratum_auto_pool WHERE status IN ('probe', 'queued')`).get().n;
     if (!left) {
       // The local pool's number is kept with the result: the races are not
@@ -390,7 +414,17 @@ function statusNow() {
   // A local pool that has not sent a job in the run (paused, down) is no
   // yardstick: then it is as if there were none (R-2811-04).
   const own = ownRow && ownMs != null ? ownRow : null;
-  const rows = db.instance.prepare('SELECT * FROM stratum_auto_pool ORDER BY pos').all();
+  // Pools that left the list during the run were skipped, not tested.
+  const rows = db.instance.prepare('SELECT * FROM stratum_auto_pool ORDER BY pos').all()
+    .filter((e) => !(e.status === 'done' && e.blocks == null && !catalog.find(e.host, e.port)));
+  // The last blocks raced, none of them announced by Core: the run waits.
+  let coreSilent = false;
+  if (running) {
+    const lastRaces = db.instance.prepare('SELECT created_at AS at FROM stratum_race WHERE created_at >= ? ORDER BY created_at DESC LIMIT ?')
+      .all(s.startedAt, CORE_SILENT_BLOCKS);
+    const newestCore = races.length ? races[races.length - 1].at : -Infinity;
+    coreSilent = lastRaces.length === CORE_SILENT_BLOCKS && lastRaces.every((r) => r.at > newestCore);
+  }
   const pools = [];
   const left = [];
   let queued = 0;
@@ -420,10 +454,14 @@ function statusNow() {
       vsOwnMs: own ? vs : null,
     });
   }
-  const measured = pools.filter((p) => p.status === 'done' && p.reports && p.scoreMs != null).sort(byScore);
-  const faster = own ? measured.filter((p) => p.scoreMs < ownMs - EVEN_MS).length : 0;
-  const even = own ? measured.filter((p) => Math.abs(p.scoreMs - ownMs) <= EVEN_MS).length : 0;
-  const slower = own ? measured.filter((p) => p.scoreMs > ownMs + EVEN_MS).length : 0;
+  // With a local pool everything is against it, on each pool's own blocks
+  // (the "vs yours" the page shows); without, after Core (review).
+  const measured = pools.filter((p) => p.status === 'done' && p.reports && p.scoreMs != null)
+    .sort(own ? (a, b) => (a.vsOwnMs == null) - (b.vsOwnMs == null) || (a.vsOwnMs ?? 0) - (b.vsOwnMs ?? 0) || byScore(a, b) : byScore);
+  const compared = own ? measured.filter((p) => p.vsOwnMs != null) : [];
+  const faster = compared.filter((p) => p.vsOwnMs < -EVEN_MS).length;
+  const even = compared.filter((p) => Math.abs(p.vsOwnMs) <= EVEN_MS).length;
+  const slower = compared.filter((p) => p.vsOwnMs > EVEN_MS).length;
   const byContinent = {};
   for (const p of measured) if (p.continent && !byContinent[p.continent]) byContinent[p.continent] = p.name;
   return {
@@ -434,10 +472,11 @@ function statusNow() {
     total: rows.length,
     tested: rows.length - queued - left.length,
     queued,
-    remainingMs: running ? estimateMs(queued, left, s.places || PROBES) : 0,
+    remainingMs: running ? estimateMs(queued, left, placesOf(s)) : 0,
     own: own ? { id: own.id, label: own.label, scoreMs: ownMs } : null,
-    rank: own ? measured.filter((p) => p.scoreMs < ownMs).length + 1 : null,
-    of: measured.length + (own ? 1 : 0),
+    rank: own ? compared.filter((p) => p.vsOwnMs < 0).length + 1 : null,
+    of: own ? compared.length + 1 : measured.length,
+    coreSilent,
     faster,
     even,
     slower,
@@ -446,12 +485,12 @@ function statusNow() {
     byContinent,
     screenBlocks: SCREEN_BLOCKS,
     // For "Run again": how long the next run would take.
-    ...(s.state === 'done' ? (({ estimateMs, hasOwn, kinds }) => ({ estimateMs, hasOwn, kinds }))(preview()) : { estimateMs: null }),
+    ...(s.state === 'done' ? (({ estimateMs, hasOwn, kinds, places }) => ({ estimateMs, hasOwn, kinds, places }))(preview()) : { estimateMs: null }),
     pools,
   };
 }
 
 module.exports = {
-  KINDS, start, stop, step, status, locked, preview, isLocalHost, queueOrder, continentOf, readState,
+  KINDS, CORE_RECENT_MS, start, stop, step, status, locked, preview, isLocalHost, queueOrder, continentOf, readState,
   PROBES, SCREEN_BLOCKS, GRACE_MS, BLOCK_MS, META_KEY,
 };

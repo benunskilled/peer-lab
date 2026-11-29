@@ -45,6 +45,8 @@ async function api(pathname, body, method = 'POST') {
 function reset() {
   for (const t of ['stratum_observation', 'stratum_race', 'relay_race', 'stratum_pool', 'stratum_auto_pool']) db.instance.prepare(`DELETE FROM ${t}`).run();
   auto.stop();
+  // Core announced a block lately: a run can start.
+  db.instance.prepare(`INSERT INTO relay_race (block_hash, detected_at) VALUES ('warm', ?)`).run(Date.now());
 }
 
 function addPool(label, host, port, isDefault = 0, enabled = 1) {
@@ -218,6 +220,47 @@ test('a run of solo or shared pools tests only those; many local pools leave few
   assert.equal((await api('/api/pools/auto', { on: true })).status, 409, 'no place left');
   assert.equal((await api('/api/pools/auto', { on: true, kind: 'pps' })).status, 400);
   toggle.setEnabled(false);
+});
+
+test('review: no Core announcements, ranking against the local pool, "Use these" within twenty, an old five', async () => {
+  reset();
+  db.instance.prepare('DELETE FROM relay_race').run();
+  addPool('GoBrrr', 'gobrrr', 3333);
+  assert.throws(() => auto.start(Date.now(), () => 0.5), /Core has not announced/);
+  toggle.setEnabled(true);
+  assert.equal((await api('/api/pools/auto', { on: true })).status, 409);
+  toggle.setEnabled(false);
+
+  // A finished run: own pool at 300 after Core; five tested pools.
+  reset();
+  const own = addPool('GoBrrr', 'gobrrr', 3333);
+  for (let k = 1; k <= 17; k += 1) addPool(`L${k}`, `local${k}`, 3333);
+  db.instance.prepare(`INSERT INTO meta (key, value) VALUES ('stratum_auto', ?)`).run(JSON.stringify({ state: 'done', startedAt: 0, finishedAt: 1, ownId: own, ownMs: 300, kind: 'all', places: 2 }));
+  const ins = db.instance.prepare(`INSERT INTO stratum_auto_pool (host, port, status, pos, blocks, misses, reports, score_ms, vs_own_ms) VALUES (?, ?, ?, 0, 20, 0, 20, ?, ?)`);
+  // vs yours on its own blocks decides, not the mean against the whole run.
+  ins.run(list[0].host, list[0].port, 'done', 280, 30);
+  ins.run(list[1].host, list[1].port, 'done', 320, -60);
+  ins.run(list[2].host, list[2].port, 'done', 200, -100);
+  ins.run(list[3].host, list[3].port, 'top', 100, -200);
+  db.finishOldTops(); // what opening the database does
+  assert.equal(rows('top').length, 0);
+  const s = auto.status();
+  assert.equal(s.rank, 4, 'three ahead of yours on their own blocks');
+  assert.equal(s.faster, 3);
+  assert.equal(s.slower, 0);
+  assert.equal(s.even, 1);
+  assert.deepEqual(s.fastest.map((p) => p.name), [list[3].name, list[2].name, list[1].name, list[0].name]);
+  auto.stop({ use: true });
+  assert.equal(racing().length, 20, 'two of the five fit beside eighteen local pools');
+  assert.ok(racing().some((r) => r.host === list[3].host) && racing().some((r) => r.host === list[2].host));
+});
+
+test('"Reset peer data" is refused while a run is on: it holds Core\'s block times', async () => {
+  reset();
+  addPool('GoBrrr', 'gobrrr', 3333);
+  auto.start(Date.now(), () => 0.5);
+  assert.equal((await api('/api/reset', { scope: 'peers' })).status, 409);
+  auto.stop();
 });
 
 test('the estimate: every listed pool for 20 blocks, fifteen at a time', () => {

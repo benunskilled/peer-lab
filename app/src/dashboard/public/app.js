@@ -1585,14 +1585,15 @@ function renderAuto(s) {
       : !own && lead ? ` Fastest so far: <b>${escapeHtml(lead.name)}</b>.` : '';
     html = `<div class="auto-head"><b>Testing ${KIND_WORD[s.kind] || ''}pools · ${s.tested} of ${s.total}</b><span class="hint">about ${fmtLong(s.remainingMs)} left</span></div>
       <progress max="${s.total}" value="${s.tested}"></progress>
-      <p class="hint">Watching only: the pools change by themselves.${where}</p>`;
+      <p class="hint">Watching only: the pools change by themselves.${where}</p>
+      ${s.coreSilent ? '<p class="hint"><b>Waiting for Core:</b> the last blocks were not announced by your node\'s Core (ZMQ), and the test is timed on it.</p>' : ''}`;
   } else {
     const took = s.finishedAt && s.startedAt ? ` in ${fmtLong(s.finishedAt - s.startedAt)}` : '';
     const head = own
       ? `<p class="auto-big">${own} is #${s.rank} of ${s.of}</p>
         <p class="hint">${s.faster} ${s.faster === 1 ? 'pool was' : 'pools were'} faster than yours, ${s.even} about even, ${s.slower} slower${s.silent ? `, ${s.silent} never sent work` : ''}.</p>`
       : `<p class="hint">No local pool to compare with: ranked by how soon after your node's Core announced the block each pool's job came.${s.silent ? ` ${s.silent} pools never sent work.` : ''}</p>`;
-    const list = s.fastest.map((p) => `<li>${pickFlag(p.country)} ${escapeHtml(p.name)}${own && p.vsOwnMs != null ? ` <span class="hint">${signedMs(p.vsOwnMs)} vs yours</span>` : !own && p.scoreMs != null ? ` <span class="hint">${signedMs(p.scoreMs)} after Core</span>` : ''}</li>`).join('');
+    const list = s.fastest.map((p) => `<li>${pickFlag(p.country)} ${escapeHtml(p.name)}${own && p.vsOwnMs != null ? ` <span class="hint">${signedMs(p.vsOwnMs)} vs yours</span>` : !own && p.scoreMs != null ? ` <span class="hint">Core ${signedMs(p.scoreMs)}</span>` : ''}</li>`).join('');
     const regions = Object.entries(s.byContinent).map(([c, n]) => `${escapeHtml(c)} <b>${escapeHtml(n)}</b>`).join(' · ');
     html = `<div class="auto-head"><b>Done · ${s.total} ${KIND_WORD[s.kind] || ''}pools tested${took}</b>${s.finishedAt ? `<span class="hint">finished ${fmtDuration(Date.now() - s.finishedAt)} ago</span>` : ''}</div>
       ${head}
@@ -1625,12 +1626,16 @@ function drawAsk() {
   const k = autoKinds && autoKinds[autoKind];
   setHtml('auto-kind', autoKinds ? ['all', 'solo', 'shared'].map((kind) =>
     `<button type="button" data-auto-kind="${kind}" class="${kind === autoKind ? 'on' : ''}" aria-pressed="${kind === autoKind}">${kind[0].toUpperCase()}${kind.slice(1)} <b>${autoKinds[kind].total}</b></button>`).join('') : '');
-  const est = k ? ` Takes about ${fmtLong(k.estimateMs)}.` : '';
+  // No trial place left beside the local pools: said, and no Start (review).
+  const full = p && p.places != null && p.places <= 0;
+  document.getElementById('auto-yes').disabled = Boolean(full);
+  const est = full ? 'Your local pools fill all 20 places: remove some to test others.'
+    : k && k.estimateMs != null ? `Takes about ${fmtLong(k.estimateMs)}. You can only watch while it runs.` : 'You can only watch while it runs.';
   // A pool app on this Umbrel that is not racing: said before the run starts,
   // so it is compared against. Nothing when there is none to add.
   const found = `${localPoolsFound.join(', ')} ${localPoolsFound.length === 1 ? 'is' : 'are'} on this Umbrel: add it above to see where it stands.`;
   const own = p && p.hasOwn === false && localPoolsFound.length ? `<br><b>${escapeHtml(found)}</b>` : '';
-  document.getElementById('auto-ask-text').innerHTML = `${escapeHtml(`${est.trim()} You can only watch while it runs.`)}${own}`;
+  document.getElementById('auto-ask-text').innerHTML = `${escapeHtml(est)}${full ? '' : own}`;
 }
 
 document.getElementById('auto-kind').addEventListener('click', (e) => {

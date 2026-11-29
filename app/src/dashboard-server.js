@@ -866,7 +866,11 @@ const routes = {
   'POST /api/reset': async (req, res, url) => {
     const { scope } = await readBody(req);
     storageCache = null;
-    if (scope === 'peers') return sendJson(res, 200, { ok: true, scope, ...db.resetPeerData() });
+    if (scope === 'peers') {
+      // It empties Core's block times too, on which a run is timed (review).
+      if (stratumAuto.locked()) return sendJson(res, 409, { ok: false, error: AUTO_LOCKED });
+      return sendJson(res, 200, { ok: true, scope, ...db.resetPeerData() });
+    }
     if (scope === 'pools') {
       if (stratumAuto.locked()) return sendJson(res, 409, { ok: false, error: AUTO_LOCKED });
       return sendJson(res, 200, { ok: true, scope, ...db.resetPoolHistory() });
@@ -1096,7 +1100,7 @@ const routes = {
         stratumAuto.start(Date.now(), Math.random, kind);
       }
     } catch (err) {
-      if (err.code === 'NO_PLACES') return sendJson(res, 409, { ok: false, error: err.message });
+      if (err.code === 'NO_PLACES' || err.code === 'NO_CORE') return sendJson(res, 409, { ok: false, error: err.message });
       logger.error('find your fastest pool failed', { on, error: err.message });
       return sendJson(res, 500, { ok: false, error: 'internal error' });
     }
