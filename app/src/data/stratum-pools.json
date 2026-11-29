@@ -75,6 +75,15 @@
    "source": "https://stratum.bitaxe.de/en/"
   },
   {
+   "name": "Noderunners",
+   "host": "pool.noderunners.network",
+   "port": 1337,
+   "country": "DE",
+   "region": "Bavaria",
+   "kind": "solo",
+   "source": "https://noderunners.network/en/pool"
+  },
+  {
    "name": "SoloPool.com DE",
    "host": "eu.solopool.com",
    "port": 3333,
@@ -1152,6 +1161,15 @@
    "source": "https://ctrlpool.com/mine"
   },
   {
+   "name": "CTRL Pool EU",
+   "host": "eu.stratum.ctrlpool.com",
+   "port": 4334,
+   "country": "DE",
+   "region": "Bavaria",
+   "kind": "shared",
+   "source": "https://ctrlpool.com/mine"
+  },
+  {
    "name": "UnlockPool",
    "host": "pool.unlockpool.com",
    "port": 3334,
@@ -1532,6 +1550,15 @@
   {
    "name": "EMCD RU",
    "host": "ru.hash.care",
+   "port": 3333,
+   "country": "RU",
+   "region": "Moscow",
+   "kind": "shared",
+   "source": "https://help.emcd.io/en/articles/16613290-how-to-connect-to-the-emcd-pool-and-start-mining-bitcoin-btc"
+  },
+  {
+   "name": "EMCD Russia",
+   "host": "kz.emcd.network",
    "port": 3333,
    "country": "RU",
    "region": "Moscow",
