@@ -697,7 +697,9 @@
       el("rt-dot " + s.kind + (s.group ? " " + s.group : ""), xs[i]);
       const name = fit(txt("b", s.name), s.name, s.title);
       const lab = el("rt-lab " + s.kind + (s.plain ? " plain" : ""), xs[i],
-        [name, ...s.sub.map((line) => txt("small", line)), ...(s.kind === "win" ? [txt("small", firstJobWords(s, stops))] : [])]);
+        // A line cut short (a long operator name) shows in full on hover,
+        // with what the label says anyway (29.11.2026).
+        [name, ...s.sub.map((line) => fit(txt("small", line), line, s.title)), ...(s.kind === "win" ? [txt("small", firstJobWords(s, stops))] : [])]);
       if (s.title) lab.title = s.title;
     });
 
