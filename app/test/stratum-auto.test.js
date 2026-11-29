@@ -200,7 +200,7 @@ test('a run of solo or shared pools tests only those; many local pools leave few
   const pv = auto.preview();
   assert.equal(pv.kinds.solo.total, solo);
   assert.equal(pv.kinds.shared.total + pv.kinds.solo.total, list.length);
-  assert.equal(pv.kinds.solo.estimateMs, Math.round(solo * auto.SCREEN_BLOCKS / auto.PROBES * auto.BLOCK_MS));
+  assert.equal(pv.kinds.solo.estimateMs, Math.ceil(solo / auto.PROBES) * auto.SCREEN_BLOCKS * auto.BLOCK_MS);
   auto.start(0, () => 0.5, 'solo');
   const all = db.instance.prepare('SELECT host, port FROM stratum_auto_pool').all();
   assert.equal(all.length, solo);
@@ -222,7 +222,7 @@ test('a run of solo or shared pools tests only those; many local pools leave few
   toggle.setEnabled(false);
 });
 
-test('review: no Core announcements, ranking against the local pool, "Use these" within twenty, an old five', async () => {
+test('review: no Core announcements, ranking against the local pool, "Use these" within twenty', async () => {
   reset();
   db.instance.prepare('DELETE FROM relay_race').run();
   addPool('GoBrrr', 'gobrrr', 3333);
@@ -241,18 +241,103 @@ test('review: no Core announcements, ranking against the local pool, "Use these"
   ins.run(list[0].host, list[0].port, 'done', 280, 30);
   ins.run(list[1].host, list[1].port, 'done', 320, -60);
   ins.run(list[2].host, list[2].port, 'done', 200, -100);
-  ins.run(list[3].host, list[3].port, 'top', 100, -200);
-  db.finishOldTops(); // what opening the database does
-  assert.equal(rows('top').length, 0);
+  ins.run(list[3].host, list[3].port, 'done', 100, -200);
   const s = auto.status();
   assert.equal(s.rank, 4, 'three ahead of yours on their own blocks');
   assert.equal(s.faster, 3);
   assert.equal(s.slower, 0);
   assert.equal(s.even, 1);
   assert.deepEqual(s.fastest.map((p) => p.name), [list[3].name, list[2].name, list[1].name, list[0].name]);
-  auto.stop({ use: true });
-  assert.equal(racing().length, 20, 'two of the five fit beside eighteen local pools');
+  assert.equal(s.ranking.length, 4, 'the whole ranking');
+  assert.equal(auto.stop({ use: true }), 2, 'two of the five fit beside eighteen local pools');
+  assert.equal(racing().length, 20);
   assert.ok(racing().some((r) => r.host === list[3].host) && racing().some((r) => r.host === list[2].host));
+});
+
+test('R-2911-01: "vs yours" block by block; few answers are listed, not among the fastest', () => {
+  reset();
+  const own = addPool('GoBrrr', 'gobrrr', 3333);
+  auto.start(0, () => 0.5);
+  const [y, x] = rows('probe').map((p) => p.pool_id);
+  // Blocks 1-10 the local pool is there, 11-20 it is reconnecting (no row).
+  // y is 40 ms ahead of it whenever both are there; x answers only once,
+  // on a block the local pool missed, and is silent on the rest.
+  let n = 0;
+  blocks(1, 20, (id) => {
+    if (id === own) { n += 1; return n <= 10 ? 100 : undefined; }
+    if (id === y) return n <= 10 ? 60 : 50;
+    if (id === x) return n === 15 ? 0 : null;
+    return 500;
+  });
+  const ry = db.instance.prepare('SELECT * FROM stratum_auto_pool WHERE pool_id = ?').get(y);
+  assert.equal(ry.paired, 10, 'only the blocks both had');
+  assert.equal(Math.round(ry.vs_own_ms), -40);
+  const s = auto.status();
+  const px = s.ranking.find((p) => p.name === db.instance.prepare('SELECT label FROM stratum_pool WHERE id = ?').get(x).label);
+  assert.ok(px.fewReports);
+  assert.ok(px.vsOwnMs > 0, 'silent on the blocks it shares with yours: slower, not first');
+  assert.ok(!s.fastest.some((p) => p.name === px.name));
+  assert.equal(s.ranking[s.ranking.length - 1].fewReports, true, 'listed last');
+  auto.stop();
+});
+
+test('R-2911-01: a run whose pools all went quiet still moves on Core\'s blocks', () => {
+  reset();
+  auto.start(0, () => 0.5);
+  const first = rows('probe').map((p) => p.pool_id);
+  // Core announces a block every ten minutes, no pool sends anything: no race.
+  for (let i = 1; i <= 20; i += 1) {
+    db.instance.prepare('INSERT INTO relay_race (block_hash, detected_at) VALUES (?, ?)').run(`q${i}`, i * 10 * MIN);
+  }
+  auto.step(20 * 10 * MIN + 1);
+  assert.ok(first.some((id) => statusOf(id) === 'probe'), 'the last block may still have its race coming');
+  auto.step(20 * 10 * MIN + 6 * MIN);
+  for (const id of first) {
+    const r = db.instance.prepare('SELECT * FROM stratum_auto_pool WHERE pool_id = ?').get(id);
+    assert.equal(r.status, 'done');
+    assert.equal(r.misses, 20);
+  }
+  auto.stop();
+});
+
+test('R-2911-01: in a run only the local pools and those on trial race; a stale "Use these" ends nothing', async () => {
+  reset();
+  const own = addPool('GoBrrr', 'gobrrr', 3333);
+  auto.start(0, () => 0.5);
+  const left = addPool(list[0].name, `${list[0].host}.old`, list[0].port, 1);
+  assert.ok(racing().some((r) => r.id === left));
+  auto.step(1);
+  assert.ok(!racing().some((r) => r.id === left), 'what an earlier test build left ticked goes out');
+  assert.ok(racing().some((r) => r.id === own));
+  assert.equal(racing().length, 1 + auto.PROBES);
+  toggle.setEnabled(true);
+  assert.equal((await api('/api/pools/auto', { on: false, use: true })).status, 409);
+  assert.equal(auto.readState().state, 'running');
+  toggle.setEnabled(false);
+  auto.stop();
+});
+
+test('R-2911-01: a run left by the test build with five on top ends when the database opens', () => {
+  reset();
+  addPool('GoBrrr', 'gobrrr', 3333);
+  auto.start(0, () => 0.5);
+  db.instance.prepare(`UPDATE stratum_auto_pool SET status = 'top' WHERE status = 'probe' AND pos <= 5`).run();
+  const before = racing().length;
+  db.endOldRun(); // what opening the database does
+  assert.equal(auto.readState().state, 'off');
+  assert.equal(db.instance.prepare('SELECT COUNT(*) AS n FROM stratum_auto_pool').get().n, 0);
+  assert.equal(racing().length, before, 'the pools it had racing stay, as the owner\'s choice');
+});
+
+test('R-2911-01: two pools added at once cannot both take the last place', async () => {
+  reset();
+  for (let k = 0; k < 19; k += 1) addPool(`L${k}`, `local${k}`, 3333);
+  const [a, b] = await Promise.all([
+    api('/api/pools', { label: 'a', host: 'a.example.net', port: 3333 }),
+    api('/api/pools', { label: 'b', host: 'b.example.net', port: 3333 }),
+  ]);
+  assert.deepEqual([a.status, b.status].sort(), [200, 409]);
+  assert.equal(racing().length, 20);
 });
 
 test('"Reset peer data" is refused while a run is on: it holds Core\'s block times', async () => {
@@ -267,7 +352,9 @@ test('the estimate: every listed pool for 20 blocks, fifteen at a time', () => {
   reset();
   const p = auto.preview();
   assert.equal(p.total, list.length);
-  assert.equal(p.estimateMs, Math.round((list.length * auto.SCREEN_BLOCKS / auto.PROBES) * auto.BLOCK_MS));
+  // In groups: the last one needs its full 20 (R-2911-01).
+  assert.equal(p.estimateMs, Math.ceil(list.length / auto.PROBES) * auto.SCREEN_BLOCKS * auto.BLOCK_MS);
+  assert.equal(auto.estimateMs(0, [5, 12], 15), 12 * auto.BLOCK_MS);
 });
 
 test('the queue goes round the world', () => {
@@ -276,8 +363,8 @@ test('the queue goes round the world', () => {
 });
 
 test('local: container names, .local, private and local IPv6 - not public IPv6 or names that start with 10.', () => {
-  for (const h of ['gobrrr-pool_ckpool_1', 'umbrel.local', '10.21.0.5', '192.168.1.2', '172.20.0.3', '::1', 'fd00::1', '[fe80::1]']) assert.ok(auto.isLocalHost(h), h);
-  for (const h of ['2001:db8::1', '10.example.org', 'solo.ckpool.org', '8.8.8.8', '172.32.0.1']) assert.ok(!auto.isLocalHost(h), h);
+  for (const h of ['gobrrr-pool_ckpool_1', 'umbrel.local', 'miner.local.', '10.21.0.5', '192.168.1.2', '172.20.0.3', '::1', '0:0:0:0:0:0:0:1', 'fd00::1', '[fe80::1]']) assert.ok(auto.isLocalHost(h), h);
+  for (const h of ['2001:db8::1', 'fec0::1', '::', '10.example.org', 'solo.ckpool.org', '8.8.8.8', '172.32.0.1']) assert.ok(!auto.isLocalHost(h), h);
 });
 
 test('while it is on, the pools cannot be changed; switching the race off ends it', async () => {

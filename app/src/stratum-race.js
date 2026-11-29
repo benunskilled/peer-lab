@@ -385,6 +385,20 @@ function recordRace(race) {
   }
 }
 
+// The same, without a race: on start and every 30 seconds (R-2911-01). A
+// trial that got its 20th block from a late Core row, a run whose pools all
+// went quiet, a worker that crashed between writing a race and moving on -
+// each would otherwise wait for the next race. With the race switched off
+// the run ends, as the switch on the page does (it may have died between
+// the two).
+function autoTick() {
+  if (!toggle.isEnabled()) {
+    if (auto.locked()) auto.stop();
+    return;
+  }
+  if (auto.step()) syncConnections();
+}
+
 /**
  * Does Core know the block this race was about?
  *
@@ -788,6 +802,8 @@ function main() {
   };
   setInterval(guarded(applyToggle), TOGGLE_CHECK_INTERVAL_MS);
   setInterval(guarded(syncConnections), POOL_REFRESH_INTERVAL_MS);
+  guarded(autoTick)();
+  setInterval(guarded(autoTick), POOL_REFRESH_INTERVAL_MS);
   logger.info('started', {
     enabled: toggle.isEnabled(),
     timeoutMs: config.stratumRaceTimeoutMs,

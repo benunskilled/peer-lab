@@ -269,7 +269,7 @@ CREATE TABLE IF NOT EXISTS stratum_auto_pool (
   host TEXT NOT NULL,
   port INTEGER NOT NULL,
   pool_id INTEGER,
-  status TEXT NOT NULL,          -- queued | probe | top | done
+  status TEXT NOT NULL,          -- queued | probe | done
   pos INTEGER NOT NULL DEFAULT 0,
   joined_at INTEGER,
   ended_at INTEGER,
@@ -278,6 +278,7 @@ CREATE TABLE IF NOT EXISTS stratum_auto_pool (
   reports INTEGER,
   score_ms REAL,
   vs_own_ms REAL,
+  paired INTEGER,                -- blocks "vs yours" rests on: both had a row
   PRIMARY KEY (host, port)
 );
 
@@ -398,21 +399,38 @@ function openOnce() {
   // set at the top of this function.
   db.exec(SCHEMA);
   addChosenColumn();
-  finishOldTops();
+  addPairedColumn();
+  endOldRun();
   seedDefaultPools();
   logger.info('database ready', { path: config.sqlitePath });
   return db;
 }
 
+// A test build of "Find your fastest pool" kept five pools as 'top', timed
+// behind the first pool and for as long as it liked: no result of this one.
+// That run ends here; the pools it had racing stay, as the owner's choice
+// (R-2911-01). The owner starts a new run.
+function endOldRun() {
+  db.transaction(() => {
+    if (!db.prepare(`SELECT 1 FROM stratum_auto_pool WHERE status = 'top' LIMIT 1`).get()) return;
+    db.prepare(`DELETE FROM stratum_auto_pool`).run();
+    db.prepare(`DELETE FROM meta WHERE key = 'stratum_auto'`).run();
+  }).immediate();
+}
+
+// stratum_auto_pool.paired came after the first test builds (as chosen below).
+function addPairedColumn() {
+  if (db.prepare(`SELECT 1 FROM pragma_table_info('stratum_auto_pool') WHERE name = 'paired'`).get()) return;
+  try {
+    db.exec(`ALTER TABLE stratum_auto_pool ADD COLUMN paired INTEGER`);
+  } catch (err) {
+    if (!/duplicate column/i.test(err.message)) throw err;
+  }
+}
+
 // stratum_pool.chosen came with 1.1.0; a database from 1.0 gets it here.
 // All four processes open at once: the one that loses the race to add it
 // is told the column exists, which is all it wanted.
-// A test build of "Find your fastest pool" kept five pools as 'top'; they
-// are tested pools like any other now (29.11.2026).
-function finishOldTops() {
-  db.prepare(`UPDATE stratum_auto_pool SET status = 'done', ended_at = COALESCE(ended_at, ?) WHERE status = 'top'`).run(Date.now());
-}
-
 function addChosenColumn() {
   if (db.prepare(`SELECT 1 FROM pragma_table_info('stratum_pool') WHERE name = 'chosen'`).get()) return;
   try {
@@ -709,7 +727,7 @@ module.exports = {
   storageBreakdown,
   resetPeerData,
   resetPoolHistory,
-  finishOldTops,
+  endOldRun,
   PEER_DATA_TABLES,
   rebuildRelayStats,
   seedDefaultPools,

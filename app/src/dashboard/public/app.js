@@ -1530,9 +1530,20 @@ function setPoolCountry(cc) {
 // The same rule as the server's (lib/stratum-auto.js isLocalHost): a public
 // IPv6 address has no dot either, "10.example.org" is a name (R-2811-04).
 function localPool(host) {
-  const h = String(host || '').toLowerCase().replace(/^\[|\]$/g, '');
+  const h = String(host || '').toLowerCase().replace(/^\[|\]$/g, '').replace(/\.$/, '');
   if (/^\d{1,3}(\.\d{1,3}){3}$/.test(h)) return /^(10\.|127\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(h);
-  if (h.includes(':')) return h === '::1' || /^f[cd]/.test(h) || /^fe[89ab]/.test(h);
+  if (h.includes(':')) {
+    // ::1 in any spelling, fc00::/7, fe80::/10 - by the first group's value.
+    const [head, tail = ''] = h.split('::');
+    const parts = (x) => (x ? x.split(':') : []);
+    const groups = h.includes('::')
+      ? [...parts(head), ...Array(Math.max(0, 8 - parts(head).length - parts(tail).length)).fill('0'), ...parts(tail)]
+      : parts(h);
+    const n = groups.map((g) => parseInt(g, 16));
+    if (n.length === 8 && n.slice(0, 7).every((x) => x === 0) && n[7] === 1) return true;
+    const first = n[0] || 0;
+    return (first & 0xfe00) === 0xfc00 || (first & 0xffc0) === 0xfe80;
+  }
   return !h.includes('.') || h.endsWith('.local');
 }
 
@@ -1573,7 +1584,10 @@ function renderAuto(s) {
   // No local pool: nothing to be "vs", the pools are ranked by their average.
   sec.classList.toggle('auto-noown', on && !s.own);
   const box = document.getElementById('auto-toggle');
-  if (box && document.activeElement !== box && !box.disabled && document.getElementById('auto-ask').hidden) box.checked = on;
+  const ask = document.getElementById('auto-ask');
+  // Started from another tab meanwhile: the question is old (R-2911-01).
+  if (s.state === 'running' && !ask.hidden) ask.hidden = true;
+  if (box && document.activeElement !== box && !box.disabled && ask.hidden) box.checked = on;
   const card = document.getElementById('auto-card');
   card.hidden = !on;
   if (!on) return;
@@ -1586,7 +1600,7 @@ function renderAuto(s) {
     html = `<div class="auto-head"><b>Testing ${KIND_WORD[s.kind] || ''}pools · ${s.tested} of ${s.total}</b><span class="hint">about ${fmtLong(s.remainingMs)} left</span></div>
       <progress max="${s.total}" value="${s.tested}"></progress>
       <p class="hint">Watching only: the pools change by themselves.${where}</p>
-      ${s.coreSilent ? '<p class="hint"><b>Waiting for Core:</b> the last blocks were not announced by your node\'s Core (ZMQ), and the test is timed on it.</p>' : ''}`;
+      ${s.coreSilent ? '<p class="hint"><b>Waiting for Core:</b> the last blocks have no announcement from your node\'s Core (ZMQ) on record, and the test is timed on it.</p>' : ''}`;
   } else {
     const took = s.finishedAt && s.startedAt ? ` in ${fmtLong(s.finishedAt - s.startedAt)}` : '';
     const head = own
@@ -1595,11 +1609,25 @@ function renderAuto(s) {
       : `<p class="hint">No local pool to compare with: ranked by how soon after your node's Core announced the block each pool's job came.${s.silent ? ` ${s.silent} pools never sent work.` : ''}</p>`;
     const list = s.fastest.map((p) => `<li>${pickFlag(p.country)} ${escapeHtml(p.name)}${own && p.vsOwnMs != null ? ` <span class="hint">${signedMs(p.vsOwnMs)} vs yours</span>` : !own && p.scoreMs != null ? ` <span class="hint">Core ${signedMs(p.scoreMs)}</span>` : ''}</li>`).join('');
     const regions = Object.entries(s.byContinent).map(([c, n]) => `${escapeHtml(c)} <b>${escapeHtml(n)}</b>`).join(' · ');
+    // Every pool tested, in the same order (R-2911-01): how many of its 20
+    // blocks it answered and, with a local pool, on how many both did.
+    const rows = (s.ranking || []).map((p, i) => `<tr${p.fewReports ? ' class="pool-off"' : ''}>
+        <td>${p.fewReports ? '' : i + 1}</td>
+        <td>${pickFlag(p.country)} ${escapeHtml(p.name)}${p.fewReports ? ' <span class="off-tag">few answers</span>' : ''}</td>
+        <td>${own ? signedMs(p.vsOwnMs) : signedMs(p.scoreMs)}</td>
+        <td>${p.reports ?? 0} of ${p.blocks ?? 0}</td>
+        ${own ? `<td>${p.paired ?? 0}</td>` : ''}
+      </tr>`).join('');
+    const all = rows ? `<details class="auto-all"><summary>All ${s.ranking.length} pools</summary>
+      <p class="hint">${s.fewReports ? `Answered fewer than ${s.minReports} of their ${s.screenBlocks} blocks: listed last, not among the fastest. ` : ''}${own ? '“Both” is on how many blocks yours and that pool both had a job, which “vs yours” compares.' : ''}</p>
+      <div class="auto-rank-wrap"><table class="auto-rank"><thead><tr><th>#</th><th>Pool</th><th>${own ? 'vs yours' : 'After Core'}</th><th>Answered</th>${own ? '<th>Both</th>' : ''}</tr></thead>
+      <tbody>${rows}</tbody></table></div></details>` : '';
     html = `<div class="auto-head"><b>Done · ${s.total} ${KIND_WORD[s.kind] || ''}pools tested${took}</b>${s.finishedAt ? `<span class="hint">finished ${fmtDuration(Date.now() - s.finishedAt)} ago</span>` : ''}</div>
       ${head}
       <p class="auto-sub">Fastest for your node</p>
       <ol class="auto-top">${list}</ol>
       ${regions ? `<p class="hint">By region: ${regions}</p>` : ''}
+      ${all}
       <div class="auto-btns"><button type="button" data-action="auto-use">Use these</button><button type="button" class="secondary" data-action="auto-again">Run again</button></div>`;
   }
   setHtml('auto-card', html);
@@ -1627,9 +1655,11 @@ function drawAsk() {
   setHtml('auto-kind', autoKinds ? ['all', 'solo', 'shared'].map((kind) =>
     `<button type="button" data-auto-kind="${kind}" class="${kind === autoKind ? 'on' : ''}" aria-pressed="${kind === autoKind}">${kind[0].toUpperCase()}${kind.slice(1)} <b>${autoKinds[kind].total}</b></button>`).join('') : '');
   // No trial place left beside the local pools: said, and no Start (review).
+  // Nothing loaded: no Start either, it would not say what it starts (R-2911-01).
   const full = p && p.places != null && p.places <= 0;
-  document.getElementById('auto-yes').disabled = Boolean(full);
-  const est = full ? 'Your local pools fill all 20 places: remove some to test others.'
+  document.getElementById('auto-yes').disabled = Boolean(full) || !autoKinds;
+  const est = !autoKinds ? 'Could not load the pool list - try again in a moment.'
+    : full ? 'Your local pools fill all 20 places: remove some to test others.'
     : k && k.estimateMs != null ? `Takes about ${fmtLong(k.estimateMs)}. You can only watch while it runs.` : 'You can only watch while it runs.';
   // A pool app on this Umbrel that is not racing: said before the run starts,
   // so it is compared against. Nothing when there is none to add.
@@ -1649,8 +1679,12 @@ async function setAuto(on, use = false) {
   const box = document.getElementById('auto-toggle');
   box.disabled = true;
   try {
-    await api('/api/pools/auto', { method: 'POST', body: JSON.stringify(on ? { on, kind: autoKind } : { on, use }) });
-    showToast(on ? 'Testing the pools. The first ones connect within half a minute.' : use ? 'The five fastest race from now on.' : 'Ended. Your own pools race on.', 'success');
+    const r = await api('/api/pools/auto', { method: 'POST', body: JSON.stringify(on ? { on, kind: autoKind } : { on, use }) });
+    // As many as joined: fewer when the race was nearly full (R-2911-01).
+    const added = r && r.added;
+    const usedText = !added ? 'None of them fit: the race is full.'
+      : added === 1 ? 'The fastest races from now on.' : `The ${added} fastest race from now on.`;
+    showToast(on ? 'Testing the pools. The first ones connect within half a minute.' : use ? usedText : 'Ended. The pools racing now stay.', 'success');
   } catch (err) {
     showToast(`Could not change Find your fastest pool: ${err.message}`, 'error');
   } finally {
@@ -1701,7 +1735,9 @@ function renderPools(pools) {
   tbody.innerHTML = rows.map((p) => {
     const r = part.get(p.id);
     const role = !run ? '' : localPool(p.host) ? AUTO_ROLE.own : r ? AUTO_ROLE[r.status] : null;
-    const seen = r && r.status === 'probe' ? `${r.blocks || 0} of ${run.screenBlocks}` : p.seen;
+    // On trial: its test blocks, and its misses in them, not the range's (R-2911-01).
+    const trial = r && r.status === 'probe';
+    const seen = trial ? `${r.blocks || 0} of ${run.screenBlocks}` : p.seen;
     return `
     <tr data-key="pool:${p.id}" tabindex="0" class="can-act${p.enabled ? '' : ' pool-off'}">
       <td>${role ? `<span class="auto-role" title="${escapeHtml(role.why)}">${role.icon}</span>` : ''}<b${localPool(p.host) ? ' class="local-pool"' : ''}>${escapeHtml(p.label)}</b>${localPool(p.host) ? ' <span class="off-tag local-tag">local</span>' : ''}${p.wonLastRace ? ' <span class="trophy" title="Won the most recent race">🏆</span>' : ''}${p.enabled ? '' : ' <span class="off-tag">Off</span>'}</td>
@@ -1712,7 +1748,7 @@ function renderPools(pools) {
       <td>${fmtMs(p.lastMs)}</td>
       <td>${fmtMs(p.avgMs)}</td>
       <td>${seen}</td>
-      <td>${p.misses}</td>
+      <td>${trial ? r.misses || 0 : p.misses}</td>
       <td class="pool-enabled pool-act">
         <label class="switch-label"><input type="checkbox" data-action="toggle-pool" data-id="${p.id}" ${p.enabled ? 'checked' : ''} /><span class="sr-only">Enabled</span></label>
       </td>

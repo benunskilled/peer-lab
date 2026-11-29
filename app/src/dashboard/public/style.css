@@ -1653,6 +1653,16 @@ details.card.panel summary::before { margin: 0 2px 0 1px; width: 6px; height: 6p
 .auto-top li { margin: 6px 0; }
 .auto-btns { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
 .auto-role { display: inline-block; width: 1.4em; }
+/* The whole ranking at the end, folded (R-2911-01). Not a .table-wrap: those
+   hide when the run is done and turn into cards on a phone. */
+.auto-all { margin-top: 12px; }
+.auto-all summary { cursor: pointer; font-weight: 600; font-size: 13px; }
+.auto-rank-wrap { overflow-x: auto; margin-top: 6px; }
+.auto-rank { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
+.auto-rank th, .auto-rank td { padding: 5px 8px; text-align: left; border-bottom: 1px solid var(--border); white-space: nowrap; }
+.auto-rank th { color: var(--muted); font-weight: 600; }
+.auto-rank td:nth-child(2) { white-space: normal; min-width: 9em; }
+.auto-rank tr.pool-off td { color: var(--muted); }
 #stratum-race:not(.auto-on) .auto-col,
 #stratum-race.auto-noown .auto-col,
 #stratum-race.auto-on .pool-act,

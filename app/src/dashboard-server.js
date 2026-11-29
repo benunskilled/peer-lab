@@ -1016,10 +1016,12 @@ const routes = {
   'POST /api/stratum/toggle': async (req, res, url) => {
     const { enabled } = await readBody(req);
     if (typeof enabled !== 'boolean') return sendJson(res, 400, { error: 'enabled must be true or false' });
-    stratumRace.setEnabled(enabled);
     // Off ends a "Find your fastest pool" run too: hidden and locked with the
-    // race off, it could be neither seen nor ended (R-2811-04).
+    // race off, it could be neither seen nor ended (R-2811-04). The run first:
+    // a stop between the two leaves a race on without a run, not a lock
+    // nobody can see (R-2911-01; the worker ends one it finds, too).
     if (!enabled && stratumAuto.locked()) stratumAuto.stop();
+    stratumRace.setEnabled(enabled);
     // The worker closes or opens its sockets on its own 30-second check - this
     // process has no way to reach into it, and should not have one.
     return sendJson(res, 200, { ok: true, enabled: stratumRace.isEnabled() });
@@ -1090,10 +1092,13 @@ const routes = {
     const { on, kind = 'all', use = false } = await readBody(req);
     if (typeof on !== 'boolean') return sendJson(res, 400, { ok: false, error: 'on must be true or false' });
     if (!stratumAuto.KINDS.includes(kind)) return sendJson(res, 400, { ok: false, error: 'kind must be all, solo or shared' });
+    let added = null;
     try {
       if (!on) {
-        // "Use these": the five fastest of a finished run join the race.
-        stratumAuto.stop({ use: use === true });
+        // "Use these": the five fastest of a finished run join the race - from
+        // a page left open on an earlier run it would end a newer one instead.
+        added = stratumAuto.stop({ use: use === true });
+        if (use === true && added === null) return sendJson(res, 409, { ok: false, error: 'the test is not finished' });
       } else {
         if (!stratumRace.isEnabled()) return sendJson(res, 409, { ok: false, error: 'switch Stratum Race on first' });
         if (stratumAuto.readState().state === 'running') return sendJson(res, 409, { ok: false, error: 'already running' });
@@ -1104,7 +1109,7 @@ const routes = {
       logger.error('find your fastest pool failed', { on, error: err.message });
       return sendJson(res, 500, { ok: false, error: 'internal error' });
     }
-    return sendJson(res, 200, { ok: true, state: stratumAuto.readState().state });
+    return sendJson(res, 200, { ok: true, state: stratumAuto.readState().state, ...(use === true ? { added } : {}) });
   },
 
   'GET /api/pools': async (req, res, url) => {
@@ -1149,17 +1154,28 @@ const routes = {
       // say why (21.11.2026: "qa-unreachable.invalid" was taken). An IP is
       // taken as it is: whether a pool answers there is the race's to show.
       if (!net.isIP(host)) {
+        let found = true;
         try {
           await require('dns').promises.lookup(host);
         } catch {
-          return sendJson(res, 400, { error: `${host} is not a name that exists` });
+          found = false;
         }
+        if (stratumAuto.locked()) return sendJson(res, 409, { ok: false, error: AUTO_LOCKED });
+        if (!found) return sendJson(res, 400, { error: `${host} is not a name that exists` });
       }
-      // Again after the name lookup: a run may have started while it waited (R-2811-04).
-      if (stratumAuto.locked()) return sendJson(res, 409, { ok: false, error: AUTO_LOCKED });
-      db.instance
-        .prepare(`INSERT INTO stratum_pool (label, host, port, enabled, is_default, created_at) VALUES (?, ?, ?, 1, 0, ?)`)
-        .run(label, host, port, Date.now());
+      // Again after the name lookup, with the write: a run may have started
+      // while it waited (R-2811-04), or a second add taken the last place
+      // (R-2911-01). One transaction, so two adds cannot both see it free.
+      const refused = db.instance.transaction(() => {
+        if (stratumAuto.locked()) return AUTO_LOCKED;
+        if (enabledPools() >= MAX_POOLS) return `at most ${MAX_POOLS} pools race at once - pause one first`;
+        if (poolRows() >= MAX_POOL_ROWS) return 'too many pools - remove one first';
+        db.instance
+          .prepare(`INSERT INTO stratum_pool (label, host, port, enabled, is_default, created_at) VALUES (?, ?, ?, 1, 0, ?)`)
+          .run(label, host, port, Date.now());
+        return null;
+      }).immediate();
+      if (refused) return sendJson(res, 409, { ok: false, error: refused });
       return sendJson(res, 200, { ok: true });
     } catch (err) {
       // Only UNIQUE(host, port) means a duplicate. A full disk or a locked
