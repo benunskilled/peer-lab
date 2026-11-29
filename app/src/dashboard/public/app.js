@@ -1598,8 +1598,8 @@ function renderAuto(s) {
     const lead = s.fastest[0];
     const where = own && s.of > 1 ? ` So far ${own} is <b>#${s.rank}</b> of ${s.of}.`
       : !own && lead ? ` Fastest so far: <b>${escapeHtml(lead.name)}</b>.` : '';
-    html = `<div class="auto-head"><b>Testing ${KIND_WORD[s.kind] || ''}pools · ${s.tested} of ${s.total}</b><span class="hint">about ${fmtLong(s.remainingMs)} left</span></div>
-      <progress max="${s.total}" value="${s.tested}"></progress>
+    html = `<div class="auto-head"><b>Testing ${KIND_WORD[s.kind] || ''}pools${s.onTrial ? ` · ${s.onTrial} on trial` : ''} · ${s.tested} of ${s.total} done</b><span class="hint">about ${fmtLong(s.remainingMs)} left</span></div>
+      <progress max="${s.blocksTotal || s.total}" value="${s.blocksTotal ? s.blocksDone : s.tested}"></progress>
       <p class="hint">Watching only: the pools change by themselves.${where}</p>
       ${s.coreSilent ? '<p class="hint"><b>Waiting for Core:</b> the last blocks have no announcement from your node\'s Core (ZMQ) on record, and the test is timed on it.</p>' : ''}`;
   } else {

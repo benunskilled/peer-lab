@@ -590,6 +590,12 @@ function statusNow() {
     total: rows.length,
     tested: rows.length - queued - left.length,
     queued,
+    // The pools on trial now, and the blocks counted so far - every finished
+    // pool as its 20 plus those the trial pools have - so the bar grows with
+    // each block, not only when a group of pools finishes.
+    onTrial: left.length,
+    blocksDone: (rows.length - queued - left.length) * SCREEN_BLOCKS + left.reduce((n, l) => n + SCREEN_BLOCKS - l, 0),
+    blocksTotal: rows.length * SCREEN_BLOCKS,
     remainingMs: running ? estimateMs(queued, left, placesOf(s)) : 0,
     own: own ? { id: own.id, label: own.label, scoreMs: ownMs } : null,
     rank: own ? compared.filter((p) => p.vsOwnMs < 0).length + 1 : null,
