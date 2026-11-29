@@ -1557,10 +1557,6 @@ let autoAllOpen = false;
 let autoKind = 'all';
 let autoKinds = null; // what each would take, from the last answer
 const KIND_WORD = { all: '', solo: 'solo ', shared: 'shared ' };
-const AUTO_ROLE = {
-  own: { icon: '🏠', why: 'Your pool: races all the way through' },
-  probe: { icon: '↻', why: 'On trial: 20 blocks, like every pool, then the next one' },
-};
 
 // "2 days 9 h", "5 h": the run is long, minutes would be noise.
 function fmtLong(ms) {
@@ -1727,7 +1723,7 @@ function renderPools(pools) {
   if (deferRender('pools', '#pool-table', () => renderPools(pools))) return;
   const tbody = document.querySelector('#pool-table tbody');
   if (!pools.length) {
-    tbody.innerHTML = '<tr><td colspan="11" class="hint">No pools yet - tick some under Choose pools, or add your own.</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="12" class="hint">No pools yet - tick some under Choose pools, or add your own.</td></tr>';
     foldSums();
     return;
   }
@@ -1741,17 +1737,17 @@ function renderPools(pools) {
   const rows = run ? [...pools].sort((a, b) => order(a) - order(b) || (part.get(a.id)?.vsOwnMs ?? Infinity) - (part.get(b.id)?.vsOwnMs ?? Infinity)) : pools;
   tbody.innerHTML = rows.map((p) => {
     const r = part.get(p.id);
-    const role = !run ? '' : localPool(p.host) ? AUTO_ROLE.own : r ? AUTO_ROLE[r.status] : null;
     // On trial: its test blocks, and its misses in them, not the range's (R-2911-01).
     const trial = r && r.status === 'probe';
     const seen = trial ? `${r.blocks || 0} of ${run.screenBlocks}` : p.seen;
     return `
-    <tr data-key="pool:${p.id}" tabindex="0" class="can-act${p.enabled ? '' : ' pool-off'}">
-      <td>${role ? `<span class="auto-role" title="${escapeHtml(role.why)}">${role.icon}</span>` : ''}<b${localPool(p.host) ? ' class="local-pool"' : ''}>${escapeHtml(p.label)}</b>${localPool(p.host) ? ' <span class="off-tag local-tag">local</span>' : ''}${p.wonLastRace ? ' <span class="trophy" title="Won the most recent race">🏆</span>' : ''}${p.enabled ? '' : ' <span class="off-tag">Off</span>'}</td>
+    <tr data-key="pool:${p.id}"${run ? '' : ' tabindex="0"'} class="${run ? '' : 'can-act'}${p.enabled ? '' : ' pool-off'}">
+      <td><b${localPool(p.host) ? ' class="local-pool"' : ''}>${escapeHtml(p.label)}</b>${localPool(p.host) ? ' <span class="off-tag local-tag">local</span>' : ''}${p.wonLastRace ? ' <span class="trophy" title="Won the most recent race">🏆</span>' : ''}${p.enabled ? '' : ' <span class="off-tag">Off</span>'}</td>
       <td class="client">${escapeHtml(`${p.host}:${p.port}`)}</td>
-      <td class="auto-col">${localPool(p.host) ? '–' : signedMs(r?.vsOwnMs)}</td>
+      <td class="auto-col">${localPool(p.host) ? '-' : signedMs(r?.vsOwnMs)}</td>
       <td class="pool-wins"><b>${p.wins}</b></td>
-      <td>${fmtPct(p.winPct)}</td>
+      <td class="pool-winpct">${fmtPct(p.winPct)}</td>
+      <td class="auto-blocks">${trial ? `${r.blocks || 0} of ${run.screenBlocks}` : '-'}</td>
       <td>${fmtMs(p.lastMs)}</td>
       <td>${fmtMs(p.avgMs)}</td>
       <td>${seen}</td>

@@ -1652,7 +1652,6 @@ details.card.panel summary::before { margin: 0 2px 0 1px; width: 6px; height: 6p
 .auto-top { margin: 6px 0 0; padding-left: 22px; line-height: 1.45; }
 .auto-top li { margin: 6px 0; }
 .auto-btns { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
-.auto-role { display: inline-block; width: 1.4em; }
 /* The whole ranking at the end, folded (R-2911-01). Not a .table-wrap: those
    hide when the run is done and turn into cards on a phone. */
 .auto-all { margin-top: 12px; }
@@ -1677,6 +1676,12 @@ details.card.panel summary::before { margin: 0 2px 0 1px; width: 6px; height: 6p
   #stratum-race.auto-on .cards.cards #pool-table tr { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 #stratum-race.auto-noown.auto-on .table-wrap.cards .pool-wins { display: block; }
+/* On a phone a pool's progress, "8 of 20", takes Win %'s place during a run:
+   a pool on trial races too briefly for its wins to say much (29.11.2026).
+   The wide table has it under Seen already. */
+#pool-table .auto-blocks { display: none; }
+#stratum-race.auto-on .table-wrap.cards #pool-table .auto-blocks { display: block; }
+#stratum-race.auto-on .table-wrap.cards #pool-table .pool-winpct { display: none; }
 .auto-ask .auto-kind { flex-basis: 100%; width: max-content; max-width: 100%; flex-wrap: wrap; border-radius: 16px; }
 .auto-ask .auto-kind button { white-space: nowrap; }
 .auto-ask .auto-kind button b { margin-left: 4px; font-weight: 600; font-variant-numeric: tabular-nums; }

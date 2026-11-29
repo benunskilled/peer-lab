@@ -39,8 +39,10 @@ const MAX_RACING = 20;
 const SCREEN_BLOCKS = 20;
 const EVEN_MS = 50;
 // A pool just switched in needs a moment to connect and get its first job;
-// a block inside that moment is not its chance yet.
-const GRACE_MS = 60_000;
+// a block inside that moment is not its chance yet. Three minutes: a connect
+// that fails waits for the worker's next 30-second pass, and some pools are
+// slow to authorise - a miss there would be ours, not the pool's (29.11.2026).
+const GRACE_MS = 3 * 60_000;
 const BLOCK_MS = 10 * 60_000;
 // The blocks a pool already has from before the run that make it tested.
 const HISTORY_RACES = 100;
