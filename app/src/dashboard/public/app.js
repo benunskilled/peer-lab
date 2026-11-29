@@ -1576,6 +1576,8 @@ function signedMs(ms) {
 function renderAuto(s) {
   if (!s) return;
   autoStatus = s;
+  // The whole ranking starts folded for each finished run.
+  if (s.state !== 'done') autoAllOpen = false;
   const on = s.state !== 'off';
   const sec = document.getElementById('stratum-race');
   sec.classList.toggle('auto-on', on);
@@ -1706,10 +1708,12 @@ document.getElementById('auto-toggle').addEventListener('change', (e) => {
 });
 document.getElementById('auto-yes').addEventListener('click', () => setAuto(true));
 document.getElementById('auto-no').addEventListener('click', () => { document.getElementById('auto-ask').hidden = true; });
-// 'toggle' does not bubble: caught on the way down.
-document.getElementById('auto-card').addEventListener('toggle', (e) => {
-  if (e.target.classList && e.target.classList.contains('auto-all')) autoAllOpen = e.target.open;
-}, true);
+// At the click, not on 'toggle': that comes later, maybe on a card already
+// drawn anew (review).
+document.getElementById('auto-card').addEventListener('click', (e) => {
+  const sum = e.target.closest('.auto-all > summary');
+  if (sum) autoAllOpen = !sum.parentElement.open;
+});
 document.getElementById('auto-card').addEventListener('click', (e) => {
   const b = e.target.closest('button[data-action]');
   if (!b) return;
@@ -1732,6 +1736,8 @@ function renderPools(pools) {
   // During "Find your fastest pool": each pool's part in the run, the local
   // pool first, then the five, then the ones on trial.
   const run = autoStatus && autoStatus.state === 'running' ? autoStatus : null;
+  // Nothing opens during a run; a row left open would open again by itself after it.
+  if (run && openRow && openRow.startsWith('pool-table ')) openRow = null;
   const part = new Map(run ? run.pools.filter((r) => r.id != null).map((r) => [r.id, r]) : []);
   const order = (p) => (localPool(p.host) ? 0 : part.has(p.id) ? 1 : 2);
   const rows = run ? [...pools].sort((a, b) => order(a) - order(b) || (part.get(a.id)?.vsOwnMs ?? Infinity) - (part.get(b.id)?.vsOwnMs ?? Infinity)) : pools;

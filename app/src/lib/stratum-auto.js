@@ -60,8 +60,11 @@ const MIN_REPORTS = 15;
 // long after: a race is written up to about 11 minutes after its block, when
 // Core could not be asked at once (stratum-race.js VERIFY_RETRY_MS).
 const UNRACED_AFTER_MS = 15 * 60_000;
-// Since when the race worker listens (meta): blocks before were no one's.
-const LISTENING_KEY = 'stratum_listening_since';
+// When the race worker was listening (meta): a list of [from, to], one per
+// start of the worker, `to` moved on every 30 seconds. A block outside them
+// was no one's (review).
+const LISTENING_KEY = 'stratum_listening';
+const LISTENING_KEEP = 200;
 
 const missMs = () => config.stratumRaceTimeoutMs || 8000;
 
@@ -100,10 +103,25 @@ function isLocalHost(host) {
   return !h.includes('.') || h.endsWith('.local');
 }
 
-function markListening(now = Date.now()) {
+function listening() {
+  const row = db.instance.prepare('SELECT value FROM meta WHERE key = ?').get(LISTENING_KEY);
+  try {
+    const list = row ? JSON.parse(row.value) : [];
+    return Array.isArray(list) ? list : [];
+  } catch {
+    return [];
+  }
+}
+
+// `fresh`: the worker has just started listening - a new stretch. Else the
+// current stretch goes on to `now`. Only the worker writes it.
+function markListening(now = Date.now(), fresh = false) {
+  const list = listening();
+  if (fresh || !list.length) list.push([now, now]);
+  else list[list.length - 1][1] = now;
   db.instance
     .prepare('INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value')
-    .run(LISTENING_KEY, String(now));
+    .run(LISTENING_KEY, JSON.stringify(list.slice(-LISTENING_KEEP)));
 }
 
 function readState() {
@@ -161,8 +179,10 @@ function queueOrder(pools, random = Math.random) {
  * too, with no row for anyone - a miss, outside the mean. Else a run whose
  * pools all went silent would wait for a race that never comes (R-2911-01).
  * Only once it is UNRACED_AFTER_MS old - its race may still be on its way -
- * and only while the worker was listening: a block during a crash or a
- * restart is no pool's miss (review).
+ * and only inside a stretch the worker was listening (after its grace): a
+ * block nobody raced during a crash or a restart is no pool's miss
+ * (review). A race the first pools to reconnect did write still counts
+ * one without a row as a miss, as always - outside the mean.
  */
 function coreRaces({ since = 0, last = null, now = Date.now() }) {
   const races = last
@@ -193,10 +213,10 @@ function coreRaces({ since = 0, last = null, now = Date.now() }) {
     for (const r of rows) byId.get(r.race).ms.set(r.pool, r.ms);
   }
   if (!last) {
-    const row = db.instance.prepare('SELECT value FROM meta WHERE key = ?').get(LISTENING_KEY);
-    const listening = row ? Number(row.value) + GRACE_MS : Infinity;
+    const stretches = listening();
+    const heard = (at) => stretches.some(([from, to]) => at >= from + GRACE_MS && at <= to);
     for (const [hash, at] of core) {
-      if (!raced.has(hash) && at >= since && at >= listening && at <= now - UNRACED_AFTER_MS) kept.push({ id: null, at, core: at, ms: new Map() });
+      if (!raced.has(hash) && at >= since && at <= now - UNRACED_AFTER_MS && heard(at)) kept.push({ id: null, at, core: at, ms: new Map() });
     }
     kept.sort((a, b) => a.at - b.at);
   }

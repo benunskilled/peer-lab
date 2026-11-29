@@ -45,7 +45,7 @@ async function api(pathname, body, method = 'POST') {
 function reset() {
   for (const t of ['stratum_observation', 'stratum_race', 'relay_race', 'stratum_pool', 'stratum_auto_pool']) db.instance.prepare(`DELETE FROM ${t}`).run();
   auto.stop();
-  db.instance.prepare(`DELETE FROM meta WHERE key = 'stratum_listening_since'`).run();
+  db.instance.prepare(`DELETE FROM meta WHERE key = 'stratum_listening'`).run();
   // Core announced a block lately: a run can start.
   db.instance.prepare(`INSERT INTO relay_race (block_hash, detected_at) VALUES ('warm', ?)`).run(Date.now());
 }
@@ -302,11 +302,18 @@ test('R-2911-01: a run whose pools all went quiet still moves on Core\'s blocks'
   }
   auto.step(30 * 10 * MIN);
   assert.ok(first.every((id) => statusOf(id) === 'probe'), 'not while the worker was not listening');
-  // The worker listens from just after block 1: blocks 2-21 count.
-  auto.markListening(10 * MIN + 1);
+  // The worker listens from just after block 1 to block 12, is down for
+  // block 13, and listens again from just before 14 to the end: 20 count.
+  auto.markListening(10 * MIN - 4 * MIN, true);
+  auto.markListening(12 * 10 * MIN + 1);
+  auto.markListening(14 * 10 * MIN - 4 * MIN, true);
+  auto.markListening(21 * 10 * MIN + 1);
   auto.step(21 * 10 * MIN + 1);
-  assert.ok(first.some((id) => statusOf(id) === 'probe'), 'the last block may still have its race coming');
+  assert.ok(first.every((id) => statusOf(id) === 'probe'), 'the newest are not 15 minutes old yet');
+  // 12 before the gap and 8 after it by block 21: without block 13, that is 20.
   auto.step(21 * 10 * MIN + auto.UNRACED_AFTER_MS);
+  assert.ok(first.every((id) => statusOf(id) === 'done'), 'block 13 was no one\'s, 21 makes the 20th');
+  assert.equal(db.instance.prepare('SELECT blocks FROM stratum_auto_pool WHERE pool_id = ?').get(first[0]).blocks, 20);
   for (const id of first) {
     const r = db.instance.prepare('SELECT * FROM stratum_auto_pool WHERE pool_id = ?').get(id);
     assert.equal(r.status, 'done');
