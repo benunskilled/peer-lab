@@ -175,6 +175,10 @@ var clients = []client{
 	// in bisq-network/bisq), handed to bitcoinj in WalletsSetup.java.
 	// Source: bisq-network/bisq common/src/main/java/bisq/common/config/Config.java L753 @bdb202b (checked 2026-11-24)
 	{re: regexp.MustCompile(`(?i)/Bisq:`), text: "Bisq, a decentralised exchange; its wallet runs on bitcoinj", label: "Bisq exchange wallet"},
+	// c2pool's Bitcoin node (the C2pool decentralised mining pool) sends
+	// "c2pool-btc" in its version message, offering NETWORK and WITNESS.
+	// Source: frstrtr/c2pool src/impl/btc/coin/p2p_node.hpp L178-192 @cbc8b96 (checked 2026-11-29)
+	{re: regexp.MustCompile(`(?i)^/?c2pool-btc\b`), kind: "Pool node", text: "c2pool, a decentralised mining pool: its own Bitcoin node", label: "c2pool"},
 	// Source: forrestv/p2pool p2pool/bitcoin/p2p.py L35 @53c438b (checked 2026-11-24)
 	{re: regexp.MustCompile(`^/P2Pool:`), text: "P2Pool, a peer-to-peer mining pool: miners share the work without a pool operator", label: "P2Pool mining pool"},
 	// node-stratum-pool (zone117x) listens for new blocks over P2P, offering

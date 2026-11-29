@@ -27,6 +27,7 @@ var aboutExamples = []struct{ ua, kind string }{
 	{"/Prometheus:30.4.1/", "Node (other)"},
 	{"/bitcoinj:0.15.10.bisq.16/Bisq:1.10.9/", "Wallet"},
 	{"/P2Pool:17.0/", "Pool node"},
+	{"c2pool-btc", "Pool node"},
 	{"/BitcoinRocks:31.1.1/", "Node (BitcoinRocks)"},
 	{"/EMPORION:0.3/", "Other light client"},
 	{"/SYMMARTYS:0.3/", "Other light client"},

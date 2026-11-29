@@ -98,6 +98,13 @@
     },
     {
       "kind": "Pool node",
+      "pattern": "^/?c2pool-btc\\b",
+      "flags": "i",
+      "reads": "no-mempool",
+      "relays": true
+    },
+    {
+      "kind": "Pool node",
       "pattern": "^/node-stratum/",
       "flags": "",
       "reads": "no-mempool",
@@ -1483,6 +1490,7 @@
     "Yuki / 0.0.1": "Other light client",
     "bitdash.io": "Crawler",
     "bloXroute Gateway 2.108.2": "Other",
+    "c2pool-btc": "Pool node",
     "fluxture": "Crawler",
     "libbtc 0.1": "Other light client",
     "nebula/2.4.1-65580d4": "Crawler",
