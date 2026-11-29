@@ -310,6 +310,8 @@
           const sub = span("pc-sub2");
           if (p.region && p.cc) sub.append(regionName(p.cc) + " ");
           sub.append(span(HIDDEN[p.network] ? "addr-txt via" : "addr-txt", shownAddr));
+          // Cut on a narrow card: in full on hover, as everywhere (29.11.2026).
+          fit(sub, sub.textContent);
           const what = span("pc-what");
           const testing = onTrial(p);
           const label = testing ? "Testing" : p.linking_lion ? "LinkingLion" : p.kind;
@@ -331,6 +333,7 @@
           // Under the pill the provider; with a filter on, as on a phone card and in the
           // table, what the pill does not say (cardLine): in "syncing" how much it took.
           const net = span("pc-net", p.operator || (p.tor_exit ? "Tor exit" : ""));
+          if (net.textContent) fit(net, net.textContent);
           if (state.group) {
             const text = cardLine(p) || "\u00a0";
             net.textContent = text;
