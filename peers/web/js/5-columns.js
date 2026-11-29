@@ -333,7 +333,7 @@
           // Under the pill the provider; with a filter on, as on a phone card and in the
           // table, what the pill does not say (cardLine): in "syncing" how much it took.
           const net = span("pc-net", p.operator || (p.tor_exit ? "Tor exit" : ""));
-          if (net.textContent) fit(net, net.textContent);
+          if (!state.group && net.textContent) fit(net, net.textContent);
           if (state.group) {
             const text = cardLine(p) || "\u00a0";
             net.textContent = text;

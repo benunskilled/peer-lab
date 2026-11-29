@@ -2816,8 +2816,14 @@ document.addEventListener('keydown', (e) => {
 // The lists are drawn anew all the time; an opened line is found again by
 // its kind and text and stays open.
 if (window.matchMedia && window.matchMedia('(hover: none)').matches) {
-  const opened = new Set(); // "class|text" of the lines open now
-  const keyOf = (el) => `${el.className.replace(/\s*\bunclip\b/, '')}|${el.textContent}`;
+  const opened = new Set(); // "class|row|text" of the lines open now
+  // The row is in the key, so a tap opens only this line, not every line
+  // with the same text in other rows (review).
+  const rowOf = (el) => {
+    const row = el.closest('[data-key], [data-id]');
+    return row ? row.dataset.key || row.dataset.id || '' : '';
+  };
+  const keyOf = (el) => `${el.className.replace(/\s*\bunclip\b/, '')}|${rowOf(el)}|${el.textContent}`;
   const cutLine = (from) => {
     for (let el = from; el && el !== document.body; el = el.parentElement) {
       if (el.classList.contains('unclip')) return el;
@@ -2826,7 +2832,7 @@ if (window.matchMedia && window.matchMedia('(hover: none)').matches) {
     return null;
   };
   document.addEventListener('click', (e) => {
-    if (e.target.closest && e.target.closest('a, button, input, select, label, summary')) return;
+    if (e.target.closest && e.target.closest('a, button, input, select, textarea, label, summary, [role="button"]')) return;
     const el = cutLine(e.target);
     if (!el) return;
     e.stopPropagation();
