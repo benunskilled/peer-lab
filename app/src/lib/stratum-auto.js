@@ -590,6 +590,9 @@ function statusNow() {
     total: rows.length,
     tested: rows.length - queued - left.length,
     queued,
+    // The blocks of the run so far that Core announced: the local pools race
+    // through all of them, so that is their Blocks column.
+    runBlocks: races.length,
     // The pools on trial now, and the blocks counted so far - every finished
     // pool as its 20 plus those the trial pools have - so the bar grows with
     // each block, not only when a group of pools finishes.

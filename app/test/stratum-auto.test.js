@@ -143,6 +143,7 @@ test('timed after Core: comparable across groups; a block Core never announced d
   assert.equal(mid.blocksTotal, mid.total * 20);
   assert.equal(mid.blocksDone, mid.pools.filter((p) => p.status === 'probe').reduce((n, p) => n + p.blocks, 0));
   assert.ok(mid.blocksDone > 0, 'the bar grows before a pool is done');
+  assert.equal(mid.runBlocks, 5, 'the local pool: every block of the run Core announced (the first 3 were not)');
   i = blocks(i, 15, (id) => (id === own ? 80 : id === a ? 30 : 0));
   const done = db.instance.prepare('SELECT * FROM stratum_auto_pool WHERE pool_id = ?').get(a);
   assert.equal(done.blocks, 20);

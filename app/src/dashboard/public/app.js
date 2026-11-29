@@ -1743,16 +1743,18 @@ function renderPools(pools) {
   const rows = run ? [...pools].sort((a, b) => order(a) - order(b) || (part.get(a.id)?.vsOwnMs ?? Infinity) - (part.get(b.id)?.vsOwnMs ?? Infinity)) : pools;
   tbody.innerHTML = rows.map((p) => {
     const r = part.get(p.id);
-    // On trial: its test blocks, in a column of their own (Blocks).
+    // On trial: its test blocks, in a column of their own (Blocks); a local
+    // pool races through the whole run: all its blocks so far, and the one
+    // everything is measured against is 0 ms "vs yours" (29.11.2026).
     const trial = r && r.status === 'probe';
     return `
     <tr data-key="pool:${p.id}"${run ? '' : ' tabindex="0"'} class="${run ? '' : 'can-act'}${p.enabled ? '' : ' pool-off'}">
       <td><b${localPool(p.host) ? ' class="local-pool"' : ''}>${escapeHtml(p.label)}</b>${localPool(p.host) ? ' <span class="off-tag local-tag">local</span>' : ''}${p.wonLastRace ? ' <span class="trophy" title="Won the most recent race">🏆</span>' : ''}${p.enabled ? '' : ' <span class="off-tag">Off</span>'}</td>
       <td class="client">${escapeHtml(`${p.host}:${p.port}`)}</td>
-      <td class="auto-col">${localPool(p.host) ? '-' : signedMs(r?.vsOwnMs)}</td>
+      <td class="auto-col">${localPool(p.host) ? (run && run.own && run.own.id === p.id ? '0 ms' : '-') : signedMs(r?.vsOwnMs)}</td>
       <td class="pool-wins"><b>${p.wins}</b></td>
       <td class="pool-winpct">${fmtPct(p.winPct)}</td>
-      <td class="auto-blocks">${trial ? `${r.blocks || 0} of ${run.screenBlocks}` : '-'}</td>
+      <td class="auto-blocks">${trial ? `${r.blocks || 0} of ${run.screenBlocks}` : run && localPool(p.host) ? (run.runBlocks ?? '-') : '-'}</td>
       <td>${fmtMs(p.lastMs)}</td>
       <td>${fmtMs(p.avgMs)}</td>
       <td>${p.seen}</td>
