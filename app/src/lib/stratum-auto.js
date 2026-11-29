@@ -120,8 +120,11 @@ function historyOf(poolIds, ownId) {
   for (const id of poolIds) {
     const lat = [];
     const vs = [];
-    for (const m of byRace.values()) {
-      if (!m.has(id)) continue;
+    // Its newest 20, like everyone in the run (28.11.2026: the same measure for all).
+    for (const race of races) {
+      const m = byRace.get(race);
+      if (!m || !m.has(id)) continue;
+      if (lat.length >= SCREEN_BLOCKS) break;
       const ms = m.get(id) ?? missMs();
       lat.push(ms);
       const own = ownId != null ? m.get(ownId) : null;
@@ -366,6 +369,15 @@ function step(now = Date.now()) {
       changed = true;
     };
     const weakest = () => tops.reduce((w, t) => (!w || compareRank(statsRow(t), statsRow(w)) > 0 ? t : w), null);
+
+    // A top promoted by a build before 28.11. had no numbers saved: its 20 now.
+    for (const t of tops) {
+      if (t.blocks != null) continue;
+      const st = statsOf(t, races, s.ownId);
+      save.run({ host: t.host, port: t.port, status: 'top', was_top: 1, blocks: st.blocks, misses: st.misses,
+        reports: st.reports, score_ms: st.scoreMs, vs_own_ms: st.vsOwnMs });
+      Object.assign(t, { blocks: st.blocks, misses: st.misses, reports: st.reports, score_ms: st.scoreMs, vs_own_ms: st.vsOwnMs });
+    }
 
     for (const p of probes) {
       const st = statsOf(p, races, s.ownId);
