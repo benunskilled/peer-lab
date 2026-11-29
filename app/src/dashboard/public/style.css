@@ -1676,12 +1676,18 @@ details.card.panel summary::before { margin: 0 2px 0 1px; width: 6px; height: 6p
   #stratum-race.auto-on .cards.cards #pool-table tr { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 #stratum-race.auto-noown.auto-on .table-wrap.cards .pool-wins { display: block; }
-/* On a phone a pool's progress, "8 of 20", takes Win %'s place during a run:
-   a pool on trial races too briefly for its wins to say much (29.11.2026).
-   The wide table has it under Seen already. */
-#pool-table .auto-blocks { display: none; }
+/* During a run a pool's progress, "8 of 20", takes Win %'s place, on a
+   phone and in the wide table alike: a pool on trial races too briefly for
+   its wins to say much, and Seen is dropped first on a narrow window
+   (29.11.2026). Never dropped itself. */
+#stratum-race:not(.auto-on) #pool-table .auto-blocks,
+#stratum-race.auto-on #pool-table .pool-winpct { display: none; }
 #stratum-race.auto-on .table-wrap.cards #pool-table .auto-blocks { display: block; }
-#stratum-race.auto-on .table-wrap.cards #pool-table .pool-winpct { display: none; }
+
+/* A line cut with "…" on a touch screen: open in full at a tap (app.js). */
+.unclip { white-space: normal !important; overflow: visible !important; text-overflow: clip !important;
+  overflow-wrap: anywhere; height: auto !important; max-height: none !important; }
+.cards.cards .pc:has(.unclip) { grid-template-rows: auto auto !important; }
 .auto-ask .auto-kind { flex-basis: 100%; width: max-content; max-width: 100%; flex-wrap: wrap; border-radius: 16px; }
 .auto-ask .auto-kind button { white-space: nowrap; }
 .auto-ask .auto-kind button b { margin-left: 4px; font-weight: 600; font-variant-numeric: tabular-nums; }

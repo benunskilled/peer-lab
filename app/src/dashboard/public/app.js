@@ -1743,9 +1743,8 @@ function renderPools(pools) {
   const rows = run ? [...pools].sort((a, b) => order(a) - order(b) || (part.get(a.id)?.vsOwnMs ?? Infinity) - (part.get(b.id)?.vsOwnMs ?? Infinity)) : pools;
   tbody.innerHTML = rows.map((p) => {
     const r = part.get(p.id);
-    // On trial: its test blocks, and its misses in them, not the range's (R-2911-01).
+    // On trial: its test blocks, in a column of their own (Blocks).
     const trial = r && r.status === 'probe';
-    const seen = trial ? `${r.blocks || 0} of ${run.screenBlocks}` : p.seen;
     return `
     <tr data-key="pool:${p.id}"${run ? '' : ' tabindex="0"'} class="${run ? '' : 'can-act'}${p.enabled ? '' : ' pool-off'}">
       <td><b${localPool(p.host) ? ' class="local-pool"' : ''}>${escapeHtml(p.label)}</b>${localPool(p.host) ? ' <span class="off-tag local-tag">local</span>' : ''}${p.wonLastRace ? ' <span class="trophy" title="Won the most recent race">🏆</span>' : ''}${p.enabled ? '' : ' <span class="off-tag">Off</span>'}</td>
@@ -1756,8 +1755,8 @@ function renderPools(pools) {
       <td class="auto-blocks">${trial ? `${r.blocks || 0} of ${run.screenBlocks}` : '-'}</td>
       <td>${fmtMs(p.lastMs)}</td>
       <td>${fmtMs(p.avgMs)}</td>
-      <td>${seen}</td>
-      <td>${trial ? r.misses || 0 : p.misses}</td>
+      <td>${p.seen}</td>
+      <td>${p.misses}</td>
       <td class="pool-enabled pool-act">
         <label class="switch-label"><input type="checkbox" data-action="toggle-pool" data-id="${p.id}" ${p.enabled ? 'checked' : ''} /><span class="sr-only">Enabled</span></label>
       </td>
@@ -2809,3 +2808,45 @@ document.addEventListener('keydown', (e) => {
   const storage = document.getElementById('storage-card');
   if (storage && storage.open) { storage.open = false; e.preventDefault(); }
 });
+
+// ---- A cut line on a touch screen ----
+// There is no hover on a phone, so the tooltip with the whole text never
+// shows. A tap on a line cut with "…" opens it in full, the next tap closes
+// it (29.11.2026) - and does nothing else: the row under it does not open.
+// The lists are drawn anew all the time; an opened line is found again by
+// its kind and text and stays open.
+if (window.matchMedia && window.matchMedia('(hover: none)').matches) {
+  const opened = new Set(); // "class|text" of the lines open now
+  const keyOf = (el) => `${el.className.replace(/\s*\bunclip\b/, '')}|${el.textContent}`;
+  const cutLine = (from) => {
+    for (let el = from; el && el !== document.body; el = el.parentElement) {
+      if (el.classList.contains('unclip')) return el;
+      if (getComputedStyle(el).textOverflow === 'ellipsis' && el.scrollWidth > el.clientWidth + 1) return el;
+    }
+    return null;
+  };
+  document.addEventListener('click', (e) => {
+    if (e.target.closest && e.target.closest('a, button, input, select, label, summary')) return;
+    const el = cutLine(e.target);
+    if (!el) return;
+    e.stopPropagation();
+    e.preventDefault();
+    const key = keyOf(el);
+    if (el.classList.toggle('unclip')) opened.add(key);
+    else opened.delete(key);
+  }, true);
+  let pending = false;
+  new MutationObserver(() => {
+    if (!opened.size || pending) return;
+    pending = true;
+    requestAnimationFrame(() => {
+      pending = false;
+      for (const key of opened) {
+        const cls = key.slice(0, key.indexOf('|'));
+        if (!cls) continue;
+        const sel = `.${cls.trim().split(/\s+/).map((c) => CSS.escape(c)).join('.')}`;
+        for (const el of document.querySelectorAll(sel)) if (!el.classList.contains('unclip') && keyOf(el) === key) el.classList.add('unclip');
+      }
+    });
+  }).observe(document.body, { childList: true, subtree: true });
+}
