@@ -1609,6 +1609,205 @@
    "region": "California",
    "kind": "shared",
    "source": "https://lax.parasite.wtf/"
+  },
+  {
+   "name": "Hashora",
+   "host": "hashora.cc",
+   "port": 3333,
+   "country": "GB",
+   "region": "England",
+   "kind": "solo",
+   "source": "https://hashora.cc/"
+  },
+  {
+   "name": "OurPool",
+   "host": "btc.ourpool.io",
+   "port": 4444,
+   "country": "DE",
+   "region": "Saxony-Anhalt",
+   "kind": "shared",
+   "source": "https://ourpool.io/"
+  },
+  {
+   "name": "PEC Pool",
+   "host": "btc.pecpool.com",
+   "port": 3333,
+   "country": "DE",
+   "region": "Hesse",
+   "kind": "shared",
+   "source": "https://www.pecpool.com/"
+  },
+  {
+   "name": "CiberMonedas",
+   "host": "btc.cibermonedas.uk",
+   "port": 3334,
+   "country": "ES",
+   "region": "Basque Country",
+   "kind": "solo",
+   "source": "https://cibermonedas.uk/"
+  },
+  {
+   "name": "HashMiner",
+   "host": "btc.hashminer.io",
+   "port": 3333,
+   "country": "KZ",
+   "region": "Almaty",
+   "kind": "shared",
+   "source": "https://hashminer.io/"
+  },
+  {
+   "name": "K8X",
+   "host": "btc.k8x.com",
+   "port": 3333,
+   "country": "RU",
+   "region": "Moscow",
+   "kind": "shared",
+   "source": "https://www.k8x.com/"
+  },
+  {
+   "name": "MintSolo",
+   "host": "btc.mintsolo.com",
+   "port": 3333,
+   "country": "GB",
+   "region": "England",
+   "kind": "solo",
+   "source": "https://mintsolo.com/"
+  },
+  {
+   "name": "SoloMinerPool",
+   "host": "btc.solominerpool.com",
+   "port": 3335,
+   "country": "IN",
+   "region": "Uttar Pradesh",
+   "kind": "solo",
+   "source": "https://solominerpool.com/"
+  },
+  {
+   "name": "XMR-MiningPool Solo",
+   "host": "btc.xmr-miningpool.com",
+   "port": 3336,
+   "country": "DE",
+   "region": "Hesse",
+   "kind": "solo",
+   "source": "https://xmr-miningpool.com/"
+  },
+  {
+   "name": "Miners.Science",
+   "host": "miners.science",
+   "port": 3333,
+   "country": "FR",
+   "region": "Hauts-de-France",
+   "kind": "solo",
+   "source": "https://miners.science/"
+  },
+  {
+   "name": "HashPoolPro",
+   "host": "hashpoolpro.com",
+   "port": 3333,
+   "country": null,
+   "region": null,
+   "kind": "shared",
+   "source": "https://hashpoolpro.com/",
+   "routed": true
+  },
+  {
+   "name": "Hit A Block",
+   "host": "hitablock.com",
+   "port": 3333,
+   "country": "GB",
+   "region": "England",
+   "kind": "solo",
+   "source": "https://hitablock.com/"
+  },
+  {
+   "name": "LoneHash",
+   "host": "lonehash.eu",
+   "port": 3334,
+   "country": "DE",
+   "region": "Baden-Wurttemberg",
+   "kind": "solo",
+   "source": "https://lonehash.eu/"
+  },
+  {
+   "name": "LuckyTurtle",
+   "host": "luckyturtle.io",
+   "port": 4334,
+   "country": "US",
+   "region": "Pennsylvania",
+   "kind": "solo",
+   "source": "https://luckyturtle.io/"
+  },
+  {
+   "name": "MangledPool",
+   "host": "mangledpool.com",
+   "port": 3333,
+   "country": "US",
+   "region": "Wisconsin",
+   "kind": "solo",
+   "source": "https://mangledpool.com/"
+  },
+  {
+   "name": "DownUnderPool",
+   "host": "mine.downunderpool.xyz",
+   "port": 3333,
+   "country": "AU",
+   "region": "New South Wales",
+   "kind": "solo",
+   "source": "https://downunderpool.xyz/"
+  },
+  {
+   "name": "BasedMining",
+   "host": "pool.basedmining.xyz",
+   "port": 3333,
+   "country": "US",
+   "region": "New Jersey",
+   "kind": "solo",
+   "source": "https://basedmining.xyz/"
+  },
+  {
+   "name": "DeFi Surfers",
+   "host": "pool.defisurfers.xyz",
+   "port": 2018,
+   "country": "ES",
+   "region": "Madrid",
+   "kind": "shared",
+   "source": "https://pool.defisurfers.xyz/"
+  },
+  {
+   "name": "Mouse1",
+   "host": "stratum.mouse1.io",
+   "port": 3333,
+   "country": "US",
+   "region": "Oregon",
+   "kind": "solo",
+   "source": "https://mouse1.io/"
+  },
+  {
+   "name": "RUPool",
+   "host": "stratum.rupool.pro",
+   "port": 4444,
+   "country": "RU",
+   "region": "Moscow",
+   "kind": "shared",
+   "source": "https://rupool.pro/"
+  },
+  {
+   "name": "SoloMiningNode",
+   "host": "stratum.solominingnode.de",
+   "port": 2018,
+   "country": "DE",
+   "region": "Hesse",
+   "kind": "solo",
+   "source": "https://solominingnode.de/"
+  },
+  {
+   "name": "USBPool",
+   "host": "usbpool.com",
+   "port": 3333,
+   "country": "US",
+   "region": "North Carolina",
+   "kind": "solo",
+   "source": "https://usbpool.com/"
   }
  ]
 }
