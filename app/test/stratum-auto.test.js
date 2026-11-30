@@ -1,7 +1,7 @@
 'use strict';
 
 // "Find your fastest pool" (lib/stratum-auto.js): every listed pool tested
-// the same 20 blocks, timed after Core's announcement, and the dashboard
+// the same 10 blocks, timed after Core's announcement, and the dashboard
 // locking the pools while it is on.
 
 const test = require('node:test');
@@ -105,22 +105,22 @@ test('start: the local pool stays (a paused one too), the rest of the choice goe
   assert.equal(s.rank, null);
 });
 
-test('every pool gets exactly its 20 blocks, a silent one too, and then the next takes its place', () => {
+test('every pool gets exactly its 10 blocks, a silent one too, and then the next takes its place', () => {
   reset();
   const own = addPool('GoBrrr', 'gobrrr', 3333);
   auto.start(0, () => 0.5);
   const first = rows('probe').map((p) => p.pool_id);
   const dead = first[0];
-  let i = blocks(1, 19, (id) => (id === dead ? undefined : id === own ? 100 : 200));
+  let i = blocks(1, auto.SCREEN_BLOCKS - 1, (id) => (id === dead ? undefined : id === own ? 100 : 200));
   assert.ok(first.every((id) => statusOf(id) === 'probe'), 'no one goes early');
   i = blocks(i, 1, (id) => (id === dead ? undefined : id === own ? 100 : 200));
   for (const id of first) {
     const r = db.instance.prepare('SELECT * FROM stratum_auto_pool WHERE pool_id = ?').get(id);
     assert.equal(r.status, 'done');
-    assert.equal(r.blocks, 20, 'no one longer either');
+    assert.equal(r.blocks, auto.SCREEN_BLOCKS, 'no one longer either');
   }
   const gone = db.instance.prepare('SELECT * FROM stratum_auto_pool WHERE pool_id = ?').get(dead);
-  assert.equal(gone.misses, 20);
+  assert.equal(gone.misses, auto.SCREEN_BLOCKS);
   assert.equal(gone.reports, 0);
   assert.equal(rows('probe').length, auto.PROBES, 'the next fifteen');
   assert.ok(!racing().some((p) => first.includes(p.id)));
@@ -140,25 +140,25 @@ test('timed after Core: comparable across groups; a block Core never announced d
   const mid = auto.status();
   assert.equal(mid.onTrial, rows('probe').length);
   assert.equal(mid.tested, 0);
-  assert.equal(mid.blocksTotal, mid.total * 20);
+  assert.equal(mid.blocksTotal, mid.total * auto.SCREEN_BLOCKS);
   assert.equal(mid.blocksDone, mid.pools.filter((p) => p.status === 'probe').reduce((n, p) => n + p.blocks, 0));
   assert.ok(mid.blocksDone > 0, 'the bar grows before a pool is done');
   assert.equal(mid.runBlocks, 5, 'the local pool: every block of the run Core announced (the first 3 were not)');
-  i = blocks(i, 15, (id) => (id === own ? 80 : id === a ? 30 : 0));
+  i = blocks(i, auto.SCREEN_BLOCKS - 5, (id) => (id === own ? 80 : id === a ? 30 : 0));
   const done = db.instance.prepare('SELECT * FROM stratum_auto_pool WHERE pool_id = ?').get(a);
-  assert.equal(done.blocks, 20);
+  assert.equal(done.blocks, auto.SCREEN_BLOCKS);
   assert.equal(Math.round(done.score_ms), 130, '100 ms after Core plus 30');
   assert.equal(Math.round(done.vs_own_ms), -50);
   // A later group whose first job comes 400 ms after Core: a pool 0 ms behind
   // that first is still slower than a, as it is after Core.
   const b = rows('probe')[0].pool_id;
-  blocks(i, 20, (id) => (id === own ? 80 : 0), 400);
+  blocks(i, auto.SCREEN_BLOCKS, (id) => (id === own ? 80 : 0), 400);
   const later = db.instance.prepare('SELECT * FROM stratum_auto_pool WHERE pool_id = ?').get(b);
   assert.equal(Math.round(later.score_ms), 400);
   assert.ok(later.score_ms > done.score_ms);
 });
 
-test('the run ends when every listed pool had its 20: only the local pool races, "Use these" adds the five fastest', () => {
+test('the run ends when every listed pool had its 10: only the local pool races, "Use these" adds the five fastest', () => {
   reset();
   const own = addPool('GoBrrr', 'gobrrr', 3333);
   auto.start(0, () => 0.5);
@@ -186,7 +186,7 @@ test('the run ends when every listed pool had its 20: only the local pool races,
   assert.deepEqual(racing().map((p) => p.id).sort((x, y) => x - y), [own, ...fast].sort((x, y) => x - y));
 });
 
-test('pools racing before the run with 20 blocks count as tested; a paused one and a second spelling do not', () => {
+test('pools racing before the run with 10 blocks count as tested; a paused one and a second spelling do not', () => {
   reset();
   const own = addPool('GoBrrr', 'gobrrr', 3333);
   const a = addPool(list[1].name, list[1].host, list[1].port, 1);
@@ -201,7 +201,7 @@ test('pools racing before the run with 20 blocks count as tested; a paused one a
   assert.equal(Math.round(done[0].vs_own_ms), -90);
   assert.ok(rows('queued').concat(rows('probe')).some((r) => r.host === list[2].host), 'the paused one is tested in the run');
 
-  // A pool paused for some of its last 20 blocks is tested in the run, not
+  // A pool paused for some of its last 10 blocks is tested in the run, not
   // judged on the pause (review).
   reset();
   const own2 = addPool('GoBrrr', 'gobrrr', 3333);
@@ -279,18 +279,18 @@ test('R-2911-01: "vs yours" block by block; few answers are listed, not among th
   const own = addPool('GoBrrr', 'gobrrr', 3333);
   auto.start(0, () => 0.5);
   const [y, x] = rows('probe').map((p) => p.pool_id);
-  // Blocks 1-10 the local pool is there, 11-20 it is reconnecting (no row).
+  // Blocks 1-5 the local pool is there, 6-10 it is reconnecting (no row).
   // y is 40 ms ahead of it whenever both are there; x answers only once,
   // on a block the local pool missed, and is silent on the rest.
   let n = 0;
-  blocks(1, 20, (id) => {
-    if (id === own) { n += 1; return n <= 10 ? 100 : undefined; }
-    if (id === y) return n <= 10 ? 60 : 50;
-    if (id === x) return n === 15 ? 0 : null;
+  blocks(1, auto.SCREEN_BLOCKS, (id) => {
+    if (id === own) { n += 1; return n <= 5 ? 100 : undefined; }
+    if (id === y) return n <= 5 ? 60 : 50;
+    if (id === x) return n === 8 ? 0 : null;
     return 500;
   });
   const ry = db.instance.prepare('SELECT * FROM stratum_auto_pool WHERE pool_id = ?').get(y);
-  assert.equal(ry.paired, 10, 'only the blocks both had');
+  assert.equal(ry.paired, 5, 'only the blocks both had');
   assert.equal(Math.round(ry.vs_own_ms), -40);
   const s = auto.status();
   const px = s.ranking.find((p) => p.name === db.instance.prepare('SELECT label FROM stratum_pool WHERE id = ?').get(x).label);
@@ -306,27 +306,27 @@ test('R-2911-01: a run whose pools all went quiet still moves on Core\'s blocks'
   auto.start(0, () => 0.5);
   const first = rows('probe').map((p) => p.pool_id);
   // Core announces a block every ten minutes, no pool sends anything: no race.
-  for (let i = 1; i <= 21; i += 1) {
+  for (let i = 1; i <= 11; i += 1) {
     db.instance.prepare('INSERT INTO relay_race (block_hash, detected_at) VALUES (?, ?)').run(`q${i}`, i * 10 * MIN);
   }
   auto.step(30 * 10 * MIN);
   assert.ok(first.every((id) => statusOf(id) === 'probe'), 'not while the worker was not listening');
-  // The worker listens from just after block 1 to block 12, is down for
-  // block 13, and listens again from just before 14 to the end: 20 count.
+  // The worker listens from just before block 1 to block 6, is down for
+  // block 7, and listens again from just before 8 to the end: 10 count.
   auto.markListening(10 * MIN - 4 * MIN, true);
-  auto.markListening(12 * 10 * MIN + 1);
-  auto.markListening(14 * 10 * MIN - 4 * MIN, true);
-  auto.markListening(21 * 10 * MIN + 1);
-  auto.step(21 * 10 * MIN + 1);
+  auto.markListening(6 * 10 * MIN + 1);
+  auto.markListening(8 * 10 * MIN - 4 * MIN, true);
+  auto.markListening(11 * 10 * MIN + 1);
+  auto.step(11 * 10 * MIN + 1);
   assert.ok(first.every((id) => statusOf(id) === 'probe'), 'the newest are not 15 minutes old yet');
-  // 12 before the gap and 8 after it by block 21: without block 13, that is 20.
-  auto.step(21 * 10 * MIN + auto.UNRACED_AFTER_MS);
-  assert.ok(first.every((id) => statusOf(id) === 'done'), 'block 13 was no one\'s, 21 makes the 20th');
-  assert.equal(db.instance.prepare('SELECT blocks FROM stratum_auto_pool WHERE pool_id = ?').get(first[0]).blocks, 20);
+  // 6 before the gap and 4 after it by block 11: without block 7, that is 10.
+  auto.step(11 * 10 * MIN + auto.UNRACED_AFTER_MS);
+  assert.ok(first.every((id) => statusOf(id) === 'done'), 'block 7 was no one\'s, 11 makes the 10th');
+  assert.equal(db.instance.prepare('SELECT blocks FROM stratum_auto_pool WHERE pool_id = ?').get(first[0]).blocks, 10);
   for (const id of first) {
     const r = db.instance.prepare('SELECT * FROM stratum_auto_pool WHERE pool_id = ?').get(id);
     assert.equal(r.status, 'done');
-    assert.equal(r.misses, 20);
+    assert.equal(r.misses, 10);
   }
   auto.stop();
 });
@@ -384,11 +384,11 @@ test('"Reset peer data" is refused while a run is on: it holds Core\'s block tim
   auto.stop();
 });
 
-test('the estimate: every listed pool for 20 blocks, fifteen at a time', () => {
+test('the estimate: every listed pool for 10 blocks, fifteen at a time', () => {
   reset();
   const p = auto.preview();
   assert.equal(p.total, list.length);
-  // In groups: the last one needs its full 20 (R-2911-01).
+  // In groups: the last one needs its full 10 (R-2911-01).
   assert.equal(p.estimateMs, Math.ceil(list.length / auto.PROBES) * auto.SCREEN_BLOCKS * auto.BLOCK_MS);
   assert.equal(auto.estimateMs(0, [5, 12], 15), 12 * auto.BLOCK_MS);
 });

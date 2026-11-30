@@ -4,10 +4,10 @@
  * "Find your fastest pool": a test run over the pools on the public list -
  * all of them, or only the solo or only the shared ones.
  *
- * Every pool is tested the same (28.11.2026): exactly 20 blocks, fifteen at a
+ * Every pool is tested the same (28.11.2026): exactly 10 blocks, fifteen at a
  * time, none sooner out and none kept longer. The owner's local pools race
  * all the way through. While it runs the owner only watches. When every pool
- * has had its 20 the race keeps only the local pools, and the page shows the
+ * has had its 10 the race keeps only the local pools, and the page shows the
  * ranking; "Use these" adds the five fastest (29.11.2026).
  *
  * The yardstick is Core: how long after this node's Core announced the block
@@ -36,7 +36,12 @@ const PROBES = 15;
 // What the race holds at most (dashboard-server.js MAX_POOLS): the local
 // pools come first, the trial places get what is left.
 const MAX_RACING = 20;
-const SCREEN_BLOCKS = 20;
+// 10, not 20 (30.11.2026): on a run over 120 pools 10 blocks already put
+// every top-ten pool of 20 in the top twenty (rank correlation 0.98), and
+// the order at the very top was chance on 20 as well (the two halves of ten
+// agreed on 2 of the top five). Half the run for the same answer; the
+// fastest then go on racing, where their order settles.
+const SCREEN_BLOCKS = 10;
 const EVEN_MS = 50;
 // A pool just switched in needs a moment to connect and get its first job;
 // a block inside that moment is not its chance yet. Three minutes: a connect
@@ -53,9 +58,9 @@ const CORE_MATCH_MS = 5 * 60_000;
 const CORE_RECENT_MS = 3 * 60 * 60_000;
 // This many blocks in a row raced and never announced by Core: the page says so.
 const CORE_SILENT_BLOCKS = 3;
-// A pool with fewer of its 20 blocks answered is listed, but not among the
+// A pool with fewer of its 10 blocks answered is listed, but not among the
 // fastest: one lucky job among absences is no result (R-2911-01).
-const MIN_REPORTS = 15;
+const MIN_REPORTS = 8;
 // A block Core announced with no race of it is the pools' miss only this
 // long after: a race is written up to about 11 minutes after its block, when
 // Core could not be asked at once (stratum-race.js VERIFY_RETRY_MS).
@@ -253,7 +258,7 @@ function statsOn(poolId, races) {
   };
 }
 
-// A pool's test blocks: the first 20 after it joined (and the grace).
+// A pool's test blocks: the first 10 after it joined (and the grace).
 const chancesOf = (entry, races) => races.filter((r) => r.at > entry.joined_at + GRACE_MS).slice(0, SCREEN_BLOCKS);
 
 /**
@@ -287,7 +292,7 @@ const byScore = (a, b) => (a.scoreMs ?? Infinity) - (b.scoreMs ?? Infinity);
 
 /**
  * Who the run would start with: the local pools, the listed pools racing
- * now that already have their 20 blocks, and the queue.
+ * now that already have their 10 blocks, and the queue.
  */
 function plan(kind = 'all') {
   const rows = chosenRows();
@@ -308,7 +313,7 @@ function plan(kind = 'all') {
     const k = `${e.host}:${e.port}`;
     // One per listed pool: a 1.0 database may hold it in two spellings (review).
     if (done.has(k)) continue;
-    // The last 20 blocks, and a row on every one: a block without one may be
+    // The last 10 blocks, and a row on every one: a block without one may be
     // a pause as well as a drop, and either way it would count against the
     // pool here, not in the run - such a pool is tested in the run (R-2911-01,
     // review).
@@ -489,7 +494,7 @@ function step(now = Date.now()) {
     for (const p of probes) {
       const mine = chancesOf(p, races);
       if (mine.length < SCREEN_BLOCKS) continue;
-      // Its numbers are saved once, from its 20 blocks.
+      // Its numbers are saved once, from its 10 blocks.
       const st = statsOn(p.pool_id, mine);
       const v = vsOwnOn(p.pool_id, s.ownId, mine);
       db.instance.prepare(`UPDATE stratum_auto_pool SET status = 'done', ended_at = ?, blocks = ?, misses = ?, reports = ?,
