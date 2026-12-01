@@ -977,8 +977,10 @@ async function refreshRotation() {
   if (toggle) toggle.checked = Boolean(data.enabled);
   // The log opens with Slot Fill and folds with it; in between it stays as
   // the reader left it.
+  // Inside holdPlace: folding or opening moves everything below it, and a
+  // reader down in Stratum or Traffic keeps their place (review).
   const fold = document.getElementById('rotation-log-fold');
-  if (fold && rotationLogEnabled !== Boolean(data.enabled)) fold.open = Boolean(data.enabled);
+  if (fold && rotationLogEnabled !== Boolean(data.enabled)) holdPlace(() => { fold.open = Boolean(data.enabled); });
   rotationLogEnabled = Boolean(data.enabled);
   foldSums();
 
@@ -1305,7 +1307,8 @@ function nowRow(now) {
 // the topmost card or row on screen below the log's own top, as the peer list
 // keeps its rows (3-render.js holdAnchor).
 function holdPlace(change) {
-  const log = document.getElementById('rotation-log-table');
+  // The log's fold, not its table: folded, the table has no box to measure.
+  const log = document.getElementById('rotation-log-fold') || document.getElementById('rotation-log-table');
   const from = log ? log.getBoundingClientRect().top : 0;
   const onScreen = (e) => { const r = e.getBoundingClientRect(); return r.height && r.bottom > 0 && r.top < innerHeight && r.top > from; };
   // Every candidate on screen, in page order: a full redraw of the log drops
