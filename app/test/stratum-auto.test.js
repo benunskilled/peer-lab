@@ -144,6 +144,12 @@ test('timed after Core: comparable across groups; a block Core never announced d
   assert.equal(mid.blocksDone, mid.pools.filter((p) => p.status === 'probe').reduce((n, p) => n + p.blocks, 0));
   assert.ok(mid.blocksDone > 0, 'the bar grows before a pool is done');
   assert.equal(mid.runBlocks, 5, 'the local pool: every block of the run Core announced (the first 3 were not)');
+  // Wins in a run: on how many of its own test blocks a pool was first.
+  const trialA = mid.pools.find((p) => p.id === a);
+  const other = mid.pools.find((p) => p.status === 'probe' && p.id !== a);
+  assert.equal(trialA.firsts, 0, '30 ms behind the first every time');
+  assert.equal(other.firsts, other.blocks, 'first (with the others at 0 ms) on each of its blocks');
+  assert.equal(mid.ownFirsts, 0);
   i = blocks(i, auto.SCREEN_BLOCKS - 5, (id) => (id === own ? 80 : id === a ? 30 : 0));
   const done = db.instance.prepare('SELECT * FROM stratum_auto_pool WHERE pool_id = ?').get(a);
   assert.equal(done.blocks, auto.SCREEN_BLOCKS);

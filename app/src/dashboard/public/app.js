@@ -1752,10 +1752,10 @@ function renderPools(pools) {
       <td><b${localPool(p.host) ? ' class="local-pool"' : ''}>${escapeHtml(p.label)}</b>${localPool(p.host) ? ' <span class="off-tag local-tag">local</span>' : ''}${p.wonLastRace ? ' <span class="trophy" title="Won the most recent race">🏆</span>' : ''}${p.enabled ? '' : ' <span class="off-tag">Off</span>'}</td>
       <td class="client">${escapeHtml(`${p.host}:${p.port}`)}</td>
       <td class="auto-col">${localPool(p.host) ? (run && run.own && run.own.id === p.id ? '0 ms' : '-') : signedMs(r?.vsOwnMs)}</td>
-      <td class="pool-wins"><b>${p.wins}</b></td>
+      <td class="pool-wins"><b>${!run ? p.wins : trial ? r.firsts ?? 0 : run.own && run.own.id === p.id ? run.ownFirsts ?? 0 : '-'}</b></td>
       <td class="pool-winpct">${fmtPct(p.winPct)}</td>
       <td class="auto-blocks">${trial ? `${r.blocks || 0} of ${run.screenBlocks}` : run && localPool(p.host) ? (run.runBlocks ?? '-') : '-'}</td>
-      <td>${fmtMs(p.lastMs)}</td>
+      <td class="pool-last">${fmtMs(p.lastMs)}</td>
       <td>${fmtMs(p.avgMs)}</td>
       <td>${p.seen}</td>
       <td>${p.misses}</td>

@@ -281,6 +281,19 @@ function vsOwnOn(poolId, ownId, races) {
   return { vsOwnMs: paired ? sum / paired : null, paired };
 }
 
+// On how many of the given races this pool's job came first of all that
+// raced it (01.12.2026: the owner wants to see, on a phone too, how often a
+// pool on trial was first on its own test blocks).
+function firstsOn(poolId, races) {
+  let n = 0;
+  for (const r of races) {
+    const mine = r.ms.get(poolId);
+    if (mine == null) continue;
+    if ([...r.ms.values()].every((ms) => ms == null || ms >= mine)) n += 1;
+  }
+  return n;
+}
+
 // The local pool's mean after Core on the given races; null when it sent nothing.
 function ownScore(ownId, races) {
   if (ownId == null) return null;
@@ -557,6 +570,7 @@ function statusNow() {
       const mine = chancesOf(e, races);
       st = statsOn(e.pool_id, mine);
       v = vsOwnOn(e.pool_id, s.ownId, mine);
+      st.firsts = firstsOn(e.pool_id, mine);
       left.push(SCREEN_BLOCKS - st.blocks);
     }
     pools.push({
@@ -600,6 +614,8 @@ function statusNow() {
     // The blocks of the run so far that Core announced: the local pools race
     // through all of them, so that is their Blocks column.
     runBlocks: races.length,
+    // And on how many of them the local pool was first: its Wins in the run.
+    ownFirsts: own ? firstsOn(own.id, races) : null,
     // The pools on trial now, and the blocks counted so far - every finished
     // pool as its 10 plus those the trial pools have - so the bar grows with
     // each block, not only when a group of pools finishes.

@@ -1669,13 +1669,15 @@ details.card.panel summary::before { margin: 0 2px 0 1px; width: 6px; height: 6p
 #stratum-race.auto-on #pool-pick,
 #stratum-race.auto-done #stratum-range,
 #stratum-race.auto-done .table-wrap { display: none; }
-/* A phone card holds four values: during a run "vs yours" takes the place of Wins (Win % says it too). */
-#stratum-race.auto-on .table-wrap.cards .pool-wins { display: none; }
+/* A phone card holds four values: during a run Wins (on the pool's own test
+   blocks) takes the place of Last, one block only (01.12.2026); with no
+   local pool "vs yours" is gone and Last stays. */
+#stratum-race.auto-on .table-wrap.cards #pool-table .pool-last { display: none; }
+#stratum-race.auto-noown.auto-on .table-wrap.cards #pool-table .pool-last { display: block; }
 #stratum-race.auto-on .cards.cards #pool-table tr { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 @media (max-width: 359px) {
   #stratum-race.auto-on .cards.cards #pool-table tr { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
-#stratum-race.auto-noown.auto-on .table-wrap.cards .pool-wins { display: block; }
 /* During a run a pool's progress, "8 of 20", takes Win %'s place, on a
    phone and in the wide table alike: a pool on trial races too briefly for
    its wins to say much, and Seen is dropped first on a narrow window
