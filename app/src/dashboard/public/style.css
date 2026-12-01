@@ -1677,6 +1677,12 @@ details.card.panel summary::before { margin: 0 2px 0 1px; width: 6px; height: 6p
 /* Wins is a small number: a narrow column, its room to "vs yours" (01.12.2026). */
 #stratum-race.auto-on .cards.cards #pool-table tr { grid-template-columns: minmax(0, 1.35fr) minmax(0, .55fr) repeat(2, minmax(0, 1fr)); }
 #stratum-race.auto-noown.auto-on .cards.cards #pool-table tr { grid-template-columns: minmax(0, .55fr) repeat(3, minmax(0, 1fr)); }
+/* On a tablet the cards would spread four values over the whole width: there
+   they keep about a phone's widths, side by side from the left (01.12.2026). */
+@media (min-width: 600px) {
+  #stratum-race.auto-on .cards.cards #pool-table tr { grid-template-columns: 150px 64px 110px 110px; justify-content: start; }
+  #stratum-race.auto-noown.auto-on .cards.cards #pool-table tr { grid-template-columns: 64px 110px 110px 110px; }
+}
 @media (max-width: 359px) {
   #stratum-race.auto-on .cards.cards #pool-table tr { grid-template-columns: minmax(0, 1.35fr) minmax(0, .55fr) minmax(0, 1fr); }
   #stratum-race.auto-noown.auto-on .cards.cards #pool-table tr { grid-template-columns: minmax(0, .55fr) repeat(2, minmax(0, 1fr)); }
