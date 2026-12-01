@@ -266,6 +266,13 @@ th button:focus-visible, summary:focus-visible { outline: 2px solid var(--accent
 .dots path { fill: none; stroke-linecap: round; stroke-width: 1.15; }
 #dotsAll { stroke: #2b3a49; }
 #dotsHot { stroke: #4f6e8c; stroke-width: 1.35; }
+/* On a phone the world is drawn a third the size: at 1.15 its dots were under
+   half a pixel and the continents all but gone (01.12.2026). */
+@media (max-width: 560px) {
+  .dots path { stroke-width: 2.6; }
+  #dotsAll { stroke: #2f4051; }
+  #dotsHot { stroke-width: 2.9; }
+}
 /* Arcs from every place to this node; the manual ones a little brighter.
    On the map only: the Slot Fill log's "Show all" is a button.link too, and
    took no taps under this rule - they folded the card instead. :where keeps
@@ -460,6 +467,7 @@ table.peers.aligned { table-layout: fixed; }
 .map-card .map-legend .legend-pick:hover { color: var(--text); }
 .map-card .map-legend .legend-pick:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .map-card .map-legend .legend-pick[aria-pressed="false"] { opacity: .45; text-decoration: line-through; }
+.map-legend .legend-hint { margin-left: auto; color: var(--faint); }
 .s-home { background: var(--accent); }
 
 /* Group heading: the name, then the count and the kinds as chips. */
@@ -1105,15 +1113,19 @@ details.card.panel > *:not(summary) { margin-top: 14px; }
 /* The rules in full wait behind "How it works": read once, not on every
    visit (28.10.2026). */
 .panel .how { margin-top: 6px; }
+/* The Slot Fill log folds like "How it works", with its heading as the title,
+   but is not one of them: a tap on a row must not fold it. */
+.panel .rot-log { margin-top: 8px; }
+.panel .rot-log > summary h3 { margin: 0; }
 .panel .panel-note p { margin: 0; }
 .panel .panel-note .how { margin-top: 0; }
-.panel .how summary { display: inline-flex; align-items: center; gap: 6px; padding: 6px 0; cursor: pointer; list-style: none; color: var(--text); }
-.panel .how summary::-webkit-details-marker { display: none; }
-.panel .how summary::after { content: ""; width: 5px; height: 5px; border: solid var(--muted); border-width: 0 1.5px 1.5px 0; transform: translateY(-2px) rotate(45deg); transition: transform .15s ease; }
-.panel .how[open] summary::after { transform: translateY(1px) rotate(-135deg); }
+.panel :is(.how, .rot-log) > summary { display: inline-flex; align-items: center; gap: 6px; padding: 6px 0; cursor: pointer; list-style: none; color: var(--text); }
+.panel :is(.how, .rot-log) > summary::-webkit-details-marker { display: none; }
+.panel :is(.how, .rot-log) > summary::after { content: ""; width: 5px; height: 5px; border: solid var(--muted); border-width: 0 1.5px 1.5px 0; transform: translateY(-2px) rotate(45deg); transition: transform .15s ease; }
+.panel :is(.how, .rot-log)[open] > summary::after { transform: translateY(1px) rotate(-135deg); }
 .panel .how[open] > :not(summary) { animation: fade-in .18s ease-out; }
 @media (prefers-reduced-motion: reduce) {
-  .panel .how summary::after { transition: none; }
+  .panel :is(.how, .rot-log) > summary::after { transition: none; }
   .panel .how[open] > :not(summary) { animation: none; }
 }
 .panel .rotation-log-table .col-time { width: 14%; }
@@ -1390,6 +1402,16 @@ details.card.panel > *:not(summary) { margin-top: 14px; }
 @media (max-width: 900px) {
   .hero-card .hero-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .hero-card .hero-stat { grid-column: 1 / -1; }
+}
+/* On a phone the counts take one slim row under the block height, so the
+   block and who brought it are on the first screen (01.12.2026). Total is
+   left out there: the three add up to it, and the header line says it. */
+@media (max-width: 560px) {
+  .hero-card .hero-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+  .hero-card .stat-grid > .stat:first-child { display: none; }
+  .hero-card .stat { padding: 8px 10px; }
+  .hero-card .stat .n { font-size: 20px; margin-top: 0; }
+  .hero-card .stat .s { font-size: 11px; }
 }
 /* Headings: what follows the name is quiet, not bold. */
 .card.panel h2 .hint, details.card.panel summary h2 .hint { font-weight: 400; font-size: 13px; margin-left: 4px; }

@@ -470,6 +470,7 @@ function actionsCell(p, { lock = '' } = {}) {
 // keeps - thirty - is behind "Show all".
 const ROTATION_LOG_LIMIT = 4;
 let showAllLog = false; // toggled by #rotation-log-toggle
+let rotationLogEnabled = null; // Slot Fill on or off when the log was last folded to it
 // A reload keeps what was opened, like the scroll position: "Show all" stays.
 const OPENED_KEY = 'opened:' + location.pathname;
 try {
@@ -974,6 +975,11 @@ async function refreshRotation() {
   if (seq !== rotationSeq || rotationToggleEpoch !== epochAtRequest) return;
   const toggle = document.getElementById('rotation-toggle');
   if (toggle) toggle.checked = Boolean(data.enabled);
+  // The log opens with Slot Fill and folds with it; in between it stays as
+  // the reader left it.
+  const fold = document.getElementById('rotation-log-fold');
+  if (fold && rotationLogEnabled !== Boolean(data.enabled)) fold.open = Boolean(data.enabled);
+  rotationLogEnabled = Boolean(data.enabled);
   foldSums();
 
   // Picks tapped since this was asked for are the page's, not this answer's.
@@ -1811,7 +1817,11 @@ function axisBytes(v, unit) {
 // Drawn at the size it is shown, in pixels: a fixed 1300-wide picture scaled
 // down to a phone made its 11px labels 3px, and scaled-up labels then no
 // longer fitted beside the axis.
-function trafficChartSvg(days, W) {
+// The record fills a fixed 30-day frame from the left (01.12.2026): a young
+// install shows its days at the left and free room to the right, not an
+// empty month before its first bar. `slots` is the frame, `days` the days
+// from the first one recorded.
+function trafficChartSvg(days, W, slots = days.length) {
   const H = W < 600 ? 170 : 220, top = 14, base = H - 20;
   const max = Math.max(1, ...days.map((d) => Math.max(d.sent || 0, d.recv || 0)));
   // A round step for the grid: 1, 2 or 5 times a unit.
@@ -1822,7 +1832,7 @@ function trafficChartSvg(days, W) {
   const top_ = Math.ceil(max / step) * step;
   const y = (v) => base - (base - top) * (v / top_);
   const left = 10 + 6.5 * Math.max(...[0, step, top_].map((v) => axisBytes(v, unit).length));
-  const slot = (W - left) / days.length;
+  const slot = (W - left) / Math.max(slots, days.length);
   // A date label every 5 days, or every 10 where 5 would run into each other.
   const every = slot * 5 >= 44 ? 5 : 10;
   const bw = slot * 0.64;
@@ -1831,6 +1841,11 @@ function trafficChartSvg(days, W) {
     g += `<line class="grid" x1="${left}" x2="${W}" y1="${y(v)}" y2="${y(v)}"/>`;
     g += `<text class="axis" x="${left - 8}" y="${y(v) + 4}" text-anchor="end">${escapeHtml(axisBytes(v, unit))}</text>`;
   }
+  // The newest date sits under its bar, or ends at the right edge when the
+  // frame is full; the others keep clear of it.
+  const lastCx = left + (days.length - 1) * slot + slot / 2;
+  const lastAtEdge = lastCx + 33 / 2 > W;
+  const lastStart = lastAtEdge ? W - 33 : lastCx - 33 / 2;
   days.forEach((d, i) => {
     const x = left + i * slot + (slot - bw) / 2;
     if (d.sent != null) {
@@ -1839,13 +1854,13 @@ function trafficChartSvg(days, W) {
       g += `<rect class="recv" x="${x}" y="${y(d.recv)}" width="${bw}" height="${base - y(d.recv)}" rx="2">${tip}</rect>`;
     }
     const last = i === days.length - 1;
-    // A date stands only where it keeps clear of the newest one, which ends
-    // at the right edge: counted in days, "11-09" ran into "11-13" on a phone.
-    // A label is five characters of 11px, about 33px wide.
+    // A date stands only where it keeps clear of the newest one: counted in
+    // days, "11-09" ran into "11-13" on a phone. A label is five characters
+    // of 11px, about 33px wide.
     const cx = left + i * slot + slot / 2;
-    if ((i % every === 0 && cx + 33 / 2 + 6 <= W - 33) || last) {
-      // The newest date ends at the right edge rather than past it.
-      g += `<text class="axis" x="${last ? W : cx}" y="${H - 4}" text-anchor="${last ? 'end' : 'middle'}">${escapeHtml(d.day.slice(5))}</text>`;
+    if ((i % every === 0 && cx + 33 / 2 + 6 <= lastStart) || last) {
+      const edge = last && lastAtEdge;
+      g += `<text class="axis" x="${edge ? W : cx}" y="${H - 4}" text-anchor="${edge ? 'end' : 'middle'}">${escapeHtml(d.day.slice(5))}</text>`;
     }
   });
   return `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" xmlns="http://www.w3.org/2000/svg">${g}</svg>`;
@@ -1873,7 +1888,8 @@ async function refreshTraffic() {
       .map(([l, v]) => `<div class="t"><div class="l">${l}</div><div class="v">${arrows(v)}</div></div>`)
       .join('')
     : '<p class="hint">Nothing recorded yet - the first numbers appear within an hour of the app starting.</p>';
-  lastTrafficDays = t.since ? t.days : null;
+  // From the first day recorded on, in a frame as long as the server's days.
+  lastTrafficDays = t.since ? { days: t.days.filter((d) => d.day >= t.since), slots: t.days.length } : null;
   drawTrafficChart();
 }
 
@@ -1881,7 +1897,8 @@ let lastTrafficDays = null;
 function drawTrafficChart() {
   const el = document.getElementById('traffic-chart');
   if (!el) return;
-  el.innerHTML = lastTrafficDays && el.clientWidth ? trafficChartSvg(lastTrafficDays, el.clientWidth) : '';
+  el.innerHTML = lastTrafficDays && lastTrafficDays.days.length && el.clientWidth
+    ? trafficChartSvg(lastTrafficDays.days, el.clientWidth, lastTrafficDays.slots) : '';
 }
 let trafficWidth = 0;
 window.addEventListener('resize', () => {

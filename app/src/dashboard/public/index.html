@@ -129,6 +129,9 @@
         <button type="button" class="legend-pick" data-group="outbound" aria-pressed="true" title="Show or hide outbound peers on the map"><span class="swatch s-outbound"></span>Outbound</button>
         <button type="button" class="legend-pick" data-group="manual" aria-pressed="true" title="Show or hide manual peers on the map"><span class="swatch s-manual"></span>Manual</button>
         <span><span class="swatch s-home"></span>Your node</span>
+        <!-- A struck-through group read like a fault to someone who never
+             tapped one (01.12.2026). -->
+        <span class="legend-hint">Tap a group to show or hide it</span>
       </div>
     </section>
 
@@ -218,7 +221,10 @@
         <p class="region-picks" id="slot-book-regions"></p>
         <p class="hint" id="slot-pick-note"></p>
       </div>
-      <h3>Log</h3>
+      <!-- Folded while Slot Fill is off: then the log is history, and its
+           last lines ("Removed by hand") read like a fault (01.12.2026). -->
+      <details class="rot-log" id="rotation-log-fold" open>
+      <summary><h3>Log</h3></summary>
       <div class="table-wrap">
         <table id="rotation-log-table" class="rotation-log-table">
           <thead>
@@ -235,6 +241,7 @@
       <div class="inline-form">
         <button type="button" id="rotation-log-toggle" class="link" hidden></button>
       </div>
+      </details>
     </section>
 
     <section class="card panel" id="stratum-race">
