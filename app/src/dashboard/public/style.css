@@ -1674,9 +1674,12 @@ details.card.panel summary::before { margin: 0 2px 0 1px; width: 6px; height: 6p
    local pool "vs yours" is gone and Last stays. */
 #stratum-race.auto-on .table-wrap.cards #pool-table .pool-last { display: none; }
 #stratum-race.auto-noown.auto-on .table-wrap.cards #pool-table .pool-last { display: block; }
-#stratum-race.auto-on .cards.cards #pool-table tr { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+/* Wins is a small number: a narrow column, its room to "vs yours" (01.12.2026). */
+#stratum-race.auto-on .cards.cards #pool-table tr { grid-template-columns: minmax(0, 1.35fr) minmax(0, .55fr) repeat(2, minmax(0, 1fr)); }
+#stratum-race.auto-noown.auto-on .cards.cards #pool-table tr { grid-template-columns: minmax(0, .55fr) repeat(3, minmax(0, 1fr)); }
 @media (max-width: 359px) {
-  #stratum-race.auto-on .cards.cards #pool-table tr { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  #stratum-race.auto-on .cards.cards #pool-table tr { grid-template-columns: minmax(0, 1.35fr) minmax(0, .55fr) minmax(0, 1fr); }
+  #stratum-race.auto-noown.auto-on .cards.cards #pool-table tr { grid-template-columns: minmax(0, .55fr) repeat(2, minmax(0, 1fr)); }
 }
 /* During a run a pool's progress, "8 of 20", takes Win %'s place, on a
    phone and in the wide table alike: a pool on trial races too briefly for
