@@ -1331,6 +1331,7 @@
     "/bitcoinpr:0.1.114/": "Node (other)",
     "/bitcore:1.1.0/": "Other",
     "/bither/": "Wallet",
+    "/bitmirror.io-crawler:0.1/": "Crawler",
     "/bitnodes.earn.com:0.1/": "Crawler",
     "/bitnodes.io:0.1/": "Crawler",
     "/bitnodes.io:0.3/": "Crawler",

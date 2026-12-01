@@ -127,6 +127,11 @@ var clients = []client{
 	// peer lists (21datalab.com/de/methodik); its user agent is not given
 	// there, so only the name (11.11.2026).
 	{re: regexp.MustCompile(`^/21datalab-crawler:`), text: "Named like 21 Data Lab's crawler, which counts reachable Bitcoin nodes (21datalab.com)", label: "Named like 21 Data Lab"},
+	// bitmirror's about page names this user agent ("If you found
+	// /bitmirror.io-crawler:0.1/ in your node's peer list, this is the page
+	// its user agent points to", bitmirror.io/about, 01.12.2026), but there
+	// is no code to point at, so only the name.
+	{re: regexp.MustCompile(`^/bitmirror\.io-crawler:`), text: "Named like bitmirror's crawler, which counts reachable Bitcoin nodes (bitmirror.io)", label: "Named like bitmirror"},
 	// Nebula, Dennis Trautwein's network crawler (ProbeLab), crawls Bitcoin
 	// since 2.4.0 (github.com/dennis-tra/nebula/releases). Who runs a given
 	// crawl it does not say. "nebula/2.4.1-…" and "/nebula:v3.0.0-…/".
