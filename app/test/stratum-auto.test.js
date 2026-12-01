@@ -317,8 +317,10 @@ test('R-2911-01: a run whose pools all went quiet still moves on Core\'s blocks'
   auto.markListening(6 * 10 * MIN + 1);
   auto.markListening(8 * 10 * MIN - 4 * MIN, true);
   auto.markListening(11 * 10 * MIN + 1);
-  auto.step(11 * 10 * MIN + 1);
-  assert.ok(first.every((id) => statusOf(id) === 'probe'), 'the newest are not 15 minutes old yet');
+  // Block 10 is 15 minutes old, 11 not yet: 9 count without block 7 - were
+  // the gap counted, this would make 10.
+  auto.step(10 * 10 * MIN + auto.UNRACED_AFTER_MS);
+  assert.ok(first.every((id) => statusOf(id) === 'probe'), 'block 7 was no one\'s, and 11 is not 15 minutes old yet');
   // 6 before the gap and 4 after it by block 11: without block 7, that is 10.
   auto.step(11 * 10 * MIN + auto.UNRACED_AFTER_MS);
   assert.ok(first.every((id) => statusOf(id) === 'done'), 'block 7 was no one\'s, 11 makes the 10th');

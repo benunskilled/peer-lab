@@ -338,8 +338,8 @@ function placesOf(s) {
 const lastCoreAt = () => db.instance.prepare('SELECT MAX(detected_at) AS at FROM relay_race').get().at ?? null;
 
 // Blocks to go, as a time. The pools move in groups: a place frees when its
-// pool has its 20, and the next from the queue takes it - so the places are
-// played through one by one, and the last group needs its full 20 (R-2911-01).
+// pool has its 10, and the next from the queue takes it - so the places are
+// played through one by one, and the last group needs its full 10 (R-2911-01).
 function estimateMs(queued, left, places) {
   if (places <= 0) return null;
   const lanes = Array.from({ length: places }, (_, i) => left[i] ?? 0).sort((a, b) => a - b);
@@ -408,9 +408,9 @@ function start(now = Date.now(), random = Math.random, kind = 'all') {
 function fastest(n, byOwn) {
   return db.instance
     .prepare(`SELECT host, port FROM stratum_auto_pool
-              WHERE status = 'done' AND reports >= ? AND score_ms IS NOT NULL ${byOwn ? 'AND vs_own_ms IS NOT NULL' : ''}
+              WHERE status = 'done' AND reports * ? >= ? * blocks AND score_ms IS NOT NULL ${byOwn ? 'AND vs_own_ms IS NOT NULL' : ''}
               ORDER BY ${byOwn ? 'vs_own_ms,' : ''} score_ms LIMIT ?`)
-    .all(MIN_REPORTS, n);
+    .all(SCREEN_BLOCKS, MIN_REPORTS, n);
 }
 
 /**
@@ -568,7 +568,9 @@ function statusNow() {
       ...st,
       vsOwnMs: own ? v.vsOwnMs : null,
       paired: own ? v.paired ?? 0 : null,
-      fewReports: e.status === 'done' && st.blocks != null && (st.reports ?? 0) < MIN_REPORTS,
+      // As a share: a pool finished on 20 blocks before the run was 10 (30.11.2026)
+      // needs as many in 20 as 8 in 10, not 8 of 20.
+      fewReports: e.status === 'done' && st.blocks != null && (st.reports ?? 0) * SCREEN_BLOCKS < MIN_REPORTS * st.blocks,
     });
   }
   // With a local pool everything is against it, block by block (the "vs
@@ -599,7 +601,7 @@ function statusNow() {
     // through all of them, so that is their Blocks column.
     runBlocks: races.length,
     // The pools on trial now, and the blocks counted so far - every finished
-    // pool as its 20 plus those the trial pools have - so the bar grows with
+    // pool as its 10 plus those the trial pools have - so the bar grows with
     // each block, not only when a group of pools finishes.
     onTrial: left.length,
     blocksDone: (rows.length - queued - left.length) * SCREEN_BLOCKS + left.reduce((n, l) => n + SCREEN_BLOCKS - l, 0),

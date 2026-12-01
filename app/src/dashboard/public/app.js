@@ -1610,7 +1610,7 @@ function renderAuto(s) {
       : `<p class="hint">No local pool to compare with: ranked by how soon after your node's Core announced the block each pool's job came.${s.silent ? ` ${s.silent} pools never sent work.` : ''}</p>`;
     const list = s.fastest.map((p) => `<li>${pickFlag(p.country)} ${escapeHtml(p.name)}${own && p.vsOwnMs != null ? ` <span class="hint">${signedMs(p.vsOwnMs)} vs yours</span>` : !own && p.scoreMs != null ? ` <span class="hint">Core ${signedMs(p.scoreMs)}</span>` : ''}</li>`).join('');
     const regions = Object.entries(s.byContinent).map(([c, n]) => `${escapeHtml(c)} <b>${escapeHtml(n)}</b>`).join(' · ');
-    // Every pool tested, in the same order (R-2911-01): how many of its 20
+    // Every pool tested, in the same order (R-2911-01): how many of its 10
     // blocks it answered and, with a local pool, on how many both did.
     const rows = (s.ranking || []).map((p, i) => `<tr${p.fewReports ? ' class="pool-off"' : ''}>
         <td>${p.fewReports ? '' : i + 1}</td>
