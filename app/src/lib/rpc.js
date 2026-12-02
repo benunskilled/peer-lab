@@ -225,10 +225,13 @@ function call(method, params = [], { timeoutMs = 10000, maxBytes = MAX_RESPONSE_
  * like, and an error must not be mistaken for a fast answer.
  */
 const SHORT_REPLY_BYTES = 4096;
-function timeCall(method, params = [], { timeoutMs = 30000, count = null } = {}) {
+function timeCall(method, params = [], { timeoutMs = 30000, count = null, onChunk = null } = {}) {
   // `count`: a string to count in the reply while it streams past - for the
   // template, '"txid"', once per transaction. The tail of each chunk is kept
   // so a match split across two chunks is still found exactly once.
+  // `onChunk`: handed every chunk as it streams past, for the caller to keep
+  // (lib/template-fees.js reads each transaction's fee and weight out of
+  // them once the reply is complete); nothing kept here.
   const needle = count ? Buffer.from(count) : null;
   return new Promise((resolve0, reject0) => {
     let done = () => {};
@@ -246,6 +249,7 @@ function timeCall(method, params = [], { timeoutMs = 30000, count = null } = {})
         res.on('data', (chunk) => {
           if (bytes < SHORT_REPLY_BYTES) head += chunk.toString('utf8');
           bytes += chunk.length;
+          if (onChunk) onChunk(chunk);
           if (!needle) return;
           const buf = tail.length ? Buffer.concat([tail, chunk]) : chunk;
           for (let i = buf.indexOf(needle); i !== -1; i = buf.indexOf(needle, i + needle.length)) hits += 1;

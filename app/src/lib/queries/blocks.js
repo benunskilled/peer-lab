@@ -328,6 +328,32 @@ function attributionHealth() {
   };
 }
 
+// How much later a block was when Core had to ask for missing transactions,
+// over the same blocks: how long after the first pool's job Core announced it
+// (Stratum Race), asked against rebuilt from the mempool, median against
+// median. Only with Stratum Race on and both kinds on at least
+// ASKED_LATER_MIN of the blocks; null otherwise.
+const ASKED_LATER_MIN = 20;
+function askedLater(n) {
+  const blocks = db.instance
+    .prepare(`SELECT block_hash AS hash, recon, detected_at AS at FROM relay_race ORDER BY detected_at DESC, id DESC LIMIT ?`)
+    .all(n);
+  // Found by its block as stratum-auto does (prevhash.canonical): a race's
+  // prevhash is stored in whichever byte order is lowest (review).
+  const race = db.instance.prepare(`SELECT created_at AS at FROM stratum_race WHERE prevhash = ?`);
+  const median = (xs) => { const v = xs.slice().sort((a, b) => a - b); const m = v.length >> 1; return v.length % 2 ? v[m] : (v[m - 1] + v[m]) / 2; };
+  const asked = [];
+  const mempool = [];
+  for (const b of blocks) {
+    if (b.recon !== 'asked' && b.recon !== 'mempool') continue;
+    const r = race.get(prevhash.canonical(b.hash));
+    if (!r) continue;
+    (b.recon === 'asked' ? asked : mempool).push(b.at - r.at);
+  }
+  if (asked.length < ASKED_LATER_MIN || mempool.length < ASKED_LATER_MIN) return null;
+  return Math.round(median(asked) - median(mempool));
+}
+
 // How the last hundred blocks were rebuilt (see lib/reconstruction.js), the
 // window the block card calls "typical" for the route too
 // (ROUTE_MEDIAN_BLOCKS): of those it could be told for, how many came together
@@ -355,7 +381,8 @@ function reconstructionLast(n = ROUTE_MEDIAN_BLOCKS) {
     .get(n);
   const value = r.blocks
     ? { blocks: r.blocks, mempool: r.mempool, asked: r.asked, full: r.full,
-        askedAvgBytes: r.askedAvgBytes == null ? null : Math.round(r.askedAvgBytes) }
+        askedAvgBytes: r.askedAvgBytes == null ? null : Math.round(r.askedAvgBytes),
+        askedLaterMs: askedLater(n) }
     : null;
   reconLastCache = { key, value };
   return value;

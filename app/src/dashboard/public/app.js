@@ -1382,15 +1382,44 @@ async function refreshPools() {
   // Only the newest answer is drawn: an older one landing last would show its
   // range's numbers under the button just chosen.
   const seq = ++poolsSeq;
-  const [pools, auto] = await Promise.all([
+  const [pools, auto, advice] = await Promise.all([
     api(`/api/pools?range=${encodeURIComponent(range)}`),
     // Without it the table is still the table: the run's card just stays as it was.
     api('/api/pools/auto').catch(() => autoStatus),
+    api('/api/pools/fee-advice').catch(() => null),
   ]);
   if (seq !== poolsSeq) return;
   renderAuto(auto);
   renderPools(pools);
+  if (advice) renderFeeAdvice(advice);
   refreshPoolPick();
+}
+
+// Which blockmintxfee suits the pool app on this Umbrel (lib/fee-advice.js),
+// one paragraph per such pool in the race; nothing without one.
+const satVb = (r) => `${r.toLocaleString('en-US', { maximumFractionDigits: 3 })}`;
+function renderFeeAdvice(list) {
+  const box = document.getElementById('fee-advice');
+  const where = 'Set it in the Bitcoin Node app: Settings → Optimization → <i>Minimum Transaction Fee for Block Templates</i>. Saving restarts Bitcoin Core.';
+  const html = list.map((a) => {
+    const name = escapeHtml(a.label);
+    const n = (x) => Number(x).toLocaleString('en-US');
+    if (a.state === 'ok') {
+      const range = a.lo === a.hi ? satVb(a.best) : `${satVb(a.lo)}–${satVb(a.hi)}`;
+      // bitcoin.conf counts in BTC per 1000 vB (review): 0.15 sat/vB written
+      // there as 0.15 would be 15,000 sat/vB, a block without transactions.
+      const conf = (r) => (r / 1e5).toFixed(8).replace(/0+$/, '');
+      return `<p><b>Best minimum fee for ${name} (blockmintxfee): ${range} sat/vB.</b> Below that, transactions pay less than the time they cost your miner. ${where}</p>
+        <p class="hint">In bitcoin.conf the unit is BTC/kvB: <code>blockmintxfee=${conf(a.best)}</code> for ${satVb(a.best)} sat/vB.</p>
+        <p class="hint">From the last ${n(a.blocks)} blocks: ${name}'s job about ${n(a.savedMs)} ms sooner, with ${n(a.bestTx)} instead of ${n(a.tx)} transactions.</p>`;
+    }
+    if (a.state === 'keep') return `<p><b>Minimum fee for ${name} (blockmintxfee):</b> a higher one would not help now. The time it saves is worth less than the fees it leaves out.</p>
+      <p class="hint">From the last ${n(a.blocks)} blocks.</p>`;
+    if (a.state === 'sizes') return `<p class="hint">No blockmintxfee advice for ${name} yet: the templates of the last ${n(a.blocks)} blocks were all about the same size, so it cannot tell yet what fewer transactions would save.</p>`;
+    return `<p class="hint">blockmintxfee advice for ${name} comes after ${n(a.need)} blocks with its job and Core's template measured (${n(a.blocks)} so far).</p>`;
+  }).join('');
+  box.hidden = !html;
+  setHtml('fee-advice', html);
 }
 
 // ---- Choose pools: the public pools by country (lib/pool-catalog.js) ----
@@ -1616,27 +1645,29 @@ function renderAuto(s) {
     const head = own
       ? `<p class="auto-big">${own} is #${s.rank} of ${s.of}</p>
         <p class="hint">${s.faster} ${s.faster === 1 ? 'pool was' : 'pools were'} faster than yours, ${s.even} about even, ${s.slower} slower${s.silent ? `, ${s.silent} never sent work` : ''}.</p>`
-      : `<p class="hint">No local pool to compare with: ranked by how soon after your node's Core announced the block each pool's job came.${s.silent ? ` ${s.silent} pools never sent work.` : ''}</p>`;
-    const list = s.fastest.map((p) => `<li>${pickFlag(p.country)} ${escapeHtml(p.name)}${own && p.vsOwnMs != null ? ` <span class="hint">${signedMs(p.vsOwnMs)} vs yours</span>` : !own && p.scoreMs != null ? ` <span class="hint">Core ${signedMs(p.scoreMs)}</span>` : ''}</li>`).join('');
-    const regions = Object.entries(s.byContinent).map(([c, n]) => `${escapeHtml(c)} <b>${escapeHtml(n)}</b>`).join(' · ');
-    // Every pool tested, in the same order (R-2911-01): how many of its 10
-    // blocks it answered and, with a local pool, on how many both did.
+      : `<p class="hint">No local pool to compare with: ranked by how far behind the first job for each block each pool's job came.${s.silent ? ` ${s.silent} pools never sent work.` : ''}</p>`;
+    // Behind the first job of the same block (02.12.2026): what the ranking is.
+    const behind = (p) => `${fmtMs(p.firstMs)} behind the first · first on ${p.firsts ?? 0} of ${p.blocks ?? 0}`;
+    const list = s.fastest.map((p) => `<li>${pickFlag(p.country)} ${escapeHtml(p.name)} <span class="hint">${behind(p)}</span></li>`).join('');
+    // Every pool tested, in the same order (R-2911-01): behind the first job,
+    // how often first, how many of its 10 blocks it answered and, with a
+    // local pool, against yours.
     const rows = (s.ranking || []).map((p, i) => `<tr${p.fewReports ? ' class="pool-off"' : ''}>
         <td>${p.fewReports ? '' : i + 1}</td>
         <td>${pickFlag(p.country)} ${escapeHtml(p.name)}${p.fewReports ? ' <span class="off-tag">few answers</span>' : ''}</td>
-        <td>${own ? signedMs(p.vsOwnMs) : signedMs(p.scoreMs)}</td>
+        <td>${fmtMs(p.firstMs)}</td>
+        <td>${p.firsts ?? 0}</td>
         <td>${p.reports ?? 0} of ${p.blocks ?? 0}</td>
-        ${own ? `<td>${p.paired ?? 0}</td>` : ''}
+        ${own ? `<td>${signedMs(p.vsOwnMs)}</td>` : ''}
       </tr>`).join('');
     const all = rows ? `<details class="auto-all"${autoAllOpen ? ' open' : ''}><summary>All ${s.ranking.length} pools</summary>
-      <p class="hint">${s.fewReports ? `Answered fewer than ${s.minReports} of their ${s.screenBlocks} blocks: listed last, not among the fastest. ` : ''}${own ? '“Both” is on how many blocks yours and that pool both had a job, which “vs yours” compares.' : ''}</p>
-      <div class="auto-rank-wrap"><table class="auto-rank"><thead><tr><th>#</th><th>Pool</th><th>${own ? 'vs yours' : 'After Core'}</th><th>Answered</th>${own ? '<th>Both</th>' : ''}</tr></thead>
+      <p class="hint">“Behind first”: how far behind the first job for the same block, on average over its ${s.screenBlocks} blocks. ${s.fewReports ? `Answered fewer than ${s.minReports} of their ${s.screenBlocks} blocks: listed last, not among the fastest. ` : ''}${own ? `“vs yours”: against ${own}, which was ${fmtMs(s.own.firstMs)} behind the first over the whole run.` : ''}</p>
+      <div class="auto-rank-wrap"><table class="auto-rank"><thead><tr><th>#</th><th>Pool</th><th>Behind first</th><th>Wins</th><th>Answered</th>${own ? '<th>vs yours</th>' : ''}</tr></thead>
       <tbody>${rows}</tbody></table></div></details>` : '';
     html = `<div class="auto-head"><b>Done · ${s.total} ${KIND_WORD[s.kind] || ''}pools tested${took}</b>${s.finishedAt ? `<span class="hint">finished ${fmtDuration(Date.now() - s.finishedAt)} ago</span>` : ''}</div>
       ${head}
       <p class="auto-sub">Fastest for your node</p>
       <ol class="auto-top">${list}</ol>
-      ${regions ? `<p class="hint">By region: ${regions}</p>` : ''}
       ${all}
       <div class="auto-btns"><button type="button" data-action="auto-use">Use these</button><button type="button" class="secondary" data-action="auto-again">Run again</button></div>`;
   }

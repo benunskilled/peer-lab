@@ -28,6 +28,7 @@ const poolId = require('./lib/pool-id');
 const stratumRace = require('./lib/stratum-race-toggle');
 const { LOCAL_POOLS } = require('./lib/local-pools');
 const reconstruction = require('./lib/reconstruction');
+const templateFees = require('./lib/template-fees');
 const logger = require('./lib/logger').make('relay-profiler');
 
 // A peer counts as "first" if Core recorded a block from it within this
@@ -308,12 +309,21 @@ async function catchUpAttribution() {
  * fixed before either call returns.
  */
 function timeTemplate(detectedAtMs) {
+  // Each transaction's fee and weight, read as the reply goes past: what a
+  // higher blockmintxfee would have left in it (lib/template-fees.js).
+  const scan = templateFees.scanner();
   return rpc
     // Signet's own rule too: Core refuses a signet template without it.
-    .timeCall('getblocktemplate', [{ rules: config.bitcoin.network === 'signet' ? ['segwit', 'signet'] : ['segwit'] }], { timeoutMs: 30000, count: '"txid"' })
+    .timeCall('getblocktemplate', [{ rules: config.bitcoin.network === 'signet' ? ['segwit', 'signet'] : ['segwit'] }], { timeoutMs: 30000, count: '"txid"', onChunk: scan.feed })
     // How many transactions went into it: a pool spends time on every one, so
     // this is what makes one block's job slower than the next.
-    .then(({ count }) => ({ ms: Date.now() - detectedAtMs, tx: count }))
+    // The fees a moment later (review): read right away, the scan would
+    // compete for the CPU with Core and the local pool while the pool is
+    // still building the job that is being timed.
+    .then(({ count }) => {
+      const ms = Date.now() - detectedAtMs;
+      return new Promise((resolve) => setTimeout(() => resolve({ ms, tx: count, fees: feeSummary(scan.txs(), count) }), FEES_AFTER_MS));
+    })
     .catch((err) => {
       logger.warn('block template timing failed (non-critical)', { error: err.message });
       return null;
@@ -345,6 +355,16 @@ function isCatchingUp(info, header) {
   if (!info) return false;
   if (info.initialblockdownload === true) return true;
   return Number.isFinite(info.headers) && Number.isFinite(info.blocks) && info.headers > info.blocks;
+}
+
+const FEES_AFTER_MS = 1000;
+
+// The summary only when every transaction was read: one tail missed (a
+// reply shaped differently from Core 32's) would make the template look
+// cheaper than it is. Then nothing, rather than a wrong number.
+function feeSummary(txs, count) {
+  if (!count || txs.length !== count) return null;
+  return templateFees.summarize(txs);
 }
 
 /**
@@ -511,7 +531,8 @@ async function handleHashBlock({ blockHash, detectedAtMs, t0 }) {
   template.then((t) => {
     if (t == null) return;
     try {
-      db.instance.prepare(`UPDATE relay_race SET template_ms = ?, template_tx = ? WHERE id = ?`).run(t.ms, t.tx, raceId);
+      db.instance.prepare(`UPDATE relay_race SET template_ms = ?, template_tx = ?, template_fees = ? WHERE id = ?`)
+        .run(t.ms, t.tx, t.fees ? JSON.stringify(t.fees) : null, raceId);
     } catch (err) {
       logger.warn('could not store template time', { error: err.message });
     }
@@ -570,5 +591,5 @@ function main() {
 if (require.main === module) main();
 
 module.exports = {
-  recordRace, handleHashBlock, main, reconstructionOf, takeStartSnapshot, attributePool, isCatchingUp, nearestLastBlockDeltaMs, firstPeerPingMs, firstPeerWasHb, FIRST_WINDOW_MS,
+  recordRace, handleHashBlock, main, reconstructionOf, feeSummary, takeStartSnapshot, attributePool, isCatchingUp, nearestLastBlockDeltaMs, firstPeerPingMs, firstPeerWasHb, FIRST_WINDOW_MS,
 };

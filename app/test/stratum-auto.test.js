@@ -248,7 +248,7 @@ test('a run of solo or shared pools tests only those; many local pools leave few
   toggle.setEnabled(false);
 });
 
-test('review: no Core announcements, ranking against the local pool, "Use these" within twenty', async () => {
+test('review: no Core announcements, ranking behind the first job, "Use these" within twenty', async () => {
   reset();
   db.instance.prepare('DELETE FROM relay_race').run();
   addPool('GoBrrr', 'gobrrr', 3333);
@@ -257,19 +257,20 @@ test('review: no Core announcements, ranking against the local pool, "Use these"
   assert.equal((await api('/api/pools/auto', { on: true })).status, 409);
   toggle.setEnabled(false);
 
-  // A finished run: own pool at 300 after Core; five tested pools.
+  // A finished run: own pool 100 ms behind the first job over the run; four
+  // tested pools. Behind the first decides (02.12.2026), the most firsts on
+  // a tie - not after Core, nor "vs yours" on a pool's own blocks.
   reset();
   const own = addPool('GoBrrr', 'gobrrr', 3333);
   for (let k = 1; k <= 17; k += 1) addPool(`L${k}`, `local${k}`, 3333);
-  db.instance.prepare(`INSERT INTO meta (key, value) VALUES ('stratum_auto', ?)`).run(JSON.stringify({ state: 'done', startedAt: 0, finishedAt: 1, ownId: own, ownMs: 300, kind: 'all', places: 2 }));
-  const ins = db.instance.prepare(`INSERT INTO stratum_auto_pool (host, port, status, pos, blocks, misses, reports, score_ms, vs_own_ms) VALUES (?, ?, ?, 0, 20, 0, 20, ?, ?)`);
-  // vs yours on its own blocks decides, not the mean against the whole run.
-  ins.run(list[0].host, list[0].port, 'done', 280, 30);
-  ins.run(list[1].host, list[1].port, 'done', 320, -60);
-  ins.run(list[2].host, list[2].port, 'done', 200, -100);
-  ins.run(list[3].host, list[3].port, 'done', 100, -200);
+  db.instance.prepare(`INSERT INTO meta (key, value) VALUES ('stratum_auto', ?)`).run(JSON.stringify({ state: 'done', startedAt: 0, finishedAt: 1, ownId: own, ownMs: 300, ownFirstMs: 100, kind: 'all', places: 2 }));
+  const ins = db.instance.prepare(`INSERT INTO stratum_auto_pool (host, port, status, pos, blocks, misses, reports, score_ms, vs_own_ms, first_ms, firsts) VALUES (?, ?, ?, 0, 20, 0, 20, ?, ?, ?, ?)`);
+  ins.run(list[0].host, list[0].port, 'done', 100, -900, 130, 0);
+  ins.run(list[1].host, list[1].port, 'done', 50, 10, 40, 2);
+  ins.run(list[2].host, list[2].port, 'done', 400, 10, 0, 6);
+  ins.run(list[3].host, list[3].port, 'done', 500, 10, 0, 9);
   const s = auto.status();
-  assert.equal(s.rank, 4, 'three ahead of yours on their own blocks');
+  assert.equal(s.rank, 4, 'three ahead of yours behind the first job');
   assert.equal(s.faster, 3);
   assert.equal(s.slower, 0);
   assert.equal(s.even, 1);
@@ -432,4 +433,50 @@ test('while it is on, the pools cannot be changed; switching the race off ends i
   assert.equal(auto.readState().state, 'off', 'off ends the run');
   assert.equal((await api('/api/pools/catalog', { host: p.host, port: p.port, enabled: true })).status, 200);
   toggle.setEnabled(false);
+});
+
+// 02.12.2026: on a real run the top five were five pools tested on the same
+// ten blocks while the local pool was slow (full templates), and a pool that
+// sent the first job on all ten of its blocks came 60th, tested while it was
+// fast. Behind the first job of the same block puts it first - and a run
+// finished before that is ranked anew from the blocks it kept.
+test('ranked behind the first job of each block: a slow local pool no longer flatters a group', () => {
+  reset();
+  const own = addPool('GoBrrr', 'gobrrr', 3333);
+  const a = addPool(list[0].name, list[0].host, list[0].port);
+  const b = addPool(list[1].name, list[1].host, list[1].port);
+  const c = addPool(list[2].name, list[2].host, list[2].port);
+  const start = 100 * MIN;
+  // Pool a: 10 blocks with c first, the local pool 700 ms behind it, a 200.
+  for (let i = 1; i <= 10; i += 1) block(start + i * 10 * MIN, (id) => (id === own ? 700 : id === a ? 200 : id === c ? 0 : undefined), 600);
+  // Pool b: 10 blocks later, the local pool fast (50), b first on every one.
+  for (let i = 11; i <= 20; i += 1) block(start + i * 10 * MIN, (id) => (id === own ? 50 : id === b ? 0 : undefined));
+  const after = start + 21 * 10 * MIN;
+  db.instance.prepare(`INSERT INTO meta (key, value) VALUES ('stratum_auto', ?)`)
+    .run(JSON.stringify({ state: 'done', startedAt: start, finishedAt: after, ownId: own, ownMs: 300, kind: 'all', places: 15 }));
+  // As the old yardstick saved them: a 500 ms ahead of yours, b 50 behind.
+  const ins = db.instance.prepare(`INSERT INTO stratum_auto_pool (host, port, pool_id, status, pos, joined_at, ended_at, blocks, misses, reports, score_ms, vs_own_ms, paired)
+    VALUES (?, ?, ?, 'done', 0, ?, ?, 10, 0, 10, ?, ?, 10)`);
+  ins.run(list[0].host, list[0].port, a, start, start + 11 * 10 * MIN, -400, -500);
+  ins.run(list[1].host, list[1].port, b, start + 10 * 10 * MIN, after, 100, -50);
+  // One that never sent a job: worked out once too, not on every look (review).
+  const d = addPool(list[3].name, list[3].host, list[3].port, 0, 0);
+  db.instance.prepare(`INSERT INTO stratum_auto_pool (host, port, pool_id, status, pos, joined_at, ended_at, blocks, misses, reports)
+    VALUES (?, ?, ?, 'done', 0, ?, ?, 10, 10, 0)`).run(list[3].host, list[3].port, d, start, after);
+  const s = auto.status();
+  assert.deepEqual(s.ranking.map((p) => p.name), [list[1].name, list[0].name, list[3].name]);
+  assert.deepEqual(db.instance.prepare('SELECT first_ms, firsts FROM stratum_auto_pool WHERE pool_id = ?').get(d), { first_ms: null, firsts: 0 });
+  const [pb, pa] = s.ranking;
+  assert.equal(pb.firstMs, 0);
+  assert.equal(pb.firsts, 10);
+  assert.equal(pa.firstMs, 200);
+  assert.equal(pa.firsts, 0);
+  // Yours over the whole run: (10 x 700 + 10 x 50) / 20 = 375 behind the first.
+  assert.equal(s.own.firstMs, 375);
+  assert.equal(pb.vsOwnMs, -375);
+  assert.equal(pa.vsOwnMs, -175);
+  assert.equal(s.rank, 3);
+  // Worked out once and kept.
+  assert.equal(db.instance.prepare('SELECT first_ms FROM stratum_auto_pool WHERE pool_id = ?').get(b).first_ms, 0);
+  assert.equal(auto.readState().ownFirstMs, 375);
 });

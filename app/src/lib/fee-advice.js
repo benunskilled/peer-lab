@@ -1,0 +1,132 @@
+'use strict';
+
+const { canonical } = require('./prevhash');
+const { RATES } = require('./template-fees');
+
+// Which blockmintxfee suits the pool app on this node, from this node's own
+// blocks.
+//
+// A bigger template earns more fees, and costs time: the own pool sends its
+// miner new work only after Core built the template and the pool went through
+// every transaction in it. Until then the miner works on the old block, and
+// that work is lost. Each millisecond costs about ms / 600 000 of a block's
+// reward. So for every recent block: the fees the template would carry at a
+// higher rate (lib/template-fees.js), against how much sooner the own pool
+// would then have sent its job.
+//
+// How much sooner is learned from this node alone: per block, how long after
+// Core announced it the own pool's job came, beside how many transactions the
+// template had. A fast machine gets a flat curve and little reason to cut; a
+// small one a steep curve. Nothing is taken from anyone else's numbers.
+
+const WINDOW = 200;      // the latest blocks looked at
+const MIN_BLOCKS = 50;   // fewer, and there is no advice
+const MIN_SPREAD = 1.5;  // the larger templates at least this much the smaller
+const MIN_SAVED_MS = 20; // a gain smaller than this is not worth a restart
+const NEAR = 0.9;        // rates that get this much of the best gain count too
+const BLOCK_MS = 600000;
+
+// Medians of tx and lag in groups of similar size, made non-decreasing (more
+// transactions never make a job sooner): interpolated between, and flat past
+// either end - below the smallest templates seen no gain is assumed.
+function lagModel(points) {
+  const pts = points.slice().sort((a, b) => a.tx - b.tx);
+  const groups = Math.max(2, Math.min(6, Math.floor(pts.length / 10)));
+  const med = (xs) => { const s = xs.slice().sort((a, b) => a - b); const m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
+  const knots = [];
+  for (let g = 0; g < groups; g += 1) {
+    const part = pts.slice(Math.floor((g * pts.length) / groups), Math.floor(((g + 1) * pts.length) / groups));
+    if (!part.length) continue;
+    knots.push({ tx: med(part.map((p) => p.tx)), lag: med(part.map((p) => p.lag)) });
+  }
+  for (let i = 1; i < knots.length; i += 1) knots[i].lag = Math.max(knots[i].lag, knots[i - 1].lag);
+  return (n) => {
+    if (n <= knots[0].tx) return knots[0].lag;
+    for (let i = 1; i < knots.length; i += 1) {
+      const a = knots[i - 1];
+      const b = knots[i];
+      if (n <= b.tx) return b.tx === a.tx ? b.lag : a.lag + ((b.lag - a.lag) * (n - a.tx)) / (b.tx - a.tx);
+    }
+    return knots[knots.length - 1].lag;
+  };
+}
+
+const subsidy = (height) => Math.floor(5e9 / 2 ** Math.floor(height / 210000));
+
+// rows: [{ height, tx, lag, fees: [[rate, n, sats], ...] }], newest first or
+// not. The first entry of fees is the whole template.
+function advise(rows) {
+  // Only rows with today's rates, in today's order: a block stored with
+  // another list (were RATES ever changed) would be compared rate for rate
+  // with the wrong ones.
+  const same = (fees) => Array.isArray(fees) && fees.length === RATES.length && fees.every((f, i) => Array.isArray(f) && f[0] === RATES[i]);
+  const use = rows.filter((r) => same(r.fees) && Number.isFinite(r.lag) && r.tx > 0);
+  if (use.length < MIN_BLOCKS) return { state: 'few', blocks: use.length, need: MIN_BLOCKS };
+  const sizes = use.map((r) => r.tx).sort((a, b) => a - b);
+  const p10 = sizes[Math.floor(sizes.length * 0.1)];
+  const p90 = sizes[Math.floor(sizes.length * 0.9)];
+  if (!(p90 >= p10 * MIN_SPREAD)) return { state: 'sizes', blocks: use.length };
+  const lag = lagModel(use.map((r) => ({ tx: r.tx, lag: r.lag })));
+  const rates = use[0].fees.map((f) => f[0]);
+  const gain = rates.map(() => 0);
+  for (const r of use) {
+    const value = (n, sats) => (subsidy(r.height) + sats) * (1 - lag(n) / BLOCK_MS);
+    const base = value(r.fees[0][1], r.fees[0][2]);
+    r.fees.forEach(([, n, sats], i) => { gain[i] += value(n, sats) - base; });
+  }
+  let best = 0;
+  gain.forEach((g, i) => { if (g > gain[best]) best = i; });
+  const median = (xs) => xs.slice().sort((a, b) => a - b)[xs.length >> 1];
+  const txAt = (i) => median(use.map((r) => r.fees[i][1]));
+  const savedMs = Math.round(lag(txAt(0)) - lag(txAt(best)));
+  if (best === 0 || gain[best] <= 0 || savedMs < MIN_SAVED_MS) return { state: 'keep', blocks: use.length };
+  let lo = best;
+  let hi = best;
+  while (lo > 0 && gain[lo - 1] >= NEAR * gain[best]) lo -= 1;
+  while (hi < rates.length - 1 && gain[hi + 1] >= NEAR * gain[best]) hi += 1;
+  return {
+    state: 'ok',
+    blocks: use.length,
+    best: rates[best],
+    lo: rates[lo],
+    hi: rates[hi],
+    tx: txAt(0),
+    bestTx: txAt(best),
+    savedMs,
+  };
+}
+
+// The rows for one pool from the database: its job behind Core's announcement
+// on each of the latest blocks whose template was read. A race is found by
+// its block the way stratum-auto does it (prevhash.canonical): a pool's
+// prevhash is stored in whichever byte order is lowest, not always Core's.
+// Cached per pool until the next block (review: it is asked on every poll).
+const cache = new Map();
+function forPool(db, poolId) {
+  const head = db.prepare('SELECT MAX(id) AS id FROM relay_race').get().id;
+  const hit = cache.get(poolId);
+  if (hit && hit.head === head) return hit.value;
+  const blocks = db.prepare(`
+    SELECT block_hash AS hash, block_height AS height, template_tx AS tx, template_fees AS fees, detected_at AS at
+      FROM relay_race
+     WHERE template_fees IS NOT NULL AND block_height IS NOT NULL
+     ORDER BY id DESC LIMIT ?`).all(WINDOW);
+  const job = db.prepare(`
+    SELECT s.created_at + o.latency_ms AS at
+      FROM stratum_race s JOIN stratum_observation o ON o.race_id = s.id AND o.pool_id = ?
+     WHERE s.prevhash = ? AND o.latency_ms IS NOT NULL`);
+  const rows = [];
+  for (const b of blocks) {
+    const j = job.get(poolId, canonical(b.hash));
+    if (!j) continue;
+    let fees = null;
+    try { fees = JSON.parse(b.fees); } catch { continue; }
+    const lag = j.at - b.at;
+    if (lag > -1000 && lag < 10000) rows.push({ height: b.height, tx: b.tx, lag, fees });
+  }
+  const value = advise(rows);
+  cache.set(poolId, { head, value });
+  return value;
+}
+
+module.exports = { advise, forPool, lagModel, MIN_BLOCKS, WINDOW };

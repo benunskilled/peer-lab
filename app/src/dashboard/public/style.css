@@ -159,6 +159,8 @@ body {
 .block-recon .recon-head { font-size: 13px; color: var(--muted); margin-right: 8px; }
 .block-recon .recon-line { margin: 6px 0 0; font-size: 13px; color: var(--text); }
 .block-recon .recon-line small { color: var(--muted); font-size: 13px; }
+.block-recon .recon-tip { margin: 6px 0 0; font-size: 12px; color: var(--muted); }
+.block-recon .recon-tip code { font-size: 12px; overflow-wrap: anywhere; }
 .block-card .b-height { color: var(--text); font-weight: 600; font-variant-numeric: tabular-nums; }
 /* Each part carries its dot in front, inside a 21px lead-in. The parts sit
    21px to the left of the clipping box, so on every line the first part's dot
@@ -1662,6 +1664,10 @@ details.card.panel summary::before { margin: 0 2px 0 1px; width: 6px; height: 6p
   border: 1px solid var(--border); border-radius: 10px; background: var(--panel-2); font-size: 14px; }
 .auto-ask-btns { display: flex; gap: 8px; }
 .auto-card { margin: 10px 0 0; padding: 12px 14px; border: 1px solid var(--border); border-radius: 10px; background: var(--panel-2); }
+/* The blockmintxfee advice under the pool table: a card like the run's. */
+.fee-advice { margin: 12px 0 0; padding: 10px 14px; border: 1px solid var(--border); border-radius: 10px; background: var(--panel-2); font-size: 13px; }
+.fee-advice p { margin: 4px 0 0; }
+.fee-advice p:first-child { margin-top: 0; }
 .auto-card p { margin: 6px 0 0; }
 .auto-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; font-size: 13px; }
 .auto-card progress { display: block; width: 100%; height: 6px; margin: 8px 0 0; border: 0; border-radius: 3px;

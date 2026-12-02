@@ -30,7 +30,13 @@ test.before(() => {
   rpc.getBlockchainInfo = async () => ({ blocks: 1, headers: 1, initialblockdownload: false });
   rpc.getBlockHeader = async () => ({ confirmations: 1, height: 1 });
   rpc.getBlock = async () => { throw new Error('not in this test'); };
-  rpc.timeCall = async () => { templateCalls += 1; return { count: 3 }; };
+  // Three transactions, fed through as the reply would stream: 10, 5 and 0.5 sat/vB.
+  rpc.timeCall = async (method, params, { onChunk } = {}) => {
+    templateCalls += 1;
+    const tx = (fee) => `{"data":"00","txid":"t","hash":"h","depends":[],"fee":${fee},"sigops":4,"weight":400}`;
+    if (onChunk) onChunk(Buffer.from(`{"result":{"transactions":[${[1000, 500, 50].map(tx).join(',')}]}}`));
+    return { count: 3 };
+  };
 });
 
 // Ten minutes apart, like real blocks: blocks seconds apart are a backlog.
@@ -73,6 +79,15 @@ test('with Stratum Race on and a local pool app, the template is timed as before
   assert.ok(await until(() => tx() != null), 'the template is timed');
   assert.equal(templateCalls, 1);
   assert.equal(tx(), 3);
+  // And what a higher blockmintxfee would have left of it.
+  const fees = JSON.parse(db.instance.prepare('SELECT template_fees AS f FROM relay_race WHERE block_hash = ?').get(block(6).blockHash).f);
+  assert.deepEqual(fees.find(([r]) => r === 1), [1, 2, 1500]);
+  assert.deepEqual(fees[0], [0.001, 3, 1550]);
+});
+
+test('a template whose transactions could not all be read gets no fee summary', () => {
+  assert.equal(relay.feeSummary([{ fee: 1, vsize: 1, deps: [] }], 2), null);
+  assert.equal(relay.feeSummary([], 0), null);
 });
 
 test('with a local pool app but Stratum Race off, no block template is requested', async () => {

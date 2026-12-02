@@ -41,6 +41,7 @@ const { pickedRegions, setPickedRegions } = require('./lib/peer-rotation/picks')
 const { whereOf } = require('./lib/queries/ranking-row');
 const stratumRace = require('./lib/stratum-race-toggle');
 const stratumAuto = require('./lib/stratum-auto');
+const feeAdvice = require('./lib/fee-advice');
 const logger = require('./lib/logger').make('dashboard');
 const { makeWriteSource } = require('./lib/write-source');
 
@@ -1110,6 +1111,14 @@ const routes = {
       return sendJson(res, 500, { ok: false, error: 'internal error' });
     }
     return sendJson(res, 200, { ok: true, state: stratumAuto.readState().state, ...(use === true ? { added } : {}) });
+  },
+
+  // The blockmintxfee advice for each pool app of this Umbrel in the race,
+  // from this node's own blocks (lib/fee-advice.js). Empty without one.
+  'GET /api/pools/fee-advice': async (req, res, url) => {
+    const own = db.instance.prepare(`SELECT id, label, host FROM stratum_pool WHERE enabled = 1`).all()
+      .filter((p) => stratumAuto.isLocalHost(p.host));
+    return sendJson(res, 200, own.map((p) => ({ id: p.id, label: p.label, ...feeAdvice.forPool(db.instance, p.id) })));
   },
 
   'GET /api/pools': async (req, res, url) => {

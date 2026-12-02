@@ -169,7 +169,7 @@ test('the last hundred blocks: of those, the ones that could be told', () => {
   add(98, 'asked', 20000);
   add(99, null, null); // not told
   add(100, 'asked', 40000);
-  assert.deepEqual(blocks.reconstructionLast(), { blocks: 99, mempool: 97, asked: 2, full: 0, askedAvgBytes: 30000 });
+  assert.deepEqual(blocks.reconstructionLast(), { blocks: 99, mempool: 97, asked: 2, full: 0, askedAvgBytes: 30000, askedLaterMs: null });
   assert.equal(blocks.reconstructionLast(3).blocks, 2);
 });
 
@@ -182,7 +182,28 @@ test('an unclear block is left out of the shares, like one that was not told', (
   add(1, 'mempool', 0);
   add(2, 'asked', 20000);
   add(3, 'unclear', null);
-  assert.deepEqual(blocks.reconstructionLast(), { blocks: 2, mempool: 1, asked: 1, full: 0, askedAvgBytes: 20000 });
+  assert.deepEqual(blocks.reconstructionLast(), { blocks: 2, mempool: 1, asked: 1, full: 0, askedAvgBytes: 20000, askedLaterMs: null });
+});
+
+// 02.12.2026: what asking cost, as the block card says it - median against
+// median, over the same hundred blocks, only with enough of both.
+test('asking costs the difference of the medians, measured from the first pool job', () => {
+  db.instance.prepare(`DELETE FROM relay_observation`).run();
+  db.instance.prepare(`DELETE FROM relay_race`).run();
+  db.instance.prepare(`DELETE FROM stratum_observation`).run();
+  db.instance.prepare(`DELETE FROM stratum_race`).run();
+  const add = (i, recon, behind) => {
+    const hash = `al${String(i).padStart(3, '0')}`;
+    db.instance.prepare(`INSERT INTO relay_race (block_hash, detected_at, recon, recon_missing_bytes) VALUES (?, ?, ?, ?)`)
+      .run(hash, 10_000_000 + i * 1000, recon, recon === 'asked' ? 5000 : 0);
+    db.instance.prepare(`INSERT INTO stratum_race (prevhash, created_at) VALUES (?, ?)`).run(hash, 10_000_000 + i * 1000 - behind);
+  };
+  for (let i = 0; i < 19; i++) add(i, 'asked', 300);
+  for (let i = 19; i < 50; i++) add(i, 'mempool', 100);
+  // Nineteen asked blocks are too few to say.
+  assert.equal(blocks.reconstructionLast().askedLaterMs, null);
+  add(50, 'asked', 320);
+  assert.equal(blocks.reconstructionLast().askedLaterMs, 200);
 });
 
 // Review G5 (15.11.2026): the first of two blocks moments apart can finish

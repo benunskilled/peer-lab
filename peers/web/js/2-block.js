@@ -269,6 +269,21 @@
       if (w.blocks < 100) line.appendChild(n);
     }
     box.appendChild(line);
+    // What asking cost here, and the setting that can spare some of it:
+    // always there, whichever view (02.12.2026).
+    const tip = document.createElement("p");
+    tip.className = "recon-tip";
+    // How often, as a count: "45 of the last 100", not only a share (02.12.2026).
+    const later = last && last.asked_later_ms;
+    const asked = last && last.asked != null
+      ? `Core had to ask for missing transactions (getblocktxn) on ${last.asked.toLocaleString("en-US")} of the last ${last.blocks.toLocaleString("en-US")} blocks${later > 0 ? `, and those came about ${later.toLocaleString("en-US")} ms later (median)` : ""}. `
+      : "";
+    const cost = asked;
+    tip.append(cost + "Bitcoin Core keeps only 100 rejected or replaced transactions for rebuilding blocks by default (blockreconstructionextratxn). A larger value, e.g. 10000, can help: Bitcoin Node app \u2192 Settings \u2192 Advanced, add ");
+    const code = document.createElement("code");
+    code.textContent = "blockreconstructionextratxn=10000";
+    tip.append(code, ". Saving restarts Bitcoin Core.");
+    box.appendChild(tip);
   }
 
   // The line is parts, not words: "mined by Foundry USA" moves to the next

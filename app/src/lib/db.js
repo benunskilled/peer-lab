@@ -134,7 +134,10 @@ CREATE TABLE IF NOT EXISTS relay_race (
   recon_missing_bytes INTEGER,
   block_size INTEGER,
   -- Whether the delivering peer was high-bandwidth in the poll before it.
-  first_hb INTEGER
+  first_hb INTEGER,
+  -- What the template would carry at each blockmintxfee, as JSON
+  -- [[sat/vB, transactions, fee sats], ...] (lib/template-fees.js).
+  template_fees TEXT
 );
 
 CREATE TABLE IF NOT EXISTS relay_observation (
@@ -279,6 +282,8 @@ CREATE TABLE IF NOT EXISTS stratum_auto_pool (
   score_ms REAL,
   vs_own_ms REAL,
   paired INTEGER,                -- blocks "vs yours" rests on: both had a row
+  first_ms REAL,                 -- behind the first job of each block, the ranking's measure
+  firsts INTEGER,                -- of its blocks, how many it was first on
   PRIMARY KEY (host, port)
 );
 
@@ -400,6 +405,7 @@ function openOnce() {
   db.exec(SCHEMA);
   addChosenColumn();
   addPairedColumn();
+  addLaterColumns();
   endOldRun();
   seedDefaultPools();
   logger.info('database ready', { path: config.sqlitePath });
@@ -430,6 +436,26 @@ function addPairedColumn() {
   } catch (err) {
     if (!/duplicate column/i.test(err.message)) throw err;
   }
+}
+
+// Columns that came after the tables (as chosen below): relay_race.template_fees
+// with the blockmintxfee advice, stratum_auto_pool.first_ms and firsts with
+// the ranking behind the first job (02.12.2026).
+function addColumn(table, column, type) {
+  if (db.prepare(`SELECT 1 FROM pragma_table_info('${table}') WHERE name = ?`).get(column)) return;
+  try {
+    db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`);
+  } catch (err) {
+    if (!/duplicate column/i.test(err.message)) throw err;
+  }
+}
+function addLaterColumns() {
+  addColumn('relay_race', 'template_fees', 'TEXT');
+  addColumn('stratum_auto_pool', 'first_ms', 'REAL');
+  addColumn('stratum_auto_pool', 'firsts', 'INTEGER');
+  // The blockmintxfee advice reads the latest blocks with fees (fee-advice.js):
+  // without this, every block of a long history before them is walked first.
+  db.exec(`CREATE INDEX IF NOT EXISTS idx_relay_race_fees ON relay_race(id) WHERE template_fees IS NOT NULL`);
 }
 
 // stratum_pool.chosen came with 1.1.0; a database from 1.0 gets it here.
