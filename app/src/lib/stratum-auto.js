@@ -638,6 +638,9 @@ function statusNow() {
     pools.push({
       id: e.status === 'done' ? null : e.pool_id,
       name: entry ? entry.name : e.host,
+      // Where a miner connects: the winner's line in the card (02.12.2026).
+      host: e.host,
+      port: e.port,
       country: entry ? entry.country : null,
       continent: entry ? continentOf(entry.country) : null,
       status: e.status === 'done' ? 'done' : 'probe',

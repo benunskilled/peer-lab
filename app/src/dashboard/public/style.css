@@ -1730,3 +1730,12 @@ details.card.panel summary::before { margin: 0 2px 0 1px; width: 6px; height: 6p
 .auto-ask .auto-kind { flex-basis: 100%; width: max-content; max-width: 100%; flex-wrap: wrap; border-radius: 16px; }
 .auto-ask .auto-kind button { white-space: nowrap; }
 .auto-ask .auto-kind button b { margin-left: 4px; font-weight: 600; font-variant-numeric: tabular-nums; }
+
+/* The winner's address for a miner, with its copy button. */
+.auto-top .auto-connect { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 4px 0 2px; }
+.auto-top .auto-connect code { user-select: all; -webkit-user-select: all; font-size: 12px; padding: 2px 6px; border: 1px solid var(--border); border-radius: 6px; background: var(--panel-2); overflow-wrap: anywhere; }
+.auto-top .auto-connect button { padding: 2px 10px; font-size: 12px; }
+
+/* Past the first five, the pool table's rows wait behind "Show all". */
+.table-wrap:not(.pools-all) #pool-table tr.pool-more { display: none !important; }
+#pool-table-toggle { margin-top: 6px; }

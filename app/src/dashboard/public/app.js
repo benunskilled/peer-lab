@@ -470,6 +470,10 @@ function actionsCell(p, { lock = '' } = {}) {
 // keeps - thirty - is behind "Show all".
 const ROTATION_LOG_LIMIT = 4;
 let showAllLog = false; // toggled by #rotation-log-toggle
+// The pool table shows its first five and the local pools; the rest folds
+// behind "Show all" (02.12.2026: the card had grown to two screens).
+const POOL_ROWS_LIMIT = 5;
+let showAllPools = false; // toggled by #pool-table-toggle
 let rotationLogEnabled = null; // Slot Fill on or off when the log was last folded to it
 // A reload keeps what was opened, like the scroll position: "Show all" stays.
 const OPENED_KEY = 'opened:' + location.pathname;
@@ -477,9 +481,9 @@ try {
   const nav = performance.getEntriesByType('navigation')[0];
   if (nav && (nav.type === 'reload' || nav.type === 'back_forward')) {
     const o = JSON.parse(sessionStorage.getItem(OPENED_KEY) || 'null');
-    if (o) showAllLog = !!o.log;
+    if (o) { showAllLog = !!o.log; showAllPools = !!o.pools; }
   }
-  const keep = () => { try { sessionStorage.setItem(OPENED_KEY, JSON.stringify({ log: showAllLog })); } catch { /* private window */ } };
+  const keep = () => { try { sessionStorage.setItem(OPENED_KEY, JSON.stringify({ log: showAllLog, pools: showAllPools })); } catch { /* private window */ } };
   window.addEventListener('pagehide', keep);
   document.addEventListener('visibilitychange', () => { if (document.hidden) keep(); });
 } catch { /* no storage: nothing to keep */ }
@@ -1752,6 +1756,36 @@ function signedMs(ms) {
   return `${n < 0 ? '−' : '+'}${Math.abs(n).toLocaleString('en-US')} ms`;
 }
 
+// The page runs on plain http on the LAN, where navigator.clipboard is not
+// there: then the old way, a selected text area and the copy command.
+async function copyText(text, button) {
+  let ok = false;
+  try {
+    if (navigator.clipboard && window.isSecureContext) { await navigator.clipboard.writeText(text); ok = true; }
+  } catch { /* fall through */ }
+  if (!ok) {
+    const area = document.createElement('textarea');
+    area.value = text;
+    area.setAttribute('readonly', '');
+    // 16px: iOS zooms in on a smaller field it focuses (review).
+    area.style.cssText = 'position:fixed;top:0;left:0;opacity:0;font-size:16px;';
+    document.body.appendChild(area);
+    area.select();
+    area.setSelectionRange(0, text.length);
+    try { ok = document.execCommand('copy'); } catch { ok = false; }
+    area.remove();
+    if (button) button.focus();
+  }
+  if (button) {
+    // Its own label kept once: a second click within the 1.5 s would take
+    // "Copied" for it and leave it there (review).
+    if (!button.dataset.label) button.dataset.label = button.textContent;
+    button.textContent = ok ? 'Copied' : 'Select and copy';
+    clearTimeout(button.copyTimer);
+    button.copyTimer = setTimeout(() => { button.textContent = button.dataset.label; }, 1500);
+  }
+}
+
 function renderAuto(s) {
   if (!s) return;
   autoStatus = s;
@@ -1789,7 +1823,11 @@ function renderAuto(s) {
       : `<p class="hint">No local pool to compare with: ranked by how far behind the first job for each block each pool's job came.${s.silent ? ` ${s.silent} pools never sent work.` : ''}</p>`;
     // Behind the first job of the same block (02.12.2026): what the ranking is.
     const behind = (p) => `${fmtMs(p.firstMs)} behind the first · first on ${p.firsts ?? 0} of ${p.blocks ?? 0}`;
-    const list = s.fastest.map((p) => `<li>${pickFlag(p.country)} ${escapeHtml(p.name)} <span class="hint">${behind(p)}</span></li>`).join('');
+    // Each of the five's address to copy into a miner (02.12.2026): the pool's
+    // own page tells the username, the address is the one that was measured.
+    const url = (p) => `stratum+tcp://${p.host}:${p.port}`;
+    const connect = (p) => (p.host && p.port ? `<span class="auto-connect"><code>${escapeHtml(url(p))}</code><button type="button" class="secondary" data-action="copy-text" data-text="${escapeHtml(url(p))}">Copy</button></span>` : '');
+    const list = s.fastest.map((p, i) => `<li>${pickFlag(p.country)} ${escapeHtml(p.name)} <span class="hint">${behind(p)}</span>${connect(p)}</li>`).join('');
     // Every pool tested, in the same order (R-2911-01): behind the first job,
     // how often first, how many of its 10 blocks it answered and, with a
     // local pool, against yours.
@@ -1900,6 +1938,7 @@ document.getElementById('auto-card').addEventListener('click', (e) => {
   const b = e.target.closest('button[data-action]');
   if (!b) return;
   if (b.dataset.action === 'auto-use') setAuto(false, true);
+  if (b.dataset.action === 'copy-text') copyText(b.dataset.text, b);
   if (b.dataset.action === 'auto-again') askAuto();
 });
 
@@ -1923,14 +1962,22 @@ function renderPools(pools) {
   const part = new Map(run ? run.pools.filter((r) => r.id != null).map((r) => [r.id, r]) : []);
   const order = (p) => (localPool(p.host) ? 0 : part.has(p.id) ? 1 : 2);
   const rows = run ? [...pools].sort((a, b) => order(a) - order(b) || (part.get(a.id)?.vsOwnMs ?? Infinity) - (part.get(b.id)?.vsOwnMs ?? Infinity)) : pools;
-  putHtml(tbody, rows.map((p) => {
+  // Past the first five, a pool that is not local waits behind "Show all":
+  // drawn all the same, so the switches and the count beside the title hold.
+  const more = (p, i) => i >= POOL_ROWS_LIMIT && !localPool(p.host);
+  const hiddenRows = rows.filter(more).length;
+  document.getElementById('pool-table').closest('.table-wrap').classList.toggle('pools-all', showAllPools);
+  const toggle = document.getElementById('pool-table-toggle');
+  toggle.hidden = !hiddenRows;
+  toggle.textContent = showAllPools ? `Show top ${POOL_ROWS_LIMIT} only` : `Show all ${rows.length}`;
+  putHtml(tbody, rows.map((p, i) => {
     const r = part.get(p.id);
     // On trial: its test blocks, in a column of their own (Blocks); a local
     // pool races through the whole run: all its blocks so far, and the one
     // everything is measured against is 0 ms "vs yours" (29.11.2026).
     const trial = r && r.status === 'probe';
     return `
-    <tr data-key="pool:${p.id}"${run ? '' : ' tabindex="0"'} class="${run ? '' : 'can-act'}${p.enabled ? '' : ' pool-off'}">
+    <tr data-key="pool:${p.id}"${run ? '' : ' tabindex="0"'} class="${run ? '' : 'can-act'}${p.enabled ? '' : ' pool-off'}${more(p, i) ? ' pool-more' : ''}">
       <td><b${localPool(p.host) ? ' class="local-pool"' : ''}>${escapeHtml(p.label)}</b>${localPool(p.host) ? ' <span class="off-tag local-tag">local</span>' : ''}${p.wonLastRace ? ' <span class="trophy" title="Won the most recent race">🏆</span>' : ''}${p.enabled ? '' : ' <span class="off-tag">Off</span>'}</td>
       <td class="client">${escapeHtml(`${p.host}:${p.port}`)}</td>
       <td class="auto-col">${localPool(p.host) ? (run && run.own && run.own.id === p.id ? '0 ms' : '-') : signedMs(r?.vsOwnMs)}</td>
@@ -2120,6 +2167,17 @@ function reportRefreshHealth(errors) {
   banner.hidden = false;
   banner.textContent = `The dashboard has not been able to refresh for ${consecutiveFailedRefreshes} rounds (${errors[0].message}). The numbers below are stale.`;
 }
+
+document.getElementById('pool-table-toggle').addEventListener('click', (e) => {
+  const opening = !showAllPools;
+  const button = e.currentTarget; // gone from the event once set runs later
+  const wrap = document.getElementById('pool-table').closest('.table-wrap');
+  foldInPlace({ anchor: opening ? wrap : button, box: wrap, open: opening, set: (all) => {
+    showAllPools = all;
+    wrap.classList.toggle('pools-all', all);
+    button.textContent = all ? `Show top ${POOL_ROWS_LIMIT} only` : `Show all ${document.querySelectorAll('#pool-table tbody tr[data-key]').length}`;
+  } });
+});
 
 // A client-side slice of the log already in hand, as for the live peers.
 document.getElementById('rotation-log-toggle').addEventListener('click', (e) => {

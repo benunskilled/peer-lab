@@ -275,6 +275,8 @@ test('review: no Core announcements, ranking behind the first job, "Use these" w
   assert.equal(s.slower, 0);
   assert.equal(s.even, 1);
   assert.deepEqual(s.fastest.map((p) => p.name), [list[3].name, list[2].name, list[1].name, list[0].name]);
+  // The winner's server for the copy line in the card.
+  assert.deepEqual([s.fastest[0].host, s.fastest[0].port], [list[3].host, list[3].port]);
   assert.equal(s.ranking.length, 4, 'the whole ranking');
   assert.equal(auto.stop({ use: true }), 2, 'two of the five fit beside eighteen local pools');
   assert.equal(racing().length, 20);
