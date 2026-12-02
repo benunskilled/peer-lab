@@ -1389,36 +1389,54 @@ async function refreshPools() {
     api('/api/pools/fee-advice').catch(() => null),
   ]);
   if (seq !== poolsSeq) return;
+  // Before the card: a finished test shows the own pool's advice in it.
+  if (advice) feeAdviceList = advice;
   renderAuto(auto);
   renderPools(pools);
-  if (advice) renderFeeAdvice(advice);
+  // Redrawn even when the advice could not be fetched (review): the card may
+  // have just opened or closed, and the box under the table must follow it.
+  renderFeeAdvice(advice || feeAdviceList);
   refreshPoolPick();
 }
 
 // Which blockmintxfee suits the pool app on this Umbrel (lib/fee-advice.js),
 // one paragraph per such pool in the race; nothing without one.
 const satVb = (r) => `${r.toLocaleString('en-US', { maximumFractionDigits: 3 })}`;
-function renderFeeAdvice(list) {
-  const box = document.getElementById('fee-advice');
+// The last answer, kept for the finished test's card: a run is 80 blocks, so
+// by its end the advice for the own pool is usually there (02.12.2026).
+let feeAdviceList = [];
+function feeAdviceHtml(a) {
   const where = 'Set it in the Bitcoin Node app: Settings → Optimization → <i>Minimum Transaction Fee for Block Templates</i>. Saving restarts Bitcoin Core.';
-  const html = list.map((a) => {
-    const name = escapeHtml(a.label);
-    const n = (x) => Number(x).toLocaleString('en-US');
-    if (a.state === 'ok') {
-      const range = a.lo === a.hi ? satVb(a.best) : `${satVb(a.lo)}–${satVb(a.hi)}`;
-      // bitcoin.conf counts in BTC per 1000 vB (review): 0.15 sat/vB written
-      // there as 0.15 would be 15,000 sat/vB, a block without transactions.
-      const conf = (r) => (r / 1e5).toFixed(8).replace(/0+$/, '');
-      return `<p><b>Best minimum fee for ${name} (blockmintxfee): ${range} sat/vB.</b> Below that, transactions pay less than the time they cost your miner. ${where}</p>
-        <p class="hint">In bitcoin.conf the unit is BTC/kvB: <code>blockmintxfee=${conf(a.best)}</code> for ${satVb(a.best)} sat/vB.</p>
-        <p class="hint">From the last ${n(a.blocks)} blocks: ${name}'s job about ${n(a.savedMs)} ms sooner, with ${n(a.bestTx)} instead of ${n(a.tx)} transactions.</p>`;
-    }
-    if (a.state === 'keep') return `<p><b>Minimum fee for ${name} (blockmintxfee):</b> a higher one would not help now. The time it saves is worth less than the fees it leaves out.</p>
-      <p class="hint">From the last ${n(a.blocks)} blocks.</p>`;
-    if (a.state === 'sizes') return `<p class="hint">No blockmintxfee advice for ${name} yet: the templates of the last ${n(a.blocks)} blocks were all about the same size, so it cannot tell yet what fewer transactions would save.</p>`;
-    return `<p class="hint">blockmintxfee advice for ${name} comes after ${n(a.need)} blocks with its job and Core's template measured (${n(a.blocks)} so far).</p>`;
-  }).join('');
-  box.hidden = !html;
+  const name = escapeHtml(a.label);
+  const n = (x) => Number(x).toLocaleString('en-US');
+  if (a.state === 'ok') {
+    const range = a.lo === a.hi ? satVb(a.best) : `${satVb(a.lo)}–${satVb(a.hi)}`;
+    // bitcoin.conf counts in BTC per 1000 vB (review): 0.15 sat/vB written
+    // there as 0.15 would be 15,000 sat/vB, a block without transactions.
+    const conf = (r) => (r / 1e5).toFixed(8).replace(/0+$/, '');
+    return `<p><b>Best minimum fee for ${name} (blockmintxfee): ${range} sat/vB.</b> Below that, transactions pay less than the time they cost your miner. ${where}</p>
+      <p class="hint">In bitcoin.conf the unit is BTC/kvB: <code>blockmintxfee=${conf(a.best)}</code> for ${satVb(a.best)} sat/vB.</p>
+      <p class="hint">From the last ${n(a.blocks)} blocks: ${name}'s job about ${n(a.savedMs)} ms sooner, with ${n(a.bestTx)} instead of ${n(a.tx)} transactions.</p>`;
+  }
+  if (a.state === 'keep') return `<p><b>Minimum fee for ${name} (blockmintxfee):</b> a higher one would not help now. The time it saves is worth less than the fees it leaves out.</p>
+    <p class="hint">From the last ${n(a.blocks)} blocks.</p>`;
+  if (a.state === 'sizes') return `<p class="hint">No blockmintxfee advice for ${name} yet: the templates of the last ${n(a.blocks)} blocks were all about the same size, so it cannot tell yet what fewer transactions would save.</p>`;
+  // A block every ten minutes or so: what is left, roughly.
+  return `<p class="hint">blockmintxfee advice for ${name}: collecting data, ${n(a.blocks)} of ${n(a.need)} blocks (about ${fmtLong(Math.max(1, a.need - a.blocks) * 600000)} left).</p>`;
+}
+
+// The pool the finished test's card shows the advice for: under the table it
+// would stand twice on the same page, so there it is left out meanwhile.
+function feeAdviceInReport() {
+  const s = autoStatus;
+  return s && s.state === 'done' && s.own ? feeAdviceList.find((a) => a.id === s.own.id) || null : null;
+}
+
+function renderFeeAdvice(list) {
+  feeAdviceList = list;
+  const shown = feeAdviceInReport();
+  const html = list.filter((a) => a !== shown).map(feeAdviceHtml).join('');
+  document.getElementById('fee-advice').hidden = !html;
   setHtml('fee-advice', html);
 }
 
@@ -1666,6 +1684,7 @@ function renderAuto(s) {
       <tbody>${rows}</tbody></table></div></details>` : '';
     html = `<div class="auto-head"><b>Done · ${s.total} ${KIND_WORD[s.kind] || ''}pools tested${took}</b>${s.finishedAt ? `<span class="hint">finished ${fmtDuration(Date.now() - s.finishedAt)} ago</span>` : ''}</div>
       ${head}
+      ${(() => { const a = feeAdviceInReport(); return a ? `<div class="fee-advice auto-fee">${feeAdviceHtml(a)}</div>` : ''; })()}
       <p class="auto-sub">Fastest for your node</p>
       <ol class="auto-top">${list}</ol>
       ${all}
