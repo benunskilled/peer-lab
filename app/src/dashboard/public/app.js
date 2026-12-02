@@ -1508,42 +1508,106 @@ function putHtml(el, html) {
 // What grows or shrinks above the reader moves the page under them in a
 // browser without scroll anchoring (Safari before 27): a new block's card
 // growing 718 -> 880 px pushed Traffic down step by step (02.12.2026,
-// Safari 26.6). There, the first card part on screen is held where it is,
-// the way Chrome and Firefox do it themselves.
+// Safari 26.6). There, the part of the page the reader is at is held where it
+// is on screen, the way Chrome and Firefox do it themselves.
 (function holdReaderPlace() {
   if (!window.ResizeObserver || (window.CSS && CSS.supports('overflow-anchor', 'auto'))) return;
   const shown = (el) => !el.hidden && el.offsetParent !== null;
-  const firstOnScreen = (els) => els.find((el) => {
+  const onScreen = (el) => {
     if (!shown(el)) return false;
     const r = el.getBoundingClientRect();
     return r.bottom > 0 && r.top < window.innerHeight;
-  });
-  let anchor = null;
-  let onScreen = 0; // its top on screen
-  let inPage = 0; // and in the page
+  };
+  // A long list (an open log, the pool table) is halved down to the part
+  // above the screen first, not measured row by row on every scroll (review).
+  const firstOnScreen = (els) => {
+    let lo = 0;
+    if (els.length > 16) {
+      let hi = els.length - 1;
+      while (lo < hi) {
+        const mid = (lo + hi) >> 1;
+        if (els[mid].getBoundingClientRect().bottom > 0) hi = mid;
+        else lo = mid + 1;
+      }
+      lo = Math.max(0, lo - 1);
+    }
+    for (let i = lo; i < els.length; i += 1) if (onScreen(els[i])) return els[i];
+    return undefined;
+  };
+  // From the card at the top of the screen down to the smallest part there
+  // (a table row at most), each with its place among its parent's children:
+  // a row drawn anew is the new row in the same place, so a table sorted
+  // differently holds still and does not follow a pool to its new line.
   // The peer tables count as one block (review): inside them the peers part
   // holds the reader's row itself (3-render.js holdAnchor), and a second hold
-  // on top of it would move the page twice. Elsewhere the part of a card the
-  // reader is in, so what grows above it in the same card is held too.
+  // on top of it would move the page twice.
+  let chain = [];
+  let scrolled = 0; // window.scrollY when the tops in chain were taken
   const pick = () => {
-    const card = firstOnScreen([...document.querySelectorAll('main > section, main > #tables')]);
-    anchor = card && card.id !== 'tables' ? firstOnScreen([...card.children]) || card : card;
-    onScreen = anchor ? anchor.getBoundingClientRect().top : 0;
-    inPage = onScreen + window.scrollY;
+    chain = [];
+    let el = firstOnScreen([...document.querySelectorAll('main > section, main > #tables')]);
+    while (el && chain.length < 10) {
+      chain.push({ el, at: el.parentElement ? [...el.parentElement.children].indexOf(el) : -1 });
+      if (el.id === 'tables' || el.tagName === 'TR' || el.tagName === 'svg') break;
+      el = firstOnScreen([...el.children]);
+    }
+    for (const link of chain) link.top = link.el.getBoundingClientRect().top;
+    scrolled = window.scrollY;
   };
-  // A scroll moves the anchor on screen, not in the page: there only what
-  // moved it in the page is put right, and nothing when it still sits where
-  // it was on screen (the browser's clamp at the page foot took a shrink).
-  // A resize comes after the frame's scrolls: where it sits on screen counts.
+  // The deepest part still there, or its stand-in in the same place.
+  const current = () => {
+    let found = null;
+    let parent = null;
+    for (const link of chain) {
+      // A stand-in only of the same kind (review): a notice put in above the
+      // reader would otherwise stand in for the reader's own part.
+      const el = link.el.isConnected ? link.el : parent && parent.children[link.at];
+      if (!el || !shown(el) || el.tagName !== link.el.tagName) break;
+      found = { el, top: link.top };
+      parent = el;
+    }
+    return found;
+  };
+  // A scroll moves the part on screen, not in the page: there only what moved
+  // it in the page is put right, and nothing when it still sits where it was
+  // on screen (the browser's clamp at the page foot took a shrink). A resize
+  // comes after the frame's scrolls: where it sits on screen counts.
+  let gliding = 0; // a smooth scroll under way: put right once it ends (a scrollBy would stop it)
+  let owed = 0;
+  let glideEnd = null;
   const check = (resized) => {
-    if (anchor && anchor.isConnected && shown(anchor) && window.scrollY > 0) {
-      const moved = anchor.getBoundingClientRect().top - onScreen;
-      const d = resized || Math.abs(moved) < 1 ? moved : anchor.getBoundingClientRect().top + window.scrollY - inPage;
-      if (Math.abs(d) >= 1) window.scrollBy(0, d);
+    const part = window.scrollY > 0 && current();
+    if (part) {
+      const top = part.el.getBoundingClientRect().top;
+      const moved = top - part.top;
+      const d = resized || Math.abs(moved) < 1 ? moved : moved + window.scrollY - scrolled;
+      if (Math.abs(d) >= 1) {
+        if (gliding) owed += d;
+        else window.scrollBy(0, d);
+      }
     }
     pick();
   };
-  window.addEventListener('scroll', () => check(false), { passive: true });
+  const settle = () => {
+    clearTimeout(glideEnd);
+    glideEnd = setTimeout(() => {
+      if (Date.now() - gliding < 2000 && scrolledLately()) { settle(); return; }
+      gliding = 0;
+      const d = owed;
+      owed = 0;
+      if (Math.abs(d) >= 1) window.scrollBy(0, d);
+    }, 150);
+  };
+  let lastScroll = 0;
+  const scrolledLately = () => Date.now() - lastScroll < 150;
+  const smooth = (a) => a.some((x) => x && typeof x === 'object' && x.behavior === 'smooth');
+  const startGlide = () => { gliding = Date.now(); settle(); };
+  for (const [owner, name] of [[window, 'scrollTo'], [window, 'scroll'], [window, 'scrollBy'], [Element.prototype, 'scrollIntoView']]) {
+    const f = owner[name];
+    if (typeof f !== 'function') continue;
+    owner[name] = function glideAware(...a) { if (smooth(a)) startGlide(); return f.apply(this, a); };
+  }
+  window.addEventListener('scroll', () => { lastScroll = Date.now(); check(false); }, { passive: true });
   const ro = new ResizeObserver(() => check(true));
   document.querySelectorAll('main > section, main > section > *, main > #tables').forEach((el) => ro.observe(el));
   pick();
