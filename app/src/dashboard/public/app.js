@@ -276,9 +276,9 @@ function drawTiles({ inbound, outbound, manual }) {
   // (22.11.2026).
   const grid = document.getElementById('live-stats');
   if (grid.children.length !== stats.length) {
-    grid.innerHTML = stats
+    putHtml(grid, stats
       .map(([label, , k]) => `<div class="stat${k ? ' s-' + k : ''}"><div class="l">${label}</div><div class="n"></div><div class="s" hidden></div></div>`)
-      .join('');
+      .join(''));
   }
   stats.forEach(([, n, , sub], i) => {
     const tile = grid.children[i];
@@ -1072,7 +1072,7 @@ function renderSlotBook() {
   // Drawn again only when something changed: a redraw every poll took the
   // keyboard focus off the button.
   const box2 = document.getElementById('slot-book-regions');
-  if (box2.dataset.drawn !== html) { box2.innerHTML = html; box2.dataset.drawn = html; }
+  if (box2.dataset.drawn !== html) { putHtml(box2, html); box2.dataset.drawn = html; }
   // The last look's word, only if it was about these very picks.
   const pk = s.status.picks;
   const same = pk && pk.regions.length === picked.length && pk.regions.every((r) => picked.includes(r));
@@ -1334,8 +1334,8 @@ function drawRotationLog(log) {
 
   const visible = showAllLog ? log : log.slice(0, ROTATION_LOG_LIMIT);
   shownNow = nowRow(Date.now());
-  tbody.innerHTML = (shownNow + visible.map((e) => rotationEntryRow(e, e.tried ? triesList(e.tried, 'before') : '')).join(''))
-    || `<tr><td colspan="4" class="hint">Nothing yet.</td></tr>`;
+  putHtml(tbody, (shownNow + visible.map((e) => rotationEntryRow(e, e.tried ? triesList(e.tried, 'before') : '')).join(''))
+    || `<tr><td colspan="4" class="hint">Nothing yet.</td></tr>`);
 
   const toggle = document.getElementById('rotation-log-toggle');
   if (toggle) {
@@ -1490,11 +1490,70 @@ async function refreshPoolPick() {
   renderPoolPick();
 }
 
+// Safari 26 loses the reader's place when rows are swapped far up the page:
+// at the foot of the page it jumped 1,360 px up every 20 s as the pool table
+// was redrawn (02.12.2026, measured in Safari 26.6). Kept and put back, as
+// the peers part does after each render. Not when the move is just what the
+// page grew or shrank by: that is Chrome and Firefox keeping the reader's line
+// in view on purpose (review), and putting it back would undo it. Safari's
+// jump matches nothing (1,425 px up while the page grew 160).
+function putHtml(el, html) {
+  const y = window.scrollY;
+  const h = document.documentElement.scrollHeight;
+  el.innerHTML = html;
+  const moved = window.scrollY - y;
+  if (moved && Math.abs(moved - (document.documentElement.scrollHeight - h)) > 1) window.scrollTo(window.scrollX, y);
+}
+
+// What grows or shrinks above the reader moves the page under them in a
+// browser without scroll anchoring (Safari before 27): a new block's card
+// growing 718 -> 880 px pushed Traffic down step by step (02.12.2026,
+// Safari 26.6). There, the first card part on screen is held where it is,
+// the way Chrome and Firefox do it themselves.
+(function holdReaderPlace() {
+  if (!window.ResizeObserver || (window.CSS && CSS.supports('overflow-anchor', 'auto'))) return;
+  const shown = (el) => !el.hidden && el.offsetParent !== null;
+  const firstOnScreen = (els) => els.find((el) => {
+    if (!shown(el)) return false;
+    const r = el.getBoundingClientRect();
+    return r.bottom > 0 && r.top < window.innerHeight;
+  });
+  let anchor = null;
+  let onScreen = 0; // its top on screen
+  let inPage = 0; // and in the page
+  // The peer tables count as one block (review): inside them the peers part
+  // holds the reader's row itself (3-render.js holdAnchor), and a second hold
+  // on top of it would move the page twice. Elsewhere the part of a card the
+  // reader is in, so what grows above it in the same card is held too.
+  const pick = () => {
+    const card = firstOnScreen([...document.querySelectorAll('main > section, main > #tables')]);
+    anchor = card && card.id !== 'tables' ? firstOnScreen([...card.children]) || card : card;
+    onScreen = anchor ? anchor.getBoundingClientRect().top : 0;
+    inPage = onScreen + window.scrollY;
+  };
+  // A scroll moves the anchor on screen, not in the page: there only what
+  // moved it in the page is put right, and nothing when it still sits where
+  // it was on screen (the browser's clamp at the page foot took a shrink).
+  // A resize comes after the frame's scrolls: where it sits on screen counts.
+  const check = (resized) => {
+    if (anchor && anchor.isConnected && shown(anchor) && window.scrollY > 0) {
+      const moved = anchor.getBoundingClientRect().top - onScreen;
+      const d = resized || Math.abs(moved) < 1 ? moved : anchor.getBoundingClientRect().top + window.scrollY - inPage;
+      if (Math.abs(d) >= 1) window.scrollBy(0, d);
+    }
+    pick();
+  };
+  window.addEventListener('scroll', () => check(false), { passive: true });
+  const ro = new ResizeObserver(() => check(true));
+  document.querySelectorAll('main > section, main > section > *, main > #tables').forEach((el) => ro.observe(el));
+  pick();
+})();
+
 // Written only when it changed: a redraw every refresh took the keyboard
 // focus off a switch and shut an open country list on iOS.
 function setHtml(id, html) {
   const el = document.getElementById(id);
-  if (el && el.dataset.drawn !== html) { el.innerHTML = html; el.dataset.drawn = html; }
+  if (el && el.dataset.drawn !== html) { putHtml(el, html); el.dataset.drawn = html; }
 }
 
 function renderPoolPick() {
@@ -1517,7 +1576,7 @@ function renderPoolPick() {
   for (const b of document.querySelectorAll('#pool-pick-kind button')) {
     if (!b.dataset.label) b.dataset.label = b.textContent;
     const label = `${escapeHtml(b.dataset.label)} <b>${tabCount[b.dataset.kind] || 0}</b>`;
-    if (b.dataset.drawn !== label) { b.innerHTML = label; b.dataset.drawn = label; }
+    if (b.dataset.drawn !== label) { putHtml(b, label); b.dataset.drawn = label; }
     // While searching from "Racing" the list shows every pool: "All" says so.
     const on = b.dataset.kind === kind;
     b.classList.toggle('on', on);
@@ -1725,7 +1784,7 @@ function drawAsk() {
   // so it is compared against. Nothing when there is none to add.
   const found = `${localPoolsFound.join(', ')} ${localPoolsFound.length === 1 ? 'is' : 'are'} on this Umbrel: add it above to see where it stands.`;
   const own = p && p.hasOwn === false && localPoolsFound.length ? `<br><b>${escapeHtml(found)}</b>` : '';
-  document.getElementById('auto-ask-text').innerHTML = `${escapeHtml(est)}${full ? '' : own}`;
+  putHtml(document.getElementById('auto-ask-text'), `${escapeHtml(est)}${full ? '' : own}`);
 }
 
 document.getElementById('auto-kind').addEventListener('click', (e) => {
@@ -1786,7 +1845,7 @@ function renderPools(pools) {
   if (deferRender('pools', '#pool-table', () => renderPools(pools))) return;
   const tbody = document.querySelector('#pool-table tbody');
   if (!pools.length) {
-    tbody.innerHTML = '<tr><td colspan="12" class="hint">No pools yet - tick some under Choose pools, or add your own.</td></tr>';
+    putHtml(tbody, '<tr><td colspan="12" class="hint">No pools yet - tick some under Choose pools, or add your own.</td></tr>');
     foldSums();
     return;
   }
@@ -1800,7 +1859,7 @@ function renderPools(pools) {
   const part = new Map(run ? run.pools.filter((r) => r.id != null).map((r) => [r.id, r]) : []);
   const order = (p) => (localPool(p.host) ? 0 : part.has(p.id) ? 1 : 2);
   const rows = run ? [...pools].sort((a, b) => order(a) - order(b) || (part.get(a.id)?.vsOwnMs ?? Infinity) - (part.get(b.id)?.vsOwnMs ?? Infinity)) : pools;
-  tbody.innerHTML = rows.map((p) => {
+  putHtml(tbody, rows.map((p) => {
     const r = part.get(p.id);
     // On trial: its test blocks, in a column of their own (Blocks); a local
     // pool races through the whole run: all its blocks so far, and the one
@@ -1824,7 +1883,7 @@ function renderPools(pools) {
       <td class="pool-act"><button class="secondary danger" data-action="delete-pool" data-id="${p.id}">Remove</button></td>
     </tr>
   `;
-  }).join('');
+  }).join(''));
   markOpenRow();
   foldSums();
 }
@@ -1936,11 +1995,11 @@ async function refreshTraffic() {
   // The arrows carry the colours of the bars, so they are the legend too.
   const arrows = (v) => `<span class="up">↑ ${escapeHtml(fmtBytes(v.sent))}</span><span class="down">↓ ${escapeHtml(fmtBytes(v.recv))}</span>`;
   document.getElementById('traffic-sum').textContent = t.since ? `today ↑ ${fmtBytes(t.today.sent)} ↓ ${fmtBytes(t.today.recv)}` : '';
-  document.getElementById('traffic-totals').innerHTML = t.since
+  putHtml(document.getElementById('traffic-totals'), t.since
     ? trafficPeriods(t)
       .map(([l, v]) => `<div class="t"><div class="l">${l}</div><div class="v">${arrows(v)}</div></div>`)
       .join('')
-    : '<p class="hint">Nothing recorded yet - the first numbers appear within an hour of the app starting.</p>';
+    : '<p class="hint">Nothing recorded yet - the first numbers appear within an hour of the app starting.</p>');
   // From the first day recorded on, in a frame as long as the server's days.
   lastTrafficDays = t.since ? { days: t.days.filter((d) => d.day >= t.since), slots: t.days.length } : null;
   drawTrafficChart();
@@ -1950,8 +2009,8 @@ let lastTrafficDays = null;
 function drawTrafficChart() {
   const el = document.getElementById('traffic-chart');
   if (!el) return;
-  el.innerHTML = lastTrafficDays && lastTrafficDays.days.length && el.clientWidth
-    ? trafficChartSvg(lastTrafficDays.days, el.clientWidth, lastTrafficDays.slots) : '';
+  putHtml(el, lastTrafficDays && lastTrafficDays.days.length && el.clientWidth
+    ? trafficChartSvg(lastTrafficDays.days, el.clientWidth, lastTrafficDays.slots) : '');
 }
 let trafficWidth = 0;
 window.addEventListener('resize', () => {
