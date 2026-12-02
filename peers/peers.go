@@ -529,7 +529,7 @@ func convertAt(raw []rawPeer, now time.Time) []Peer {
 		// Core reports version 0 until the peer's version message arrives:
 		// with a version, the peer did introduce itself, only without a name.
 		if p.Kind == noAgentKind && r.Version > 0 {
-			p.About, p.Label = noAgentLine(r.BytesRecvPerMsg, r.ConnTime, now)
+			p.About, p.Label = noAgentLine(r.BytesRecvPerMsg, r.BytesSentPerMsg, r.ConnTime, now)
 			if hemiUnnamed.MatchString(r.Subver) {
 				p.About, p.Label = hemiUnnamedAbout+"\n"+p.About, "Probably Hemi's hVM"
 			}
