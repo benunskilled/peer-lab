@@ -1799,14 +1799,30 @@ function localPool(host) {
 let autoStatus = null; // the last answer of /api/pools/auto
 // The whole ranking stays open across redraws: the card is drawn anew
 // whenever "finished … ago" moves on (review).
-// The final (03.12.2026): each finalist's numbers there, and where it stood
-// after its group - who moved up or fell back.
-function finalTable(pools, caption = '') {
+// The fastest pools as a list (03.12.2026): each with its numbers and its
+// server to copy; one line per pool on a wide card, stacked on a phone. After
+// a final - and while it runs - its pools by the final's numbers, beside each
+// where it stood in its group (who moved up, who fell back), five in view and
+// the rest one click away.
+function poolList(pools, isFinal) {
   if (!pools.length) return '';
-  const rows = pools.map((p, i) => `<tr><td>${i + 1}</td><td>${pickFlag(p.country)} ${escapeHtml(p.name)}</td>
-      <td>${fmtMs(p.finalMs)}</td><td>${p.finalFirsts ?? 0} of ${p.finalBlocks ?? 0}</td><td>${fmtMs(p.firstMs)}</td></tr>`).join('');
-  return `${caption ? `<p class="hint">${caption}</p>` : ''}<div class="auto-rank-wrap"><table class="auto-rank"><thead><tr><th>#</th><th>Pool</th><th>Behind first</th><th>First on</th><th>In its group</th></tr></thead>
-    <tbody>${rows}</tbody></table></div>`;
+  const behind = (p) => (isFinal
+    ? `<span class="at-behind hint">${fmtMs(p.finalMs)} behind the first</span><span class="at-firsts hint">first on ${p.finalFirsts ?? 0} of ${p.finalBlocks ?? 0}</span>`
+    : `<span class="at-behind hint">${fmtMs(p.firstMs)} behind the first</span><span class="at-firsts hint">first on ${p.firsts ?? 0} of ${p.blocks ?? 0}</span>`);
+  const group = (p) => (isFinal ? `<span class="at-group hint">${fmtMs(p.firstMs)} in its group</span>` : '');
+  // The address a miner connects to (02.12.2026); on a phone it breaks after
+  // "//" and before the port, never inside a word.
+  const url = (p) => `stratum+tcp://${p.host}:${p.port}`;
+  // Shown only: when it does not fit, "stratum+tcp://" on one line and the
+  // server whole on the next (one box); only a server longer than the line
+  // breaks, after a dot. Hyphens do not break (U+2011). Copy takes the
+  // address as it is.
+  const shownUrl = (p) => `stratum+tcp://<wbr><span class="u-host">${escapeHtml(p.host).replace(/-/g, '\u2011').replace(/\./g, '.<wbr>')}:${escapeHtml(String(p.port))}</span>`;
+  const connect = (p) => (p.host && p.port ? `<span class="auto-connect"><code>${shownUrl(p)}</code><button type="button" class="secondary" data-action="copy-text" data-text="${escapeHtml(url(p))}">Copy</button></span>` : '');
+  const items = pools.map((p, i) => `<li${isFinal && i >= 5 ? ' class="at-more"' : ''}><div class="at-row"><span class="at-name">${pickFlag(p.country)} ${escapeHtml(p.name)}</span>${behind(p)}${group(p)}${connect(p)}</div></li>`).join('');
+  const toggle = isFinal && pools.length > 5
+    ? `<button type="button" class="link" data-action="final-all">${autoFinalOpen ? 'Show top 5 only' : `Show all ${pools.length} in the final`}</button>` : '';
+  return `<ol class="auto-top${isFinal ? ' at-final' : ''}${autoFinalOpen ? ' at-all' : ''}">${items}</ol>${toggle}`;
 }
 let autoAllOpen = false;
 // The final's whole list, folded the same way (03.12.2026).
@@ -1865,7 +1881,9 @@ function renderAuto(s) {
   if (!s) return;
   autoStatus = s;
   // The whole ranking starts folded for each finished run.
-  if (s.state !== 'done') { autoAllOpen = false; autoFinalOpen = false; }
+  if (s.state !== 'done') autoAllOpen = false;
+  // The final's list stays as the reader left it, from the standing to the result.
+  if (s.state === 'off') autoFinalOpen = false;
   const on = s.state !== 'off';
   const sec = document.getElementById('stratum-race');
   sec.classList.toggle('auto-on', on);
@@ -1893,7 +1911,7 @@ function renderAuto(s) {
     html = `<div class="auto-head"><b>${title}</b><span class="hint">about ${fmtLong(s.remainingMs)} left</span></div>
       <progress max="${s.blocksTotal || s.total}" value="${s.blocksTotal ? s.blocksDone : s.tested}"></progress>
       <p class="hint">Watching only: the pools change by themselves.${where}</p>
-      ${s.final ? finalTable(s.ranking.filter((p) => p.status === 'final'), 'Standing so far') : ''}
+      ${s.final ? `<p class="auto-sub">Standing so far</p>${poolList(s.ranking.filter((p) => p.status === 'final'), true)}` : ''}
       ${s.coreSilent ? '<p class="hint"><b>Waiting for Core:</b> the last blocks have no announcement from your node\'s Core (ZMQ) on record, and the test is timed on it.</p>' : ''}`;
   } else {
     const took = s.finishedAt && s.startedAt ? ` in ${fmtLong(s.finishedAt - s.startedAt)}` : '';
@@ -1901,26 +1919,9 @@ function renderAuto(s) {
       ? `<p class="auto-big">${own} is #${s.rank} of ${s.of}</p>
         <p class="hint">${s.faster} ${s.faster === 1 ? 'pool was' : 'pools were'} faster than yours, ${s.even} about even, ${s.slower} slower${s.silent ? `, ${s.silent} never sent work` : ''}.</p>`
       : `<p class="hint">No local pool to compare with: ranked by how far behind the first job for each block each pool's job came.${s.silent ? ` ${s.silent} pools never sent work.` : ''}</p>`;
-    // Behind the first job of the same block (02.12.2026): what the ranking is.
-    // Two parts, so a wide screen can set them as columns (03.12.2026).
-    // A finalist by its numbers from the final, all on the same blocks.
-    const behind = (p) => (p.finalMs != null
-      ? `<span class="at-behind hint">${fmtMs(p.finalMs)} behind the first</span><span class="at-firsts hint">first on ${p.finalFirsts ?? 0} of ${p.finalBlocks ?? 0}</span>`
-      : `<span class="at-behind hint">${fmtMs(p.firstMs)} behind the first</span><span class="at-firsts hint">first on ${p.firsts ?? 0} of ${p.blocks ?? 0}</span>`);
     const inFinal = (s.ranking || []).filter((p) => p.finalMs != null);
     const finalists = inFinal.length;
-    // Each of the five's address to copy into a miner (02.12.2026): the pool's
-    // own page tells the username, the address is the one that was measured.
-    const url = (p) => `stratum+tcp://${p.host}:${p.port}`;
-    const connect = (p) => (p.host && p.port ? `<span class="auto-connect"><code>${escapeHtml(url(p))}</code><button type="button" class="secondary" data-action="copy-text" data-text="${escapeHtml(url(p))}">Copy</button></span>` : '');
-    // One line per pool on a wide screen, the rest of the card no longer
-    // empty beside them; stacked on a phone as before (03.12.2026).
-    // After a final: all of its pools, each with its server to copy - the
-    // first five in view, the rest one click away (03.12.2026). Beside each,
-    // where it stood in its group: who moved up, who fell back.
-    const shown = finalists ? inFinal : s.fastest;
-    const group = (p) => (finalists ? `<span class="at-group hint">${fmtMs(p.firstMs)} in its group</span>` : '');
-    const list = shown.map((p, i) => `<li${finalists && i >= 5 ? ' class="at-more"' : ''}><div class="at-row"><span class="at-name">${pickFlag(p.country)} ${escapeHtml(p.name)}</span>${behind(p)}${group(p)}${connect(p)}</div></li>`).join('');
+    const list = poolList(finalists ? inFinal : s.fastest, finalists > 0);
     // Every pool tested, in the same order (R-2911-01): behind the first job,
     // how often first, how many of its 10 blocks it answered and, with a
     // local pool, against yours.
@@ -1943,8 +1944,7 @@ function renderAuto(s) {
       ${head}
       ${(() => { const a = feeAdviceInReport(); return a ? `<div class="fee-advice auto-fee">${feeAdviceHtml(a)}</div>` : ''; })()}
       ${finalists ? `<p class="auto-sub">Final · the fastest ${finalists} head to head on the same ${s.finalBlocks} blocks</p>` : '<p class="auto-sub">Fastest for your node</p>'}
-      <ol class="auto-top${finalists ? ' at-final' : ''}${autoFinalOpen ? ' at-all' : ''}">${list}</ol>
-      ${finalists > 5 ? `<button type="button" class="link" data-action="final-all">${autoFinalOpen ? 'Show top 5 only' : `Show all ${finalists} in the final`}</button>` : ''}
+      ${list}
       ${all}
       <div class="auto-btns"><button type="button" data-action="auto-use">Use these</button><button type="button" class="secondary" data-action="auto-again">Run again</button></div>`;
   }

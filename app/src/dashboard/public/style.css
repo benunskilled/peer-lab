@@ -1763,7 +1763,9 @@ details.card.panel summary::before { margin: 0 2px 0 1px; width: 6px; height: 6p
 
 /* The winner's address for a miner, with its copy button. */
 .auto-top .auto-connect { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 4px 0 2px; }
-.auto-top .auto-connect code { user-select: all; -webkit-user-select: all; font-size: 12px; padding: 2px 6px; border: 1px solid var(--border); border-radius: 6px; background: var(--panel-2); overflow-wrap: anywhere; }
+.auto-top .auto-connect code { user-select: all; -webkit-user-select: all; font-size: 12px; padding: 2px 6px; border: 1px solid var(--border); border-radius: 6px; background: var(--panel-2); overflow-wrap: normal; word-break: normal; }
+@media (max-width: 520px) { .auto-top .auto-connect code { font-size: 11px; padding: 2px 5px; } }
+.auto-top .auto-connect .u-host { display: inline-block; }
 .auto-top .auto-connect button { padding: 2px 10px; font-size: 12px; }
 /* Narrow: name, then "… behind the first · first on …", the server below. */
 .auto-top { container-type: inline-size; }
