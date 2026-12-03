@@ -161,8 +161,8 @@ function recordRace({ blockHash, detectedAtMs, peers, height = null }) {
   const firstHb = firstPeerWasHb(fresh, detectedAtMs);
 
   const insertRace = database.prepare(
-    `INSERT OR IGNORE INTO relay_race (block_hash, block_height, detected_at, first_count, nearest_delta_ms, first_ping_ms, first_hb)
-     VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT OR IGNORE INTO relay_race (block_hash, block_height, detected_at, first_count, nearest_delta_ms, first_ping_ms, first_hb, peers_n)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
   );
   const insertObservation = database.prepare(
     `INSERT OR IGNORE INTO relay_observation (race_id, peer_id, eligible, first) VALUES (?, ?, 1, ?)`,
@@ -186,6 +186,8 @@ function recordRace({ blockHash, detectedAtMs, peers, height = null }) {
       nearestDeltaMs === null ? null : Math.round(nearestDeltaMs),
       unclear ? null : firstPeerPingMs(fresh, detectedAtMs),
       unclear ? null : firstHb,
+      // Kept with the block: its per-peer rows go after the relay retention.
+      peers.length,
     );
     if (info.changes === 0) {
       // Already recorded (duplicate ZMQ delivery / reconnect replay) - skip.

@@ -172,11 +172,14 @@ module.exports = {
 
   // relay_race/relay_observation IS the long-term peer-ranking data this
   // app exists to build up - First/Eligible/First% is computed across ALL
-  // of it, unfiltered by age, so silently aging it out would erode the
-  // app's own core feature over time. It is never time-pruned. Its growth
-  // is bounded on its own terms anyway: one race per block (~144/day) with
-  // a roughly constant number of eligible-peer rows each - nothing like the
-  // unbounded churn of transient peer connections below.
+  // of it, unfiltered by age. Every block (relay_race) and every First row
+  // are kept for good. A peer's row for a block it did not deliver first goes
+  // after this many days (03.12.2026): one per connected peer per block was
+  // about 1.5 GB a year at 200 peers (R-0312-02 3A). The lifetime counts it
+  // made up stay - the database's delete trigger leaves them alone for a
+  // block older than the retention (db.js) - and so does the block's number
+  // of peers (relay_race.peers_n).
+  relayObservationRetentionDays: Number(pick(process.env.RELAY_OBSERVATION_RETENTION_DAYS, '90')),
 
   // Stratum pool history (win%/avg latency) is the same kind of long-term
   // ranking data for the Stratum Race feature, kept far longer than the

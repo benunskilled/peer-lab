@@ -184,9 +184,9 @@ CREATE INDEX IF NOT EXISTS idx_relay_obs_first ON relay_observation(race_id) WHE
 -- Running per-peer totals over relay_observation, maintained incrementally by
 -- the relay profiler as each race is recorded.
 --
--- relay_observation itself is never time-pruned (it IS the long-term ranking
--- data - see config.js), which is right, but it also means it grows without
--- bound: roughly one row per connected peer per block, so a node holding ~50
+-- relay_observation is only pruned in part (rows of old blocks that were not
+-- a First, after config.relayObservationRetentionDays; the counts here stay),
+-- and before that it grew without bound: roughly one row per connected peer per block, so a node holding ~50
 -- connections accumulates millions of rows a year. peerRanking() used to
 -- GROUP BY across that entire table twice on every single poll, so the cost
 -- of the main dashboard query grew linearly with the app's own lifetime.
@@ -215,8 +215,12 @@ BEGIN
     first = peer_relay_stats.first + NEW.first;
 END;
 
+-- Not for a row of a block older than the relay retention (meta
+-- relay_kept_from_race, queries/maintenance.js pruneOldRelayRows): those rows
+-- go to save space while the lifetime counts they make up stay.
 CREATE TRIGGER IF NOT EXISTS trg_relay_observation_delete
 AFTER DELETE ON relay_observation
+WHEN OLD.race_id >= COALESCE((SELECT CAST(value AS INTEGER) FROM meta WHERE key = 'relay_kept_from_race'), 0)
 BEGIN
   UPDATE peer_relay_stats
      SET eligible = eligible - 1, first = first - OLD.first
@@ -343,6 +347,16 @@ function pauseMs(ms) {
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 }
 
+// The guarded delete trigger, as in SCHEMA (guardDeleteTrigger, resetPeerData).
+const DELETE_TRIGGER = `CREATE TRIGGER trg_relay_observation_delete
+AFTER DELETE ON relay_observation
+WHEN OLD.race_id >= COALESCE((SELECT CAST(value AS INTEGER) FROM meta WHERE key = 'relay_kept_from_race'), 0)
+BEGIN
+  UPDATE peer_relay_stats
+     SET eligible = eligible - 1, first = first - OLD.first
+   WHERE peer_id = OLD.peer_id;
+END;`;
+
 /**
  * Open the shared database, and on a fresh install keep trying while the
  * other three processes set it up.
@@ -406,6 +420,7 @@ function openOnce() {
   addChosenColumn();
   addPairedColumn();
   addLaterColumns();
+  guardDeleteTrigger();
   endOldRun();
   logger.info('database ready', { path: config.sqlitePath });
   return db;
@@ -424,6 +439,20 @@ function endOldRun() {
     if (!old) return;
     db.prepare(`DELETE FROM stratum_auto_pool`).run();
     db.prepare(`DELETE FROM meta WHERE key = 'stratum_auto'`).run();
+  }).immediate();
+}
+
+// The delete trigger of a database from before the relay retention lowered
+// the lifetime counts for every row: replaced once with the guarded one
+// (SCHEMA), in one transaction so the rollup is never left unmaintained.
+function guardDeleteTrigger() {
+  const row = db.prepare(`SELECT sql FROM sqlite_schema WHERE type = 'trigger' AND name = 'trg_relay_observation_delete'`).get();
+  if (row && /relay_kept_from_race/.test(row.sql)) return;
+  db.transaction(() => {
+    const again = db.prepare(`SELECT sql FROM sqlite_schema WHERE type = 'trigger' AND name = 'trg_relay_observation_delete'`).get();
+    if (again && /relay_kept_from_race/.test(again.sql)) return;
+    db.prepare('DROP TRIGGER IF EXISTS trg_relay_observation_delete').run();
+    db.exec(DELETE_TRIGGER);
   }).immediate();
 }
 
@@ -452,6 +481,9 @@ function addLaterColumns() {
   addColumn('relay_race', 'template_fees', 'TEXT');
   // The node's blockmintxfee when the template was built, sat/vB (03.12.2026).
   addColumn('relay_race', 'template_minfee', 'REAL');
+  // How many peers were connected at the block, kept when its per-peer rows
+  // age out (relay retention, 03.12.2026).
+  addColumn('relay_race', 'peers_n', 'INTEGER');
   // Whether a pool's first job on the block carried transactions (1) or only
   // the coinbase (0); null before it was recorded or when the pool sent no list.
   addColumn('stratum_observation', 'with_txs', 'INTEGER');
@@ -547,7 +579,9 @@ function maybeVacuum() {
 }
 
 // Recomputes the rollup from the raw observations. Not used on any hot path -
-// it exists so the invariant is testable, and as a repair hatch.
+// it exists so the invariant is testable, and as a repair hatch. After the
+// relay retention it counts only the rows still there: lower than the
+// lifetime counts, so not for a database the retention has worked on.
 function rebuildRelayStats() {
   const tx = db.transaction(() => {
     db.prepare(`DELETE FROM peer_relay_stats`).run();
@@ -608,19 +642,13 @@ function resetPeerData() {
       // The top row's "peer before" (peer-rotation/fill.js) is history too.
       db.prepare(`DELETE FROM meta WHERE key = 'slot_fill_last_try'`).run();
       db.prepare(`DELETE FROM rotation_log`).run();
+      // Nothing is older than the retention any more.
+      db.prepare(`DELETE FROM meta WHERE key = 'relay_kept_from_race'`).run();
       db.prepare(`DELETE FROM peer WHERE id NOT IN (SELECT peer_id FROM peer_session)`).run();
     } finally {
       // Recreated inside the same transaction, so a failure anywhere above
       // rolls the whole thing back and cannot leave the rollup unmaintained.
-      db.prepare(
-        `CREATE TRIGGER trg_relay_observation_delete
-         AFTER DELETE ON relay_observation
-         BEGIN
-           UPDATE peer_relay_stats
-              SET eligible = eligible - 1, first = first - OLD.first
-            WHERE peer_id = OLD.peer_id;
-         END`,
-      ).run();
+      db.exec(DELETE_TRIGGER);
     }
     // Give every surviving manual peer its (empty) peer row back, so it shows
     // up in the ranking immediately instead of only once Core reconnects it.
@@ -745,6 +773,7 @@ module.exports = {
   resetPeerData,
   resetPoolHistory,
   endOldRun,
+  guardDeleteTrigger,
   PEER_DATA_TABLES,
   rebuildRelayStats,
 };

@@ -414,6 +414,16 @@ function runMaintenance() {
     logger.warn('never-first prune failed', { error: err.message });
   }
   try {
+    const relayRowsDeleted = queries.pruneOldRelayRows();
+    if (relayRowsDeleted) {
+      logger.info('removed per-peer rows of old blocks, lifetime counts kept', {
+        relayObservationRetentionDays: config.relayObservationRetentionDays, relayRowsDeleted,
+      });
+    }
+  } catch (err) {
+    logger.warn('relay retention prune failed', { error: err.message });
+  }
+  try {
     if (db.maybeVacuum()) logger.info('vacuumed sqlite database to reclaim pruned space');
   } catch (err) {
     logger.warn('vacuum failed', { error: err.message });
