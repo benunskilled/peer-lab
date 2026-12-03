@@ -91,7 +91,11 @@ jobs:
             test "$ready" = 1
           done
       # The same manifest, tagged: the digest must not change, or the store
-      # would pin something other than what was tested.
+      # would pin something other than what was tested. The tested digest is
+      # printed first, so a red step still says what was tested. A version
+      # tag that already exists (a rerun) is left alone if it is this build
+      # and fails the job if it is another: a release tag is never moved.
+      # The read-back is tried a few times, the registry can lag a moment.
       - name: Promote the tested digest to the version tag
         env:
           REPO: ghcr.io/${{ github.repository_owner }}/peer-lab
@@ -99,10 +103,27 @@ jobs:
           VERSION: ${{ steps.version.outputs.value }}
         run: |
           set -euo pipefail
-          docker buildx imagetools create --tag "$REPO:$VERSION" "$REPO@$DIGEST"
-          got=$(docker buildx imagetools inspect "$REPO:$VERSION" --format '{{json .Manifest}}' | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>console.log(JSON.parse(s).digest))")
+          echo "Tested: $REPO@$DIGEST"
+          digest_of() {
+            docker buildx imagetools inspect "$1" --format '{{json .Manifest}}' 2>/dev/null \
+              | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>{try{console.log(JSON.parse(s).digest)}catch{}})"
+          }
+          existing=$(digest_of "$REPO:$VERSION" || true)
+          if [ -n "$existing" ] && [ "$existing" != "$DIGEST" ]; then
+            echo "::error::$REPO:$VERSION already points to $existing, not the tested $DIGEST - left as it is"
+            exit 1
+          fi
+          if [ -z "$existing" ]; then
+            docker buildx imagetools create --tag "$REPO:$VERSION" "$REPO@$DIGEST"
+          fi
+          got=""
+          for attempt in 1 2 3 4 5; do
+            got=$(digest_of "$REPO:$VERSION" || true)
+            [ "$got" = "$DIGEST" ] && break
+            sleep 5
+          done
           if [ "$got" != "$DIGEST" ]; then
-            echo "::error::$REPO:$VERSION points to $got, the tested build is $DIGEST"
+            echo "::error::$REPO:$VERSION points to ${got:-nothing}, the tested build is $DIGEST"
             exit 1
           fi
       - name: Print pinned reference for the store
