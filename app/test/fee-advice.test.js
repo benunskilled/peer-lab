@@ -146,3 +146,18 @@ test('a block stored with other rates is left out, not compared rate for rate', 
   rows[0].fees = rows[0].fees.slice(1);
   assert.equal(fa.advise(rows).blocks, 59);
 });
+
+test('only blocks built with today\'s blockmintxfee count; unknown ones count along', () => {
+  // Newest first: 20 at 2 sat/vB now, 20 unknown, then 30 at 0.1 and 20 more
+  // unknown - built before the 0.1 ones, so not at 2 either (review).
+  const rows = blocks({ perTx: 0.1, cheapFees: 20 });
+  const all = [...rows.slice(0, 20).map((r) => ({ ...r, minfee: 2 })), ...rows.slice(0, 20), ...rows.slice(20, 50).map((r) => ({ ...r, minfee: 0.1 })), ...rows.slice(0, 20)];
+  const a = fa.advise(all);
+  assert.equal(a.state, 'few', 'the count stops at the 0.1 blocks');
+  assert.equal(a.blocks, 40, '20 at 2 sat/vB and the 20 unknown after the change');
+  assert.equal(a.minfee, 2);
+  // Without any setting stored (Core before 30): as before, no minfee.
+  const old = fa.advise(rows);
+  assert.equal(old.state, 'ok');
+  assert.equal('minfee' in old, false);
+});

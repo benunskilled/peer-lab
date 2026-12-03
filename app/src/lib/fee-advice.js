@@ -53,19 +53,29 @@ function lagModel(points) {
 
 const subsidy = (height) => Math.floor(5e9 / 2 ** Math.floor(height / 210000));
 
-// rows: [{ height, tx, lag, fees: [[rate, n, sats], ...] }], newest first or
-// not. The first entry of fees is the whole template.
+// rows: [{ height, tx, lag, fees: [[rate, n, sats], ...], minfee }], newest
+// first (the newest setting is today's). The first entry of fees is the whole
+// template.
 function advise(rows) {
   // Only rows with today's rates, in today's order: a block stored with
   // another list (were RATES ever changed) would be compared rate for rate
   // with the wrong ones.
   const same = (fees) => Array.isArray(fees) && fees.length === RATES.length && fees.every((f, i) => Array.isArray(f) && f[0] === RATES[i]);
-  const use = rows.filter((r) => same(r.fees) && Number.isFinite(r.lag) && r.tx > 0);
-  if (use.length < MIN_BLOCKS) return { state: 'few', blocks: use.length, need: MIN_BLOCKS };
+  // And only blocks built with the node's blockmintxfee of today (newest
+  // first): one built with another setting held other transactions, and would
+  // skew the answer after a change (03.12.2026). So the count stops at the
+  // newest block built with another one; blocks before the setting was stored
+  // (null) count along until then - there is no telling (review).
+  const minfee = rows.map((r) => r.minfee).find((m) => m != null) ?? null;
+  const other = minfee == null ? -1 : rows.findIndex((r) => r.minfee != null && Math.abs(r.minfee - minfee) >= 1e-9);
+  const since = other < 0 ? rows : rows.slice(0, other);
+  const use = since.filter((r) => same(r.fees) && Number.isFinite(r.lag) && r.tx > 0);
+  const setting = { need: MIN_BLOCKS, ...(minfee == null ? {} : { minfee }) };
+  if (use.length < MIN_BLOCKS) return { state: 'few', blocks: use.length, ...setting };
   const sizes = use.map((r) => r.tx).sort((a, b) => a - b);
   const p10 = sizes[Math.floor(sizes.length * 0.1)];
   const p90 = sizes[Math.floor(sizes.length * 0.9)];
-  if (!(p90 >= p10 * MIN_SPREAD)) return { state: 'sizes', blocks: use.length };
+  if (!(p90 >= p10 * MIN_SPREAD)) return { state: 'sizes', blocks: use.length, ...setting };
   const lag = lagModel(use.map((r) => ({ tx: r.tx, lag: r.lag })));
   const rates = use[0].fees.map((f) => f[0]);
   const gain = rates.map(() => 0);
@@ -99,7 +109,7 @@ function advise(rows) {
   // What one second of a miner on the old block costs on average: 1/600 of
   // the reward, the whole template's fees included - to check the rest by.
   const secondSats = Math.round(mean(use.map((r) => (subsidy(r.height) + r.fees[0][2]) / (BLOCK_MS / 1000))));
-  const seen = { smallest: sizes[0], largest: sizes[sizes.length - 1], secondSats };
+  const seen = { smallest: sizes[0], largest: sizes[sizes.length - 1], secondSats, ...setting };
   // Why not: a higher rate loses more than it saves, or saves too little to
   // be worth restarting Core for (review: the text must not contradict a
   // plus in the table).
@@ -130,14 +140,17 @@ function advise(rows) {
 // on each of the latest blocks whose template was read. A race is found by
 // its block the way stratum-auto does it (prevhash.canonical): a pool's
 // prevhash is stored in whichever byte order is lowest, not always Core's.
-// Cached per pool until the next block (review: it is asked on every poll).
+// Cached per pool until the next block (review: it is asked on every poll),
+// or until the newest block gets its fees or setting, written a few seconds
+// after the row (review: a poll in between kept a stale answer for a block).
 const cache = new Map();
 function forPool(db, poolId) {
-  const head = db.prepare('SELECT MAX(id) AS id FROM relay_race').get().id;
+  const last = db.prepare('SELECT id, template_fees IS NOT NULL AS f, template_minfee IS NOT NULL AS m FROM relay_race ORDER BY id DESC LIMIT 1').get();
+  const head = last ? `${last.id}:${last.f}:${last.m}` : '';
   const hit = cache.get(poolId);
   if (hit && hit.head === head) return hit.value;
   const blocks = db.prepare(`
-    SELECT block_hash AS hash, block_height AS height, template_tx AS tx, template_fees AS fees, detected_at AS at
+    SELECT block_hash AS hash, block_height AS height, template_tx AS tx, template_fees AS fees, template_minfee AS minfee, detected_at AS at
       FROM relay_race
      WHERE template_fees IS NOT NULL AND block_height IS NOT NULL
      ORDER BY id DESC LIMIT ?`).all(WINDOW);
@@ -152,7 +165,7 @@ function forPool(db, poolId) {
     let fees = null;
     try { fees = JSON.parse(b.fees); } catch { continue; }
     const lag = j.at - b.at;
-    if (lag > -1000 && lag < 10000) rows.push({ height: b.height, tx: b.tx, lag, fees });
+    if (lag > -1000 && lag < 10000) rows.push({ height: b.height, tx: b.tx, lag, fees, minfee: b.minfee });
   }
   const value = advise(rows);
   cache.set(poolId, { head, value });

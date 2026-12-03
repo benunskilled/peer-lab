@@ -306,6 +306,7 @@ module.exports = {
     call('getrawtransaction', [txid, true, blockHash], { timeoutMs: 20000 }),
   getBlockCount: () => call('getblockcount'),
   getBlockchainInfo: () => call('getblockchaininfo'),
+  getMiningInfo: () => call('getmininginfo'),
   getNetworkInfo: () => call('getnetworkinfo'),
   addNode: (nodeAddr, command = 'add') => call('addnode', [nodeAddr, command]),
   disconnectNode: (addressOrId) => {

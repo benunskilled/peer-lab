@@ -1445,7 +1445,19 @@ function feeNumbersHtml(a, more = '') {
     <p class="hint">Each second your miner works on an old block costs on average about ${n(a.secondSats)} sat (1/600 of the block reward plus fees).</p>` : ''}
   </details>`;
 }
+// Under every state: a node whose own setting is already high never sees the
+// cheaper transactions, so the advice can only look upward (03.12.2026).
+// 0.1 sat/vB is Core's relay floor; at or under it nothing is missed.
 function feeAdviceHtml(a) {
+  const lower = Number(a.minfee) > 0.1
+    ? `<p class="hint">Your blockmintxfee is ${satVb(a.minfee)} sat/vB. Cheaper transactions never reach your template, so this can't tell whether a lower one would pay. Lower it, and after about ${Number(a.need).toLocaleString('en-US')} blocks the advice shows which rate pays best.</p>`
+    : '';
+  // Above the fold, where it is read.
+  const body = feeAdviceBody(a);
+  const at = body.indexOf('<details class="fee-numbers"');
+  return at < 0 ? body + lower : body.slice(0, at) + lower + body.slice(at);
+}
+function feeAdviceBody(a) {
   const where = 'Set it in the Bitcoin Node app: Settings → Optimization → <i>Minimum Transaction Fee for Block Templates</i>. Saving restarts Bitcoin Core.';
   const name = escapeHtml(a.label);
   const n = (x) => Number(x).toLocaleString('en-US');

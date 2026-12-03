@@ -30,6 +30,9 @@ test.before(() => {
   rpc.getBlockchainInfo = async () => ({ blocks: 1, headers: 1, initialblockdownload: false });
   rpc.getBlockHeader = async () => ({ confirmations: 1, height: 1 });
   rpc.getBlock = async () => { throw new Error('not in this test'); };
+  // Core 30+ reports the node's setting in BTC/kvB: 0.15 sat/vB.
+  rpc.getMiningInfo = async () => ({ blockmintxfee: 0.0000015 });
+  relay.timing.minFeeAfterMs = 10;
   // Three transactions, fed through as the reply would stream: 10, 5 and 0.5 sat/vB.
   rpc.timeCall = async (method, params, { onChunk } = {}) => {
     templateCalls += 1;
@@ -83,6 +86,10 @@ test('with Stratum Race on and a local pool app, the template is timed as before
   const fees = JSON.parse(db.instance.prepare('SELECT template_fees AS f FROM relay_race WHERE block_hash = ?').get(block(6).blockHash).f);
   assert.deepEqual(fees.find(([r]) => r === 1), [1, 2, 1500]);
   assert.deepEqual(fees[0], [0.001, 3, 1550]);
+  // And the node's own blockmintxfee then, in sat/vB.
+  const minfee = () => db.instance.prepare('SELECT template_minfee AS m FROM relay_race WHERE block_hash = ?').get(block(6).blockHash).m;
+  assert.ok(await until(() => minfee() != null), 'read a while after the template');
+  assert.equal(minfee(), 0.15);
 });
 
 test('a template whose transactions could not all be read gets no fee summary', () => {

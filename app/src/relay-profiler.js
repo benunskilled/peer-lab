@@ -359,6 +359,23 @@ function isCatchingUp(info, header) {
 
 const FEES_AFTER_MS = 1000;
 
+// The node's own blockmintxfee in sat/vB, as Core 30 and later report it in
+// getmininginfo (BTC/kvB): the template holds nothing cheaper, so the advice
+// counts only blocks built with today's setting (03.12.2026). Older Core, or a
+// failed call: null, and the block counts as before. Asked five seconds after
+// the block, not with the template: the setting only changes when Core
+// restarts, and by then even a slow node's pool has sent its job.
+// Tests shorten it.
+const timing = { minFeeAfterMs: 5_000 };
+function minFee() {
+  return rpc.getMiningInfo()
+    .then((info) => {
+      const btcPerKvb = info && Number(info.blockmintxfee);
+      return Number.isFinite(btcPerKvb) && btcPerKvb >= 0 ? Math.round(btcPerKvb * 1e5 * 1e6) / 1e6 : null;
+    })
+    .catch(() => null);
+}
+
 // The summary only when every transaction was read: one tail missed (a
 // reply shaped differently from Core 32's) would make the template look
 // cheaper than it is. Then nothing, rather than a wrong number.
@@ -536,6 +553,15 @@ async function handleHashBlock({ blockHash, detectedAtMs, t0 }) {
     } catch (err) {
       logger.warn('could not store template time', { error: err.message });
     }
+    if (!t.fees) return;
+    setTimeout(() => minFee().then((minfee) => {
+      if (minfee == null) return;
+      try {
+        db.instance.prepare('UPDATE relay_race SET template_minfee = ? WHERE id = ?').run(minfee, raceId);
+      } catch (err) {
+        logger.warn('could not store blockmintxfee', { error: err.message });
+      }
+    }), timing.minFeeAfterMs).unref?.();
   });
   attributePool(raceId, blockHash).catch((err) =>
     logger.warn('pool attribution failed (non-critical)', { blockHash, error: err.message }),
@@ -591,5 +617,5 @@ function main() {
 if (require.main === module) main();
 
 module.exports = {
-  recordRace, handleHashBlock, main, reconstructionOf, feeSummary, takeStartSnapshot, attributePool, isCatchingUp, nearestLastBlockDeltaMs, firstPeerPingMs, firstPeerWasHb, FIRST_WINDOW_MS,
+  recordRace, handleHashBlock, main, reconstructionOf, feeSummary, timing, takeStartSnapshot, attributePool, isCatchingUp, nearestLastBlockDeltaMs, firstPeerPingMs, firstPeerWasHb, FIRST_WINDOW_MS,
 };

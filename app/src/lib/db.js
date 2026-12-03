@@ -451,6 +451,8 @@ function addColumn(table, column, type) {
 }
 function addLaterColumns() {
   addColumn('relay_race', 'template_fees', 'TEXT');
+  // The node's blockmintxfee when the template was built, sat/vB (03.12.2026).
+  addColumn('relay_race', 'template_minfee', 'REAL');
   addColumn('stratum_auto_pool', 'first_ms', 'REAL');
   addColumn('stratum_auto_pool', 'firsts', 'INTEGER');
   // The blockmintxfee advice reads the latest blocks with fees (fee-advice.js):
