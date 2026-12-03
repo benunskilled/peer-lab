@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -97,4 +98,31 @@ func TestSharedFetchKeepsANewBlockApart(t *testing.T) {
 	}
 	close(release)
 	<-old.done
+}
+
+// Distinct block hints start no more than maxFlights answers at once: past
+// that a request joins one under way (R-0312-02 7A).
+func TestSharedFetchBoundsDistinctHints(t *testing.T) {
+	f := &sharedFetch{}
+	var runs atomic.Int32
+	release := make(chan struct{})
+	fn := func() snapshot { runs.Add(1); <-release; return snapshot{} }
+	plain := f.join("", fn)
+	var calls []*fetchCall
+	for i := 0; i < 50; i++ {
+		calls = append(calls, f.join(fmt.Sprintf("%064x", i), fn))
+	}
+	if n := len(f.cur); n != maxFlights {
+		t.Errorf("%d answers in the making, want %d", n, maxFlights)
+	}
+	if calls[len(calls)-1] != plain {
+		t.Error("past the bound a request should join the plain answer")
+	}
+	close(release)
+	for _, c := range calls {
+		<-c.done
+	}
+	if n := runs.Load(); n != maxFlights {
+		t.Errorf("%d fetches, want %d", n, maxFlights)
+	}
 }

@@ -599,11 +599,26 @@ type fetchCall struct {
 	snap snapshot
 }
 
+// maxFlights bounds the answers in the making at once: one per distinct
+// block hint, and a hint is whatever a page sends, so slow upstream answers
+// let them pile up behind the same locks (R-0312-02 7A). Past it a request
+// joins one already under way - the plain one when there is, else any - and
+// a page that wanted another block asks again at its next refresh.
+const maxFlights = 3
+
 func (f *sharedFetch) join(key string, fn func() snapshot) *fetchCall {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if c := f.cur[key]; c != nil {
 		return c
+	}
+	if len(f.cur) >= maxFlights {
+		if c := f.cur[""]; c != nil {
+			return c
+		}
+		for _, c := range f.cur {
+			return c
+		}
 	}
 	if f.cur == nil {
 		f.cur = map[string]*fetchCall{}
