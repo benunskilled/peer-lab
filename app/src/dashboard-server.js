@@ -694,6 +694,13 @@ function directionOf(address) {
 const HEIGHT_FRESH_MS = 10_000;
 const height = { value: null, at: 0, pending: null };
 function blockHeightNow() {
+  // A block recorded since the last ask is newer than the cache (review: the
+  // page went back one block for up to 10 s after the block event).
+  let recorded = null;
+  try {
+    recorded = (db.instance.prepare('SELECT block_height AS h FROM relay_race WHERE block_height IS NOT NULL ORDER BY id DESC LIMIT 1').get() || {}).h ?? null;
+  } catch { /* the cache answers alone */ }
+  if (recorded != null && (height.value == null || recorded > height.value)) height.at = 0;
   if (Date.now() - height.at < HEIGHT_FRESH_MS) return Promise.resolve(height.value);
   if (!height.pending) {
     height.pending = rpc.getBlockCount()
