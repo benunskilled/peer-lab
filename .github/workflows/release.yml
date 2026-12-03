@@ -56,7 +56,10 @@ jobs:
           platforms: linux/amd64,linux/arm64
           build-args: VERSION=${{ steps.version.outputs.value }}
           push: true
-          tags: ghcr.io/${{ github.repository_owner }}/peer-lab:${{ steps.version.outputs.value }}
+          # A candidate tag first: the version tag is only set once both
+          # architectures ran (below), so nothing that pulls X.Y.Z gets a
+          # build that failed its smoke test (R-0312-02).
+          tags: ghcr.io/${{ github.repository_owner }}/peer-lab:${{ steps.version.outputs.value }}-candidate
       # A signed statement that this digest was built here from this commit:
       #   gh attestation verify oci://ghcr.io/benunskilled/peer-lab:X.Y.Z --owner benunskilled
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
@@ -87,6 +90,21 @@ jobs:
             docker rm -f "$name"
             test "$ready" = 1
           done
+      # The same manifest, tagged: the digest must not change, or the store
+      # would pin something other than what was tested.
+      - name: Promote the tested digest to the version tag
+        env:
+          REPO: ghcr.io/${{ github.repository_owner }}/peer-lab
+          DIGEST: ${{ steps.image.outputs.digest }}
+          VERSION: ${{ steps.version.outputs.value }}
+        run: |
+          set -euo pipefail
+          docker buildx imagetools create --tag "$REPO:$VERSION" "$REPO@$DIGEST"
+          got=$(docker buildx imagetools inspect "$REPO:$VERSION" --format '{{json .Manifest}}' | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>console.log(JSON.parse(s).digest))")
+          if [ "$got" != "$DIGEST" ]; then
+            echo "::error::$REPO:$VERSION points to $got, the tested build is $DIGEST"
+            exit 1
+          fi
       - name: Print pinned reference for the store
         run: |
           echo "Pin this in every image: line of the store entry:"
