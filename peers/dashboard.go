@@ -98,10 +98,9 @@ type reconWindow struct {
 	Asked         int    `json:"asked"`
 	Full          int    `json:"full"`
 	AskedAvgBytes *int64 `json:"asked_avg_bytes,omitempty"`
-	// How much later a block came when Core had to ask, median against the
-	// blocks rebuilt from the mempool. Absent without Stratum Race or with
-	// too few of either.
-	AskedLaterMs *int64 `json:"asked_later_ms,omitempty"`
+	// What asking cost: one round trip to the peer that sent the block, its
+	// ping, median over the asked blocks. Absent with too few of them.
+	AskedPingMs *int64 `json:"asked_ping_ms,omitempty"`
 }
 
 type stratumEntry struct {
@@ -321,7 +320,7 @@ func (s *dashboardClient) latest(ctx context.Context, want string) *lastBlock {
 		ReconLast100  *struct {
 			Blocks, Mempool, Asked, Full int
 			AskedAvgBytes                *int64 `json:"askedAvgBytes"`
-			AskedLaterMs                 *int64 `json:"askedLaterMs"`
+			AskedPingMs                  *int64 `json:"askedPingMs"`
 		} `json:"reconLast100"`
 		RouteMedian *struct {
 			Blocks   int         `json:"blocks"`
@@ -378,15 +377,15 @@ func (s *dashboardClient) latest(ctx context.Context, want string) *lastBlock {
 	if m := got.RouteMedian; m != nil && m.Blocks > 0 {
 		med = &routeMedian{Blocks: m.Blocks, Core: m.Core, Peer: m.Peer, Template: m.Template, Own: m.Own, OwnLabel: m.OwnLabel, Tx: m.Tx}
 	}
-	window := func(blocks, mempool, asked, full int, avg, later *int64) *reconWindow {
+	window := func(blocks, mempool, asked, full int, avg, ping *int64) *reconWindow {
 		if blocks <= 0 {
 			return nil
 		}
-		return &reconWindow{Blocks: blocks, Mempool: mempool, Asked: asked, Full: full, AskedAvgBytes: avg, AskedLaterMs: later}
+		return &reconWindow{Blocks: blocks, Mempool: mempool, Asked: asked, Full: full, AskedAvgBytes: avg, AskedPingMs: ping}
 	}
 	var reconLast *reconWindow
 	if l := got.ReconLast100; l != nil {
-		reconLast = window(l.Blocks, l.Mempool, l.Asked, l.Full, l.AskedAvgBytes, l.AskedLaterMs)
+		reconLast = window(l.Blocks, l.Mempool, l.Asked, l.Full, l.AskedAvgBytes, l.AskedPingMs)
 	}
 	recon := ""
 	if got.Recon != nil {

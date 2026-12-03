@@ -330,30 +330,21 @@ function attributionHealth() {
   };
 }
 
-// How much later a block was when Core had to ask for missing transactions,
-// over the same blocks: how long after the first pool's job Core announced it
-// (Stratum Race), asked against rebuilt from the mempool, median against
-// median. Only with Stratum Race on and both kinds on at least
-// ASKED_LATER_MIN of the blocks; null otherwise.
-const ASKED_LATER_MIN = 20;
-function askedLater(n) {
-  const blocks = db.instance
-    .prepare(`SELECT block_hash AS hash, recon, detected_at AS at FROM relay_race ORDER BY detected_at DESC, id DESC LIMIT ?`)
-    .all(n);
-  // Found by its block as stratum-auto does (prevhash.canonical): a race's
-  // prevhash is stored in whichever byte order is lowest (review).
-  const race = db.instance.prepare(`SELECT created_at AS at FROM stratum_race WHERE prevhash = ?`);
-  const median = (xs) => { const v = xs.slice().sort((a, b) => a - b); const m = v.length >> 1; return v.length % 2 ? v[m] : (v[m - 1] + v[m]) / 2; };
-  const asked = [];
-  const mempool = [];
-  for (const b of blocks) {
-    if (b.recon !== 'asked' && b.recon !== 'mempool') continue;
-    const r = race.get(prevhash.canonical(b.hash));
-    if (!r) continue;
-    (b.recon === 'asked' ? asked : mempool).push(b.at - r.at);
-  }
-  if (asked.length < ASKED_LATER_MIN || mempool.length < ASKED_LATER_MIN) return null;
-  return Math.round(median(asked) - median(mempool));
+// What asking cost (03.12.2026): one more round trip to the peer that sent
+// the block - its ping, median over the asked blocks of the window. The time
+// such blocks came later than the others was mostly not that: asking happens
+// when the mempool is full, and those blocks are slower anyway (194 ms "later"
+// against a 12 ms ping on the node this was checked on). null with fewer than
+// ASKED_PING_MIN asked blocks with a ping.
+const ASKED_PING_MIN = 5;
+function askedPing(n) {
+  const pings = db.instance
+    .prepare(`SELECT first_ping_ms AS p FROM (SELECT recon, first_ping_ms FROM relay_race ORDER BY detected_at DESC, id DESC LIMIT ?)
+               WHERE recon = 'asked' AND first_ping_ms IS NOT NULL`)
+    .all(n).map((r) => r.p).sort((x, y) => x - y);
+  if (pings.length < ASKED_PING_MIN) return null;
+  const m = pings.length >> 1;
+  return Math.round(pings.length % 2 ? pings[m] : (pings[m - 1] + pings[m]) / 2);
 }
 
 // How the last hundred blocks were rebuilt (see lib/reconstruction.js), the
@@ -384,7 +375,7 @@ function reconstructionLast(n = ROUTE_MEDIAN_BLOCKS) {
   const value = r.blocks
     ? { blocks: r.blocks, mempool: r.mempool, asked: r.asked, full: r.full,
         askedAvgBytes: r.askedAvgBytes == null ? null : Math.round(r.askedAvgBytes),
-        askedLaterMs: askedLater(n) }
+        askedPingMs: askedPing(n) }
     : null;
   reconLastCache = { key, value };
   return value;

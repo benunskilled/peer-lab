@@ -274,12 +274,18 @@
     const tip = document.createElement("p");
     tip.className = "recon-tip";
     // How often, as a count: "45 of the last 100", not only a share (02.12.2026).
-    const later = last && last.asked_later_ms;
-    const asked = last && last.asked != null
-      ? `Core had to ask for missing transactions (getblocktxn) on ${last.asked.toLocaleString("en-US")} of the last ${last.blocks.toLocaleString("en-US")} blocks${later > 0 ? `, and those came about ${later.toLocaleString("en-US")} ms later (median)` : ""}. `
-      : "";
-    const cost = asked;
-    tip.append(cost + "Bitcoin Core keeps only 100 rejected or replaced transactions for rebuilding blocks by default (blockreconstructionextratxn). A larger value, e.g. 10000, can help: Bitcoin Node app \u2192 Settings \u2192 Advanced, add ");
+    // What asking cost here: one round trip to the peer that sent the block,
+    // its ping (03.12.2026) - not how much later such blocks came, which is
+    // mostly how full they are. This node's own numbers stand out.
+    const ping = last && last.asked_ping_ms;
+    const strong = (t) => { const b = document.createElement("b"); b.textContent = t; return b; };
+    if (last && last.asked != null) {
+      tip.append("Core had to ask for missing transactions (getblocktxn) on ", strong(`${last.asked.toLocaleString("en-US")} of the last ${last.blocks.toLocaleString("en-US")} blocks`));
+      // The ping and a little more: Core still checks what came back.
+      if (ping != null) tip.append(": each time one more round trip to the peer, a ping of about ", strong(`${ping.toLocaleString("en-US")} ms`), " here plus checking the missing transactions");
+      tip.append(". ");
+    }
+    tip.append("Bitcoin Core keeps only 100 rejected or replaced transactions for rebuilding blocks by default (blockreconstructionextratxn). A larger value, e.g. 10000, can help: Bitcoin Node app \u2192 Settings \u2192 Advanced, add ");
     const code = document.createElement("code");
     code.textContent = "blockreconstructionextratxn=10000";
     tip.append(code, ". Saving restarts Bitcoin Core.");
