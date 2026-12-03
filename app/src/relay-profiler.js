@@ -503,6 +503,28 @@ function ipcPoolRacing() {
   }
 }
 
+/**
+ * The block's write, tried again while the database is locked. Everything it
+ * stores was measured already and sits in memory, so a lock held past the
+ * 10-second busy timeout - the weekly VACUUM after a large prune rewrites the
+ * whole file under one (R-0312-02 3C) - no longer loses the block: it is
+ * written once the lock is gone, up to RECORD_RETRY.tries x waitMs later.
+ * Safe to repeat: a failed transaction left nothing, and the race row is
+ * INSERT OR IGNORE.
+ */
+const RECORD_RETRY = { tries: 30, waitMs: 10_000 };
+async function recordWithRetry(write, blockHash) {
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      return write();
+    } catch (err) {
+      if (!/^SQLITE_BUSY|^SQLITE_LOCKED/.test(String(err && err.code)) || attempt >= RECORD_RETRY.tries) throw err;
+      logger.warn('database locked - the block is written once it is free', { blockHash, attempt });
+      await new Promise((resolve) => setTimeout(resolve, RECORD_RETRY.waitMs));
+    }
+  }
+}
+
 const CATCHUP_TAIL_MS = 30 * 1000;
 let lastCatchUpAt = null;
 let lastHashblockAt = null;
@@ -603,7 +625,10 @@ async function handleHashBlock({ blockHash, detectedAtMs, t0 }) {
 
   let raceId;
   try {
-    raceId = recordRace({ blockHash, detectedAtMs, peers, height: header && Number.isInteger(header.height) ? header.height : null });
+    raceId = await recordWithRetry(
+      () => recordRace({ blockHash, detectedAtMs, peers, height: header && Number.isInteger(header.height) ? header.height : null }),
+      blockHash,
+    );
   } catch (err) {
     // A SQLite write failing here (a lock held past busy_timeout, a full
     // disk) must not become an unhandled rejection and end the process - the
@@ -713,5 +738,5 @@ function main() {
 if (require.main === module) main();
 
 module.exports = {
-  recordRace, handleHashBlock, poolsHaveJob, main, reconstructionOf, feeSummary, timing, takeStartSnapshot, attributePool, isCatchingUp, nearestLastBlockDeltaMs, firstPeerPingMs, firstPeerWasHb, FIRST_WINDOW_MS,
+  recordRace, handleHashBlock, poolsHaveJob, recordWithRetry, RECORD_RETRY, main, reconstructionOf, feeSummary, timing, takeStartSnapshot, attributePool, isCatchingUp, nearestLastBlockDeltaMs, firstPeerPingMs, firstPeerWasHb, FIRST_WINDOW_MS,
 };

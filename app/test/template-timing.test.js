@@ -232,3 +232,16 @@ test('asked late only once this Umbrel\'s pool has its job on this block', async
   assert.equal(templateCalls, 0);
   assert.equal(row(block(32)).tx, null);
 });
+
+test('a block measured while the database is locked is written once it is free', async () => {
+  relay.RECORD_RETRY.waitMs = 5;
+  let calls = 0;
+  const id = await relay.recordWithRetry(() => {
+    calls += 1;
+    if (calls < 3) throw Object.assign(new Error('database is locked'), { code: 'SQLITE_BUSY' });
+    return 42;
+  }, 'x');
+  assert.deepEqual([id, calls], [42, 3]);
+  // Any other error is not waited out.
+  await assert.rejects(relay.recordWithRetry(() => { throw Object.assign(new Error('disk full'), { code: 'SQLITE_FULL' }); }, 'x'), /disk full/);
+});
