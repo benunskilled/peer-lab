@@ -1882,7 +1882,7 @@ function renderAuto(s) {
   // The whole ranking starts folded for each finished run.
   if (s.state !== 'done') autoAllOpen = false;
   // The final's list stays as the reader left it, from the standing to the result.
-  if (s.state === 'off') autoFinalOpen = false;
+  if (s.state === 'off' || (s.state === 'running' && !s.final)) autoFinalOpen = false;
   const on = s.state !== 'off';
   const sec = document.getElementById('stratum-race');
   sec.classList.toggle('auto-on', on);
