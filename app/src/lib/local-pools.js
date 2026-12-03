@@ -24,7 +24,9 @@ const dns = require('dns');
  */
 const LOCAL_POOLS = [
   { key: 'gobrrr', label: 'GoBrrr', host: 'gobrrr-pool_ckpool_1', port: 3333 },
-  { key: 'bassin', label: 'Bassin', host: 'bassin_ckpool_1', port: 3333 },
+  // ipc: takes its work from Core over IPC when the Bitcoin Node app has it
+  // switched on (umbrel-apps bassin/docker-compose.yml, 03.12.2026).
+  { key: 'bassin', label: 'Bassin', host: 'bassin_ckpool_1', port: 3333, ipc: true },
   { key: 'public-pool', label: 'Public Pool', host: 'public-pool_server_1', port: 2018 },
   { key: 'datum', label: 'DATUM', host: 'datum_datum_1', port: 23334 },
   { key: 'pogolo', label: 'Pogolo', host: 'pogolo_pogolo_1', port: 5661 },

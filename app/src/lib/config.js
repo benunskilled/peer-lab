@@ -27,6 +27,8 @@ const zmqPort = pick(process.env.BITCOIN_ZMQ_HASHBLOCK_PORT, process.env.APP_BIT
 
 const dataDir = pick(process.env.DATA_DIR, '/data');
 const network = pick(process.env.BITCOIN_NETWORK, process.env.APP_BITCOIN_NETWORK, 'mainnet');
+// The Bitcoin Node app's IPC switch (its exports.sh), off unless set.
+const ipc = /^true$/i.test(pick(process.env.BITCOIN_IPC_ENABLED, process.env.APP_BITCOIN_IPC_ENABLED, 'false'));
 
 module.exports = {
   // The app's own app_proxy container on umbrelOS 1.x
@@ -40,6 +42,7 @@ module.exports = {
     rpcUser: bitcoinRpcUser,
     rpcPass: bitcoinRpcPass,
     network,
+    ipc,
     zmqHashBlockUrl: zmqExplicit || `tcp://${zmqHost.includes(':') && !zmqHost.startsWith('[') ? `[${zmqHost}]` : zmqHost}:${zmqPort}`,
   },
   sqlitePath: pick(process.env.SQLITE_PATH, `${dataDir}/sqlite/peerlab.db`),

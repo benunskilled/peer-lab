@@ -21,6 +21,7 @@ Apply shared settings consistently to the services that use them, then recreate 
 | `BITCOIN_NETWORK` / `APP_BITCOIN_NETWORK` | Which chain Core runs: `mainnet`, `testnet`, `signet` or `regtest` | `mainnet` |
 | `BITCOIN_ZMQ_HOST` / `APP_BITCOIN_NODE_IP` | ZMQ host, when it differs from the RPC host | RPC host |
 | `BITCOIN_ZMQ_HASHBLOCK_PORT` / `APP_BITCOIN_ZMQ_HASHBLOCK_PORT` | ZMQ `pubhashblock` port | `28334` |
+| `BITCOIN_IPC_ENABLED` / `APP_BITCOIN_IPC_ENABLED` | The Bitcoin Node app's IPC switch. When `true`, a pool app that takes its work over IPC (Bassin) gets no blockmintxfee advice | `false` |
 | `BITCOIN_ZMQ_HASHBLOCK_URL` | Full ZMQ URL, overriding host and port together | - |
 
 `BITCOIN_ZMQ_HASHBLOCK_URL` takes precedence over the ZMQ host and port settings. Without it, the ZMQ host is selected from `BITCOIN_ZMQ_HOST`, then `APP_BITCOIN_NODE_IP`, then the resolved RPC host.
