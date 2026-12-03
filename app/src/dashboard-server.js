@@ -692,20 +692,27 @@ function directionOf(address) {
 // once at a time, however many tabs poll (R-0312-02: each tab asked on every
 // poll). A failed ask keeps the last known height.
 const HEIGHT_FRESH_MS = 10_000;
-const height = { value: null, at: 0, pending: null };
+const height = { value: null, at: 0, pending: null, seenId: null };
+const HEIGHT_RETRY_MS = 3_000;
 function blockHeightNow() {
   // A block recorded since the last ask is newer than the cache (review: the
-  // page went back one block for up to 10 s after the block event).
-  let recorded = null;
+  // page went back one block for up to 10 s after the block event) - once per
+  // recorded block, not on every poll while Core's height is lower
+  // (R-0312-03).
+  let row = null;
   try {
-    recorded = (db.instance.prepare('SELECT block_height AS h FROM relay_race WHERE block_height IS NOT NULL ORDER BY id DESC LIMIT 1').get() || {}).h ?? null;
+    row = db.instance.prepare('SELECT id, block_height AS h FROM relay_race WHERE block_height IS NOT NULL ORDER BY id DESC LIMIT 1').get() || null;
   } catch { /* the cache answers alone */ }
-  if (recorded != null && (height.value == null || recorded > height.value)) height.at = 0;
+  if (row && row.id !== height.seenId) {
+    height.seenId = row.id;
+    if (height.value == null || row.h > height.value) height.at = 0;
+  }
   if (Date.now() - height.at < HEIGHT_FRESH_MS) return Promise.resolve(height.value);
   if (!height.pending) {
     height.pending = rpc.getBlockCount()
       .then((v) => { height.value = v; height.at = Date.now(); return v; })
-      .catch((err) => { logger.debug('getblockcount failed', { error: err.message }); return height.value; })
+      // A failed ask is tried again after a few seconds, not on every poll.
+      .catch((err) => { logger.debug('getblockcount failed', { error: err.message }); height.at = Date.now() - HEIGHT_FRESH_MS + HEIGHT_RETRY_MS; return height.value; })
       .finally(() => { height.pending = null; });
   }
   return height.pending;
