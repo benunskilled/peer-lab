@@ -1458,13 +1458,9 @@ function feeAdviceHtml(a) {
   return at < 0 ? body + lower : body.slice(0, at) + lower + body.slice(at);
 }
 function feeAdviceBody(a) {
-  const where = 'Set it in the Bitcoin Node app: Settings → Optimization → <i>Minimum Transaction Fee for Block Templates</i>. Saving restarts Bitcoin Core.';
   const name = escapeHtml(a.label);
   const n = (x) => Number(x).toLocaleString('en-US');
   if (a.state === 'ok') {
-    // bitcoin.conf counts in BTC per 1000 vB (review): 0.15 sat/vB written
-    // there as 0.15 would be 15,000 sat/vB, a block without transactions.
-    const conf = (r) => (r / 1e5).toFixed(8).replace(/0+$/, '');
     // Outside only the trade, cost against gain, in round numbers - they are
     // estimates; the exact ones and every word behind them in the fold, the
     // reader decides (03.12.2026).
@@ -1479,7 +1475,7 @@ function feeAdviceBody(a) {
       </div>
       <p class="hint">${breakEven ? `Pays off if ${name} really gets new work at least ~${round(breakEven)} ms sooner. ` : ''}The ~${round(a.savedMs)} ms is an estimate, not measured yet. Your call.</p>
       ${feeNumbersHtml(a, `<p class="hint">It leaves out about ${n(a.tx - a.bestTx)} cheap transactions (under ${satVb(a.best)} sat/vB). The time saved is estimated from the template sizes of the last ${n(a.blocks)} blocks.</p>
-      <p class="hint">${where} In bitcoin.conf the unit is BTC/kvB: <code>blockmintxfee=${conf(a.best)}</code> for ${satVb(a.best)} sat/vB.</p>`)}`;
+      <p class="hint">Set it in the Bitcoin Node app: Settings → Optimization → blockmintxfee enter ${satVb(a.best)}. Saving restarts Bitcoin Core.</p>`)}`;
   }
   if (a.state === 'keep') return `<p><b>Minimum fee for ${name} (blockmintxfee):</b> a higher one would not help now. ${a.why === 'small' ? 'It would save too little time to be worth restarting Bitcoin Core.' : 'The time it saves is worth less than the fees it leaves out.'}</p>
     <p class="hint">From the last ${n(a.blocks)} blocks.</p>
