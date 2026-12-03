@@ -1771,15 +1771,26 @@ details.card.panel summary::before { margin: 0 2px 0 1px; width: 6px; height: 6p
 .auto-top .at-firsts::before { content: " · "; }
 .auto-top .at-group:not(:empty)::before { content: " · "; }
 .auto-top:not(.at-all) .at-more { display: none; }
-/* Wide: one line per pool, each part in its own column (03.12.2026). */
+/* Wide: one line per pool, each part in its own column (03.12.2026). After
+   a final there is one more ("in its group"), so that needs more room
+   before the line form starts (review: the server got squeezed). */
 @container (min-width: 720px) {
-  .auto-top li { margin: 2px 0; }
-  .auto-top .at-row { display: grid; grid-template-columns: minmax(0, 15em) 10em 8em 9em minmax(0, 1fr); align-items: baseline; gap: 0 14px; }
-  .auto-top .at-group:not(:empty)::before { content: none; }
-  .auto-top .at-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .auto-top .at-behind { margin-left: 0; text-align: right; }
-  .auto-top .at-firsts::before { content: none; }
-  .auto-top .auto-connect { margin: 0; flex-wrap: nowrap; }
+  .auto-top:not(.at-final) li { margin: 2px 0; }
+  .auto-top:not(.at-final) .at-row { display: grid; grid-template-columns: minmax(0, 15em) 10em 8em minmax(0, 1fr); align-items: baseline; gap: 0 14px; }
+  .auto-top:not(.at-final) .at-group { display: none; }
+  .auto-top:not(.at-final) .at-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .auto-top:not(.at-final) .at-behind { margin-left: 0; text-align: right; }
+  .auto-top:not(.at-final) .at-firsts::before { content: none; }
+  .auto-top:not(.at-final) .auto-connect { margin: 0; flex-wrap: nowrap; }
+}
+@container (min-width: 900px) {
+  .auto-top.at-final li { margin: 2px 0; }
+  .auto-top.at-final .at-row { display: grid; grid-template-columns: minmax(0, 15em) 10em 8em 9em minmax(0, 1fr); align-items: baseline; gap: 0 14px; }
+  .auto-top.at-final .at-group:not(:empty)::before { content: none; }
+  .auto-top.at-final .at-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .auto-top.at-final .at-behind { margin-left: 0; text-align: right; }
+  .auto-top.at-final .at-firsts::before { content: none; }
+  .auto-top.at-final .auto-connect { margin: 0; flex-wrap: nowrap; }
 }
 
 /* Past the first five, the pool table's rows wait behind "Show all". */

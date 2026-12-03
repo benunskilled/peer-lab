@@ -1919,7 +1919,7 @@ function renderAuto(s) {
     // first five in view, the rest one click away (03.12.2026). Beside each,
     // where it stood in its group: who moved up, who fell back.
     const shown = finalists ? inFinal : s.fastest;
-    const group = (p) => (finalists ? `<span class="at-group hint">${fmtMs(p.firstMs)} in its group</span>` : '<span class="at-group"></span>');
+    const group = (p) => (finalists ? `<span class="at-group hint">${fmtMs(p.firstMs)} in its group</span>` : '');
     const list = shown.map((p, i) => `<li${finalists && i >= 5 ? ' class="at-more"' : ''}><div class="at-row"><span class="at-name">${pickFlag(p.country)} ${escapeHtml(p.name)}</span>${behind(p)}${group(p)}${connect(p)}</div></li>`).join('');
     // Every pool tested, in the same order (R-2911-01): behind the first job,
     // how often first, how many of its 10 blocks it answered and, with a
@@ -1943,7 +1943,7 @@ function renderAuto(s) {
       ${head}
       ${(() => { const a = feeAdviceInReport(); return a ? `<div class="fee-advice auto-fee">${feeAdviceHtml(a)}</div>` : ''; })()}
       ${finalists ? `<p class="auto-sub">Final · the fastest ${finalists} head to head on the same ${s.finalBlocks} blocks</p>` : '<p class="auto-sub">Fastest for your node</p>'}
-      <ol class="auto-top${autoFinalOpen ? ' at-all' : ''}">${list}</ol>
+      <ol class="auto-top${finalists ? ' at-final' : ''}${autoFinalOpen ? ' at-all' : ''}">${list}</ol>
       ${finalists > 5 ? `<button type="button" class="link" data-action="final-all">${autoFinalOpen ? 'Show top 5 only' : `Show all ${finalists} in the final`}</button>` : ''}
       ${all}
       <div class="auto-btns"><button type="button" data-action="auto-use">Use these</button><button type="button" class="secondary" data-action="auto-again">Run again</button></div>`;
