@@ -159,7 +159,7 @@ function routeMedian(limit = ROUTE_MEDIAN_BLOCKS) {
   // land after the block itself - so the key follows those too, or the
   // newest block stayed out of the median until the next one came.
   const head = db.instance
-    .prepare(`SELECT id, template_ms IS NOT NULL AS t, first_ping_ms IS NOT NULL AS p, recon AS r,
+    .prepare(`SELECT id, (template_ms IS NOT NULL) + 2 * (template_tx IS NOT NULL) AS t, first_ping_ms IS NOT NULL AS p, recon AS r,
                      (SELECT MAX(rowid) FROM stratum_observation) AS obs,
                      -- A block written late (older detected_at, higher id) changes this.
                      (SELECT MAX(id) FROM relay_race) AS maxId
@@ -191,7 +191,9 @@ function routeMedian(limit = ROUTE_MEDIAN_BLOCKS) {
     core.push(c);
     if (r.firstPingMs != null) peer.push(c - r.firstPingMs * hopPings(r.firstHb, r.recon));
     if (r.templateMs != null) template.push(c + r.templateMs);
-    if (r.templateTx != null) tx.push(r.templateTx);
+    // Its size from the same blocks as its time: three in four are read
+    // later and untimed (relay-profiler templateLate).
+    if (r.templateMs != null && r.templateTx != null) tx.push(r.templateTx);
     for (const e of race.entries) {
       if (!e.own || e.latencyMs == null) continue;
       const k = `${e.host}:${e.port}`;

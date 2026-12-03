@@ -445,7 +445,9 @@
     if (b.template_ms != null) {
       stops.push({ kind: "tpl", t: s.core_ms + b.template_ms, name: "Template", sub: ["ready in Core"], tx: b.template_tx });
     }
-    if (own) stops.push({ kind: "own", t: own.latency_ms, name: own.label, sub: ["your job"] });
+    // Three blocks in four have their template read later, untimed (relay
+    // profiler): no Template stop then, but the job stretch keeps its size.
+    if (own) stops.push({ kind: "own", t: own.latency_ms, name: own.label, sub: ["your job"], ...(b.template_ms == null && b.template_tx != null ? { tplTx: b.template_tx } : {}) });
     for (const st of stops) if (typeof st.sub === "string") st.sub = [st.sub];
     return byTime(stops);
   }
