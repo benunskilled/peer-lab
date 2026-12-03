@@ -26,7 +26,8 @@ const processGuard = require('./lib/process-guard');
 const hashblock = require('./lib/hashblock-subscriber');
 const poolId = require('./lib/pool-id');
 const stratumRace = require('./lib/stratum-race-toggle');
-const { LOCAL_POOLS } = require('./lib/local-pools');
+const { LOCAL_POOLS, canUseIpc } = require('./lib/local-pools');
+const { isLocalHost } = require('./lib/stratum-auto');
 const reconstruction = require('./lib/reconstruction');
 const templateFees = require('./lib/template-fees');
 const logger = require('./lib/logger').make('relay-profiler');
@@ -308,11 +309,16 @@ async function catchUpAttribution() {
  * compares each peer's last_block against the instant of the ZMQ event, both
  * fixed before either call returns.
  */
-function timeTemplate(detectedAtMs) {
+function timeTemplate(detectedAtMs, late = false) {
   // Each transaction's fee and weight, read as the reply goes past: what a
   // higher blockmintxfee would have left in it (lib/template-fees.js).
   const scan = templateFees.scanner();
-  return rpc
+  // A pool on IPC gets its own template from Core, not the one getblocktemplate
+  // keeps for a few seconds: asked at the same moment, Core would build two
+  // and the pool would wait for this one. Then asked once the pool has its
+  // job, for the fees only - the time would not be the pool's (03.12.2026).
+  const start = late ? new Promise((resolve) => setTimeout(resolve, timing.ipcLateMs)) : Promise.resolve();
+  return start.then(() => rpc
     // Signet's own rule too: Core refuses a signet template without it.
     .timeCall('getblocktemplate', [{ rules: config.bitcoin.network === 'signet' ? ['segwit', 'signet'] : ['segwit'] }], { timeoutMs: 30000, count: '"txid"', onChunk: scan.feed })
     // How many transactions went into it: a pool spends time on every one, so
@@ -321,13 +327,13 @@ function timeTemplate(detectedAtMs) {
     // compete for the CPU with Core and the local pool while the pool is
     // still building the job that is being timed.
     .then(({ count }) => {
-      const ms = Date.now() - detectedAtMs;
+      const ms = late ? null : Date.now() - detectedAtMs;
       return new Promise((resolve) => setTimeout(() => resolve({ ms, tx: count, fees: feeSummary(scan.txs(), count) }), FEES_AFTER_MS));
     })
     .catch((err) => {
       logger.warn('block template timing failed (non-critical)', { error: err.message });
       return null;
-    });
+    }));
 }
 
 /**
@@ -366,7 +372,7 @@ const FEES_AFTER_MS = 1000;
 // the block, not with the template: the setting only changes when Core
 // restarts, and by then even a slow node's pool has sent its job.
 // Tests shorten it.
-const timing = { minFeeAfterMs: 5_000 };
+const timing = { minFeeAfterMs: 5_000, ipcLateMs: 3_000 };
 function minFee() {
   return rpc.getMiningInfo()
     .then((info) => {
@@ -398,11 +404,25 @@ const LOCAL_HOSTS = LOCAL_POOLS.map((p) => p.host);
 function templateWanted() {
   try {
     if (!stratumRace.isEnabled()) return false;
-    return Boolean(db.instance
+    if (db.instance
       .prepare(`SELECT 1 FROM stratum_pool WHERE enabled = 1 AND lower(host) IN (${LOCAL_HOSTS.map(() => '?').join(', ')}) LIMIT 1`)
-      .get(...LOCAL_HOSTS));
+      .get(...LOCAL_HOSTS)) return true;
+    // Bassin added by hand under the Umbrel's address (local-pools canUseIpc).
+    return db.instance.prepare('SELECT host, port FROM stratum_pool WHERE enabled = 1').all().some((p) => canUseIpc(p, isLocalHost));
   } catch (err) {
     logger.debug('could not read the Stratum Race switch or pools', { error: err.message });
+    return false;
+  }
+}
+
+// With the Bitcoin Node app's IPC switched on and a pool in the race that can
+// use it (Bassin), the template is asked for late (timeTemplate).
+function ipcPoolRacing() {
+  if (!config.bitcoin.ipc) return false;
+  try {
+    return db.instance.prepare('SELECT host, port FROM stratum_pool WHERE enabled = 1').all().some((p) => canUseIpc(p, isLocalHost));
+  } catch (err) {
+    logger.debug('could not read the pools', { error: err.message });
     return false;
   }
 }
@@ -457,7 +477,7 @@ async function handleHashBlock({ blockHash, detectedAtMs, t0 }) {
   const inCatchUp = (lastCatchUpAt != null && detectedAtMs - lastCatchUpAt < CATCHUP_TAIL_MS)
     || (lastHashblockAt != null && detectedAtMs - lastHashblockAt < 5000);
   lastHashblockAt = detectedAtMs;
-  const template = !inCatchUp && templateWanted() ? timeTemplate(detectedAtMs) : Promise.resolve(null);
+  const template = !inCatchUp && templateWanted() ? timeTemplate(detectedAtMs, ipcPoolRacing()) : Promise.resolve(null);
   let peers;
   let chain;
   let header;

@@ -1484,7 +1484,6 @@ function feeAdviceBody(a) {
   if (a.state === 'keep') return `<p><b>Minimum fee for ${name} (blockmintxfee):</b> a higher one would not help now. ${a.why === 'small' ? 'It would save too little time to be worth restarting Bitcoin Core.' : 'The time it saves is worth less than the fees it leaves out.'}</p>
     <p class="hint">From the last ${n(a.blocks)} blocks.</p>
     ${feeNumbersHtml(a)}`;
-  if (a.state === 'ipc') return `<p class="hint">No blockmintxfee advice for ${name}: ${name} gets its work over IPC, so this can't be estimated.</p>`;
   if (a.state === 'sizes') return `<p class="hint">No blockmintxfee advice for ${name} yet: the templates of the last ${n(a.blocks)} blocks were all about the same size, so it cannot tell yet what fewer transactions would save.</p>`;
   // A block every ten minutes or so: what is left, roughly.
   return `<p class="hint">blockmintxfee advice for ${name}: collecting data, ${n(a.blocks)} of ${n(a.need)} blocks (about ${fmtLong(Math.max(1, a.need - a.blocks) * 600000)} left).</p>`;

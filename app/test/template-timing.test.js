@@ -92,6 +92,27 @@ test('with Stratum Race on and a local pool app, the template is timed as before
   assert.equal(minfee(), 0.15);
 });
 
+test('with IPC on and Bassin in the race, the template is asked late, for the fees only', async () => {
+  // Bassin then gets its own template from Core; asked at once, Core would
+  // build two and Bassin would wait for this one.
+  const config = require('../src/lib/config');
+  stratumRace.setEnabled(true);
+  db.instance.prepare(`INSERT INTO stratum_pool (label, host, port, enabled, created_at) VALUES ('Bassin', 'bassin_ckpool_1', 3333, 1, ?) ON CONFLICT(host, port) DO UPDATE SET enabled = 1`).run(now);
+  config.bitcoin.ipc = true;
+  relay.timing.ipcLateMs = 30;
+  try {
+    templateCalls = 0;
+    await relay.handleHashBlock(block(7));
+    const row = () => db.instance.prepare('SELECT template_ms AS ms, template_tx AS tx, template_fees AS f FROM relay_race WHERE block_hash = ?').get(block(7).blockHash);
+    assert.ok(await until(() => row().tx != null), 'the template is still read');
+    assert.equal(row().ms, null, 'but its time is not the pool\'s, so none is stored');
+    assert.ok(row().f, 'the fees are there for the advice');
+  } finally {
+    config.bitcoin.ipc = false;
+    db.instance.prepare(`UPDATE stratum_pool SET enabled = 0 WHERE host = 'bassin_ckpool_1'`).run();
+  }
+});
+
 test('a template whose transactions could not all be read gets no fee summary', () => {
   assert.equal(relay.feeSummary([{ fee: 1, vsize: 1, deps: [] }], 2), null);
   assert.equal(relay.feeSummary([], 0), null);

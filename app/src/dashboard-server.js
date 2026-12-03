@@ -1118,10 +1118,7 @@ const routes = {
   'GET /api/pools/fee-advice': async (req, res, url) => {
     const own = db.instance.prepare(`SELECT id, label, host FROM stratum_pool WHERE enabled = 1`).all()
       .filter((p) => stratumAuto.isLocalHost(p.host));
-    // A pool that takes its work over IPC does not wait for getblocktemplate,
-    // the time this measures: no advice for it then (R-0312-01).
-    const overIpc = (host) => config.bitcoin.ipc && localPools.LOCAL_POOLS.some((l) => l.ipc && l.host.toLowerCase() === String(host).toLowerCase());
-    return sendJson(res, 200, own.map((p) => ({ id: p.id, label: p.label, ...(overIpc(p.host) ? { state: 'ipc' } : feeAdvice.forPool(db.instance, p.id)) })));
+    return sendJson(res, 200, own.map((p) => ({ id: p.id, label: p.label, ...feeAdvice.forPool(db.instance, p.id) })));
   },
 
   'GET /api/pools': async (req, res, url) => {
