@@ -697,8 +697,7 @@ function statusNow() {
   const running = s.state === 'running';
   const races = running ? coreRaces({ since: s.startedAt }) : [];
   const ownMs = running ? ownScore(s.ownId, races) : s.ownMs ?? null;
-  // The local pool behind the first job, over the whole run so far: what each
-  // pool's own number is held against for "vs yours".
+  // The local pool behind the first job, over the whole run so far.
   const ownFirstMs = running ? behindFirstOn(s.ownId, races) : s.ownFirstMs ?? null;
   const ownRow = s.ownId != null ? db.instance.prepare('SELECT id, label FROM stratum_pool WHERE id = ?').get(s.ownId) : null;
   // A local pool that has not sent a job in the run (paused, down) is no
@@ -731,6 +730,8 @@ function statusNow() {
     }
     const entry = catalog.find(e.host, e.port);
     let st = { blocks: e.blocks, misses: e.misses, reports: e.reports, scoreMs: e.score_ms, firstMs: e.first_ms, firsts: e.firsts };
+    // "vs yours" block by block, as saved from its test blocks (vsOwnOn).
+    let vs = e.vs_own_ms;
     // In the final, or after it: its numbers there (so far).
     const fin = e.status === 'final'
       ? { finalMs: finalBehind(e.pool_id, finalSoFar), finalFirsts: firstsOn(e.pool_id, finalSoFar), finalBlocks: finalSoFar.length,
@@ -742,9 +743,15 @@ function statusNow() {
       st = statsOn(e.pool_id, mine);
       st.firstMs = behindFirstOn(e.pool_id, mine);
       st.firsts = firstsOn(e.pool_id, mine);
+      vs = vsOwnOn(e.pool_id, s.ownId, mine).vsOwnMs;
       left.push(SCREEN_BLOCKS - st.blocks);
     }
-    const vsOwnMs = own && st.firstMs != null && ownFirstMs != null ? st.firstMs - ownFirstMs : null;
+    // Only on the blocks both raced (R-0312-03 C, 03.12.2026): the pool's mean
+    // held against the local pool's over the whole run compared different
+    // blocks, and a pool behind yours on every block it raced could show as
+    // ahead. It can now disagree with the ranking's order, which is behind
+    // the first job; the number is true for the pool it stands next to.
+    const vsOwnMs = own && vs != null ? vs : null;
     pools.push({
       id: e.status === 'done' ? null : e.pool_id,
       name: entry ? entry.name : e.host,

@@ -271,10 +271,12 @@ test('review: no Core announcements, ranking behind the first job, "Use these" w
   ins.run(list[2].host, list[2].port, 'done', 400, 10, 0, 6);
   ins.run(list[3].host, list[3].port, 'done', 500, 10, 0, 9);
   const s = auto.status();
-  assert.equal(s.rank, 4, 'three ahead of yours behind the first job');
-  assert.equal(s.faster, 3);
+  // "vs yours" on the blocks both raced, as saved (03.12.2026): one well
+  // ahead, three about even - the order of the ranking stays behind the first.
+  assert.equal(s.rank, 2, 'one ahead of yours on the blocks both raced');
+  assert.equal(s.faster, 1);
   assert.equal(s.slower, 0);
-  assert.equal(s.even, 1);
+  assert.equal(s.even, 3);
   assert.deepEqual(s.fastest.map((p) => p.name), [list[3].name, list[2].name, list[1].name, list[0].name]);
   // The winner's server for the copy line in the card.
   assert.deepEqual([s.fastest[0].host, s.fastest[0].port], [list[3].host, list[3].port]);
@@ -476,8 +478,10 @@ test('ranked behind the first job of each block: a slow local pool no longer fla
   assert.equal(pa.firsts, 0);
   // Yours over the whole run: (10 x 700 + 10 x 50) / 20 = 375 behind the first.
   assert.equal(s.own.firstMs, 375);
-  assert.equal(pb.vsOwnMs, -375);
-  assert.equal(pa.vsOwnMs, -175);
+  // "vs yours" on the blocks both raced, as saved: a really was 500 ms ahead
+  // of yours on its blocks, b 50 (03.12.2026).
+  assert.equal(pb.vsOwnMs, -50);
+  assert.equal(pa.vsOwnMs, -500);
   assert.equal(s.rank, 3);
   // Worked out once and kept.
   assert.equal(db.instance.prepare('SELECT first_ms FROM stratum_auto_pool WHERE pool_id = ?').get(b).first_ms, 0);
