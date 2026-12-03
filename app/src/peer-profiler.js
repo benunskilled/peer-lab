@@ -328,6 +328,10 @@ async function pollOnce() {
     }
   }
   if (coreRestarted({ ok: true, uptime })) restoreAfterCoreRestart();
+  // Slot Fill's next pass starts from this list (peer-rotation notePeers).
+  // Only once Core has answered this poll: a copy while Core is down would
+  // make every manual peer look gone.
+  peerRotation.notePeers(peers, atMs);
   // Traffic rides on the same poll: getnettotals is one small call.
   try {
     traffic.record({ totals: await rpc.call('getnettotals') });

@@ -2244,3 +2244,21 @@ test('a candidate padlocked while the pass was adding stays when the pass takes 
     db.instance.prepare('DELETE FROM trusted_peer WHERE address = ?').run(address);
   }
 });
+
+// The profiler's 15-second poll read the peers a moment ago, in the same
+// process: a pass starts from that list, not from a second getpeerinfo - but
+// never from one read before the last pass ended (R-0312-02).
+test('a pass starts from the poll\'s fresh peer list, never from one older than the last pass', async () => {
+  peerRotation.setEnabled(true);
+  await peerRotation.tick(); // a pass ends now: lists from before are spent
+  rpc.getPeerInfo.mock.resetCalls();
+  peerRotation.notePeers([], Date.now() - 60_000);
+  await peerRotation.tick();
+  assert.equal(rpc.getPeerInfo.mock.callCount(), 1, 'a list from before the last pass: Core is asked');
+  await new Promise((r) => setTimeout(r, 5));
+  rpc.getPeerInfo.mock.resetCalls();
+  peerRotation.notePeers([], Date.now());
+  await peerRotation.tick();
+  assert.equal(rpc.getPeerInfo.mock.callCount(), 0, 'the poll\'s list, read after it: not asked again');
+  peerRotation.setEnabled(false);
+});

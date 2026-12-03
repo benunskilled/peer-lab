@@ -140,12 +140,30 @@ async function settleOnSwitchOff() {
 // candidate on trial.
 let running = false;
 
+// The peer list the profiler's 15-second poll just read, in this same process
+// (notePeers): a pass starts from it instead of asking Core again (R-0312-02).
+// Only a list read after the last pass ended - one from before would still
+// show a peer that pass removed, or miss one it added - and at most
+// SHARED_MAX_AGE_MS old. Within a pass, after a peer went, Core is asked
+// itself as before.
+const SHARED_MAX_AGE_MS = 30 * 1000;
+let shared = null;
+let lastPassEnd = 0;
+function notePeers(peers, atMs) {
+  if (Array.isArray(peers) && Number.isFinite(atMs)) shared = { peers: peers.slice(), atMs };
+}
+function sharedPeers(now = Date.now()) {
+  if (!shared || shared.atMs <= lastPassEnd || now - shared.atMs > SHARED_MAX_AGE_MS) return null;
+  return shared.peers;
+}
+
 async function tick({ quick = false } = {}) {
   if (running) return { enabled: isEnabled(), retired: 0, started: 0, confirmed: 0, reverted: 0 };
   running = true;
   try {
     return await pass({ quick });
   } finally {
+    lastPassEnd = Date.now();
     running = false;
   }
 }
@@ -234,7 +252,8 @@ async function pass({ quick = false } = {}) {
   let peers;
   let chain;
   try {
-    [peers, chain] = await Promise.all([rpc.getPeerInfo(), rpc.getBlockchainInfo()]);
+    const copy = sharedPeers();
+    [peers, chain] = await Promise.all([copy ? Promise.resolve(copy) : rpc.getPeerInfo(), rpc.getBlockchainInfo()]);
   } catch (err) {
     logger.debug('slot fill: Core not answering, skipping this pass', { error: err.message });
     clock.coreDown();
@@ -413,4 +432,5 @@ module.exports = {
   tick,
   freedByHand,
   wantsPass,
+  notePeers,
 };
