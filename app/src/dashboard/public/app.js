@@ -1471,7 +1471,7 @@ function feeAdviceBody(a) {
     const round = (x) => { const step = 10 ** Math.max(0, Math.floor(Math.log10(Math.abs(x) || 1)) - 1); return n(Math.round(x / step) * step); };
     // The gain the time must at least bring for the fees left out: not hung on
     // the estimate, the one number that holds either way (R-0312-01).
-    const breakEven = a.secondSats > 0 ? (a.lostSats / a.secondSats) * 1000 : null;
+    const breakEven = a.secondSats > 0 && a.lostSats / a.secondSats >= 0.001 ? (a.lostSats / a.secondSats) * 1000 : null;
     return `<p><b>blockmintxfee for ${name}: ${satVb(a.best)} sat/vB is worth a try</b></p>
       <div class="fee-tiles">
         <div class="fee-tile fee-cost"><span class="fee-tile-label">Cost</span><span class="fee-tile-value">~${round(a.lostSats)} sat</span><span class="fee-tile-sub">fees per block</span></div>

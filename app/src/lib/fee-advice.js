@@ -93,7 +93,7 @@ function advise(rows) {
   const mean = (xs) => xs.reduce((s, x) => s + x, 0) / xs.length;
   // Averaged block by block, like the gain (review): the ms shown and the
   // sats they are worth come from the same blocks.
-  const savedAt = (i) => Math.round(mean(use.map((r) => lag(r.fees[0][1]) - lag(r.fees[i][1]))));
+  const savedAt = (i) => Math.round(mean(use.map((r) => Math.max(0, lag(r.fees[0][1])) - Math.max(0, lag(r.fees[i][1])))));
   const savedMs = savedAt(best);
   // All the numbers behind it, so the reader can follow it and decide
   // (03.12.2026), per block and on average: the fees a rate leaves out, and
