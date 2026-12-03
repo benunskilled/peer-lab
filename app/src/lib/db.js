@@ -272,7 +272,7 @@ CREATE TABLE IF NOT EXISTS stratum_auto_pool (
   host TEXT NOT NULL,
   port INTEGER NOT NULL,
   pool_id INTEGER,
-  status TEXT NOT NULL,          -- queued | probe | done
+  status TEXT NOT NULL,          -- queued | probe | final | done
   pos INTEGER NOT NULL DEFAULT 0,
   joined_at INTEGER,
   ended_at INTEGER,
@@ -454,6 +454,10 @@ function addLaterColumns() {
   addColumn('relay_race', 'template_minfee', 'REAL');
   addColumn('stratum_auto_pool', 'first_ms', 'REAL');
   addColumn('stratum_auto_pool', 'firsts', 'INTEGER');
+  // The final: the fastest ten head to head on the same blocks (03.12.2026).
+  addColumn('stratum_auto_pool', 'final_ms', 'REAL');
+  addColumn('stratum_auto_pool', 'final_firsts', 'INTEGER');
+  addColumn('stratum_auto_pool', 'final_blocks', 'INTEGER');
   // The blockmintxfee advice reads the latest blocks with fees (fee-advice.js):
   // without this, every block of a long history before them is walked first.
   db.exec(`CREATE INDEX IF NOT EXISTS idx_relay_race_fees ON relay_race(id) WHERE template_fees IS NOT NULL`);

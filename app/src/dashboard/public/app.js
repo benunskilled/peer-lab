@@ -1875,7 +1875,11 @@ function renderAuto(s) {
     const lead = s.fastest[0];
     const where = own && s.of > 1 ? ` So far ${own} is <b>#${s.rank}</b> of ${s.of}.`
       : !own && lead ? ` Fastest so far: <b>${escapeHtml(lead.name)}</b>.` : '';
-    html = `<div class="auto-head"><b>Testing ${KIND_WORD[s.kind] || ''}pools${s.onTrial ? ` · ${s.onTrial} on trial` : ''} · ${s.tested} of ${s.total} done</b><span class="hint">about ${fmtLong(s.remainingMs)} left</span></div>
+    // The final (03.12.2026): the fastest race once more, on the same blocks.
+    const title = s.final
+      ? `Final · the fastest ${s.final.pools} head to head · block ${s.final.blocks} of ${s.final.of}`
+      : `Testing ${KIND_WORD[s.kind] || ''}pools${s.onTrial ? ` · ${s.onTrial} on trial` : ''} · ${s.tested} of ${s.total} done`;
+    html = `<div class="auto-head"><b>${title}</b><span class="hint">about ${fmtLong(s.remainingMs)} left</span></div>
       <progress max="${s.blocksTotal || s.total}" value="${s.blocksTotal ? s.blocksDone : s.tested}"></progress>
       <p class="hint">Watching only: the pools change by themselves.${where}</p>
       ${s.coreSilent ? '<p class="hint"><b>Waiting for Core:</b> the last blocks have no announcement from your node\'s Core (ZMQ) on record, and the test is timed on it.</p>' : ''}`;
@@ -1887,7 +1891,11 @@ function renderAuto(s) {
       : `<p class="hint">No local pool to compare with: ranked by how far behind the first job for each block each pool's job came.${s.silent ? ` ${s.silent} pools never sent work.` : ''}</p>`;
     // Behind the first job of the same block (02.12.2026): what the ranking is.
     // Two parts, so a wide screen can set them as columns (03.12.2026).
-    const behind = (p) => `<span class="at-behind hint">${fmtMs(p.firstMs)} behind the first</span><span class="at-firsts hint">first on ${p.firsts ?? 0} of ${p.blocks ?? 0}</span>`;
+    // A finalist by its numbers from the final, all on the same blocks.
+    const behind = (p) => (p.finalMs != null
+      ? `<span class="at-behind hint">${fmtMs(p.finalMs)} behind the first</span><span class="at-firsts hint">first on ${p.finalFirsts ?? 0} of ${p.finalBlocks ?? 0}</span>`
+      : `<span class="at-behind hint">${fmtMs(p.firstMs)} behind the first</span><span class="at-firsts hint">first on ${p.firsts ?? 0} of ${p.blocks ?? 0}</span>`);
+    const finalists = (s.ranking || []).filter((p) => p.finalMs != null).length;
     // Each of the five's address to copy into a miner (02.12.2026): the pool's
     // own page tells the username, the address is the one that was measured.
     const url = (p) => `stratum+tcp://${p.host}:${p.port}`;
@@ -1914,6 +1922,7 @@ function renderAuto(s) {
       ${head}
       ${(() => { const a = feeAdviceInReport(); return a ? `<div class="fee-advice auto-fee">${feeAdviceHtml(a)}</div>` : ''; })()}
       <p class="auto-sub">Fastest for your node</p>
+      ${finalists ? `<p class="hint">From the final: the fastest ${finalists} raced each other on the same ${s.finalBlocks} blocks.</p>` : ''}
       <ol class="auto-top">${list}</ol>
       ${all}
       <div class="auto-btns"><button type="button" data-action="auto-use">Use these</button><button type="button" class="secondary" data-action="auto-again">Run again</button></div>`;

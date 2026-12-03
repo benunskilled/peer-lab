@@ -47,6 +47,14 @@ const MAX_RACING = 20;
 // agreed on 2 of the top five). Half the run for the same answer; the
 // fastest then go on racing, where their order settles.
 const SCREEN_BLOCKS = 10;
+// The final (03.12.2026): the groups race at different times, so "behind the
+// first" only compares a pool with its own group - two pools first on all of
+// their blocks were never measured against each other. At the end the
+// fastest fifteen - a full group, as many as race at once - race once more,
+// all on the same blocks, and that decides their order. As many blocks as
+// each had alone.
+const FINAL_POOLS = 15;
+const FINAL_BLOCKS = SCREEN_BLOCKS;
 const EVEN_MS = 50;
 // A pool just switched in needs a moment to connect and get its first job;
 // a block inside that moment is not its chance yet. Three minutes: a connect
@@ -386,6 +394,10 @@ function estimateMs(queued, left, places) {
   return Math.round(Math.max(...lanes) * BLOCK_MS);
 }
 
+// What the final adds to a run's time: its blocks and the moment to connect;
+// nothing when there would be no final.
+const finalMs = (pools) => (Math.min(pools, FINAL_POOLS) >= 2 ? FINAL_BLOCKS * BLOCK_MS + GRACE_MS : 0);
+
 // What a run of each kind would take, for the question before it starts.
 function preview() {
   const kinds = {};
@@ -395,7 +407,8 @@ function preview() {
     const p = plan(kind);
     hasOwn = p.ownId != null;
     places = p.places;
-    kinds[kind] = { total: p.tested.length + p.queue.length, estimateMs: estimateMs(p.queue.length, [], p.places) };
+    const est = estimateMs(p.queue.length, [], p.places);
+    kinds[kind] = { total: p.tested.length + p.queue.length, estimateMs: est == null ? null : est + finalMs(p.tested.length + p.queue.length) };
   }
   return { total: kinds.all.total, estimateMs: kinds.all.estimateMs, hasOwn, places, kinds };
 }
@@ -446,7 +459,7 @@ function fastest(n) {
   return db.instance
     .prepare(`SELECT host, port FROM stratum_auto_pool
               WHERE status = 'done' AND reports * ? >= ? * blocks AND first_ms IS NOT NULL
-              ORDER BY first_ms, firsts DESC, score_ms LIMIT ?`)
+              ORDER BY final_ms IS NULL, final_ms, final_firsts DESC, first_ms, firsts DESC, score_ms LIMIT ?`)
     .all(SCREEN_BLOCKS, MIN_REPORTS, n);
 }
 
@@ -548,6 +561,47 @@ function fill(now, places) {
   return next.length;
 }
 
+// The final's blocks: the first ones after the finalists had their moment to
+// connect, the same for all of them.
+function finalBlocks(s, now) {
+  return coreRaces({ since: s.finalAt, now }).filter((r) => r.at > s.finalAt + GRACE_MS).slice(0, FINAL_BLOCKS);
+}
+
+// Every pool has had its 10: the fastest ten race again, together. Fewer than
+// two make no final. Returns whether it started.
+function startFinal(s, now) {
+  const n = Math.min(FINAL_POOLS, placesOf(s));
+  const picks = n >= 2 ? fastest(n) : [];
+  if (picks.length < 2) return false;
+  for (const f of picks) {
+    const entry = catalog.find(f.host, f.port);
+    if (!entry) continue;
+    const row = db.instance.prepare('SELECT id FROM stratum_pool WHERE lower(host) = lower(?) AND port = ? ORDER BY chosen DESC, id').get(entry.host, entry.port);
+    const id = row ? row.id : Number(db.instance
+      .prepare('INSERT INTO stratum_pool (label, host, port, enabled, is_default, created_at) VALUES (?, ?, ?, 1, 1, ?)')
+      .run(entry.name, entry.host, entry.port, now).lastInsertRowid);
+    if (row) db.instance.prepare('UPDATE stratum_pool SET chosen = 1, enabled = 1, label = ? WHERE id = ?').run(entry.name, id);
+    db.instance.prepare(`UPDATE stratum_auto_pool SET status = 'final', pool_id = ? WHERE host = ? AND port = ?`).run(id, f.host, f.port);
+  }
+  writeState({ ...s, finalAt: now });
+  return true;
+}
+
+// The final has its blocks: each finalist's numbers on them, and the run is done.
+function endFinal(s, finalists, now) {
+  const blocks = finalBlocks(s, now);
+  if (blocks.length < FINAL_BLOCKS && finalists.length) return false;
+  const set = db.instance.prepare(`UPDATE stratum_auto_pool SET status = 'done', final_ms = ?, final_firsts = ?, final_blocks = ?
+    WHERE host = ? AND port = ?`);
+  for (const f of finalists) {
+    set.run(behindFirstOn(f.pool_id, blocks), firstsOn(f.pool_id, blocks), blocks.length, f.host, f.port);
+    db.instance.prepare('UPDATE stratum_pool SET chosen = 0, enabled = 0 WHERE id = ?').run(f.pool_id);
+  }
+  const races = coreRaces({ since: s.startedAt, now });
+  writeState({ ...s, state: 'done', finishedAt: now, ownMs: ownScore(s.ownId, races), ownFirstMs: behindFirstOn(s.ownId, races) });
+  return true;
+}
+
 /**
  * After a block: moves the run on. Returns true when the pools racing
  * changed, so the worker connects and drops at once.
@@ -558,10 +612,11 @@ function step(now = Date.now()) {
     if (s.state !== 'running') return false;
     const races = coreRaces({ since: s.startedAt, now });
     const probes = db.instance.prepare(`SELECT * FROM stratum_auto_pool WHERE status = 'probe'`).all();
+    const finalists = db.instance.prepare(`SELECT * FROM stratum_auto_pool WHERE status = 'final'`).all();
     let changed = false;
     // In a run only the local pools and the ones on trial race. Anything else
     // still ticked (left by an earlier test build, R-2911-01) goes out.
-    const onTrial = new Set(probes.map((p) => p.pool_id));
+    const onTrial = new Set([...probes, ...finalists].map((p) => p.pool_id));
     for (const r of chosenRows()) {
       if (!isLocalHost(r.host) && !onTrial.has(r.id)) {
         db.instance.prepare('UPDATE stratum_pool SET chosen = 0, enabled = 0 WHERE id = ?').run(r.id);
@@ -581,8 +636,10 @@ function step(now = Date.now()) {
       db.instance.prepare('UPDATE stratum_pool SET chosen = 0, enabled = 0 WHERE id = ?').run(p.pool_id);
       changed = true;
     }
+    if (s.finalAt) return endFinal(s, finalists, now) || changed;
     if (fill(now, placesOf(s))) changed = true;
     const left = db.instance.prepare(`SELECT COUNT(*) AS n FROM stratum_auto_pool WHERE status IN ('probe', 'queued')`).get().n;
+    if (!left && startFinal(s, now)) return true;
     if (!left) {
       // The local pool's number is kept with the result: the races are not
       // read again for it, and later blocks do not change it.
@@ -626,6 +683,7 @@ function statusNow() {
     const newestCore = races.length ? races[races.length - 1].at : -Infinity;
     coreSilent = lastRaces.length === CORE_SILENT_BLOCKS && lastRaces.every((r) => r.at > newestCore);
   }
+  const finalSoFar = running && s.finalAt ? finalBlocks(s, Date.now()) : [];
   const pools = [];
   const left = [];
   let queued = 0;
@@ -636,8 +694,12 @@ function statusNow() {
     }
     const entry = catalog.find(e.host, e.port);
     let st = { blocks: e.blocks, misses: e.misses, reports: e.reports, scoreMs: e.score_ms, firstMs: e.first_ms, firsts: e.firsts };
+    // In the final, or after it: its numbers there (so far).
+    const fin = e.status === 'final'
+      ? { finalMs: behindFirstOn(e.pool_id, finalSoFar), finalFirsts: firstsOn(e.pool_id, finalSoFar), finalBlocks: finalSoFar.length }
+      : { finalMs: e.final_ms, finalFirsts: e.final_firsts, finalBlocks: e.final_blocks };
     // A pool on trial: its numbers so far.
-    if (e.status !== 'done') {
+    if (e.status === 'probe') {
       const mine = chancesOf(e, races);
       st = statsOn(e.pool_id, mine);
       st.firstMs = behindFirstOn(e.pool_id, mine);
@@ -653,21 +715,25 @@ function statusNow() {
       port: e.port,
       country: entry ? entry.country : null,
       continent: entry ? continentOf(entry.country) : null,
-      status: e.status === 'done' ? 'done' : 'probe',
+      status: e.status === 'done' ? 'done' : e.status === 'final' ? 'final' : 'probe',
       ...st,
+      ...fin,
       vsOwnMs,
       // As a share: a pool finished on 20 blocks before the run was 10 (30.11.2026)
       // needs as many in 20 as 8 in 10, not 8 of 20.
-      fewReports: e.status === 'done' && st.blocks != null && (st.reports ?? 0) * SCREEN_BLOCKS < MIN_REPORTS * st.blocks,
+      fewReports: e.status !== 'probe' && st.blocks != null && (st.reports ?? 0) * SCREEN_BLOCKS < MIN_REPORTS * st.blocks,
     });
   }
   // Behind the first job of each block, the most firsts on a tie (02.12.2026),
   // with or without a local pool. Every tested pool in that order - the whole
   // ranking (R-2911-01) - those with too few answers after the rest; the
   // fastest and the counts only from the others.
-  const order = (a, b) => (a.firstMs == null) - (b.firstMs == null) || (a.firstMs ?? 0) - (b.firstMs ?? 0)
+  // The final's pools first, in the final's order (03.12.2026).
+  const order = (a, b) => (a.finalMs == null) - (b.finalMs == null) || (a.finalMs ?? 0) - (b.finalMs ?? 0)
+    || (b.finalFirsts ?? 0) - (a.finalFirsts ?? 0)
+    || (a.firstMs == null) - (b.firstMs == null) || (a.firstMs ?? 0) - (b.firstMs ?? 0)
     || (b.firsts ?? 0) - (a.firsts ?? 0) || byScore(a, b);
-  const ranking = pools.filter((p) => p.status === 'done' && p.blocks != null)
+  const ranking = pools.filter((p) => p.status !== 'probe' && p.blocks != null)
     .sort((a, b) => a.fewReports - b.fewReports || order(a, b));
   const measured = ranking.filter((p) => !p.fewReports && p.firstMs != null);
   const compared = own ? measured.filter((p) => p.vsOwnMs != null) : [];
@@ -691,9 +757,14 @@ function statusNow() {
     // pool as its 10 plus those the trial pools have - so the bar grows with
     // each block, not only when a group of pools finishes.
     onTrial: left.length,
-    blocksDone: (rows.length - queued - left.length) * SCREEN_BLOCKS + left.reduce((n, l) => n + SCREEN_BLOCKS - l, 0),
-    blocksTotal: rows.length * SCREEN_BLOCKS,
-    remainingMs: running ? estimateMs(queued, left, placesOf(s)) : 0,
+    blocksDone: (rows.length - queued - left.length) * SCREEN_BLOCKS + left.reduce((n, l) => n + SCREEN_BLOCKS - l, 0) + finalSoFar.length,
+    blocksTotal: rows.length * SCREEN_BLOCKS + (finalMs(rows.length) ? FINAL_BLOCKS : 0),
+    remainingMs: !running ? 0 : s.finalAt
+      ? (FINAL_BLOCKS - finalSoFar.length) * BLOCK_MS + (finalSoFar.length ? 0 : Math.max(0, s.finalAt + GRACE_MS - Date.now()))
+      : estimateMs(queued, left, placesOf(s)) + finalMs(rows.length),
+    // The final, while it runs: how many race, and its blocks so far.
+    final: running && s.finalAt ? { pools: pools.filter((p) => p.status === 'final').length, blocks: finalSoFar.length, of: FINAL_BLOCKS } : null,
+    finalBlocks: FINAL_BLOCKS,
     own: own ? { id: own.id, label: own.label, scoreMs: ownMs, firstMs: ownFirstMs } : null,
     rank: own ? compared.filter((p) => p.vsOwnMs < 0).length + 1 : null,
     of: own ? compared.length + 1 : measured.length,
@@ -716,4 +787,5 @@ function statusNow() {
 module.exports = {
   KINDS, CORE_RECENT_MS, start, stop, step, status, locked, preview, isLocalHost, queueOrder, continentOf, readState,
   PROBES, SCREEN_BLOCKS, GRACE_MS, BLOCK_MS, META_KEY, MIN_REPORTS, UNRACED_AFTER_MS, estimateMs, markListening,
+  FINAL_POOLS, FINAL_BLOCKS,
 };

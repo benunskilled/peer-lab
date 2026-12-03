@@ -140,7 +140,7 @@ test('timed after Core: comparable across groups; a block Core never announced d
   const mid = auto.status();
   assert.equal(mid.onTrial, rows('probe').length);
   assert.equal(mid.tested, 0);
-  assert.equal(mid.blocksTotal, mid.total * auto.SCREEN_BLOCKS);
+  assert.equal(mid.blocksTotal, mid.total * auto.SCREEN_BLOCKS + auto.FINAL_BLOCKS, 'and the final');
   assert.equal(mid.blocksDone, mid.pools.filter((p) => p.status === 'probe').reduce((n, p) => n + p.blocks, 0));
   assert.ok(mid.blocksDone > 0, 'the bar grows before a pool is done');
   assert.equal(mid.runBlocks, 5, 'the local pool: every block of the run Core announced (the first 3 were not)');
@@ -226,7 +226,8 @@ test('a run of solo or shared pools tests only those; many local pools leave few
   const pv = auto.preview();
   assert.equal(pv.kinds.solo.total, solo);
   assert.equal(pv.kinds.shared.total + pv.kinds.solo.total, list.length);
-  assert.equal(pv.kinds.solo.estimateMs, Math.ceil(solo / auto.PROBES) * auto.SCREEN_BLOCKS * auto.BLOCK_MS);
+  const final = auto.FINAL_BLOCKS * auto.BLOCK_MS + auto.GRACE_MS;
+  assert.equal(pv.kinds.solo.estimateMs, Math.ceil(solo / auto.PROBES) * auto.SCREEN_BLOCKS * auto.BLOCK_MS + final);
   auto.start(0, () => 0.5, 'solo');
   const all = db.instance.prepare('SELECT host, port FROM stratum_auto_pool').all();
   assert.equal(all.length, solo);
@@ -400,7 +401,7 @@ test('the estimate: every listed pool for 10 blocks, fifteen at a time', () => {
   const p = auto.preview();
   assert.equal(p.total, list.length);
   // In groups: the last one needs its full 10 (R-2911-01).
-  assert.equal(p.estimateMs, Math.ceil(list.length / auto.PROBES) * auto.SCREEN_BLOCKS * auto.BLOCK_MS);
+  assert.equal(p.estimateMs, Math.ceil(list.length / auto.PROBES) * auto.SCREEN_BLOCKS * auto.BLOCK_MS + auto.FINAL_BLOCKS * auto.BLOCK_MS + auto.GRACE_MS);
   assert.equal(auto.estimateMs(0, [5, 12], 15), 12 * auto.BLOCK_MS);
 });
 
@@ -498,4 +499,42 @@ test('a look at the run does not wait for another process\'s write (R-0312-02)',
     other.close();
     db.instance.pragma(`busy_timeout = ${was}`);
   }
+});
+
+test('the final: the fastest fifteen race again on the same blocks, and that decides their order', () => {
+  // Every group's first is 0 ms behind - all tied after the groups, though
+  // they never raced each other (03.12.2026).
+  reset();
+  const own = addPool('GoBrrr', 'gobrrr', 3333);
+  auto.start(0, () => 0.5);
+  let i = 1;
+  while (auto.readState().state === 'running' && !auto.readState().finalAt && i < 1000) {
+    block(i * 10 * MIN, (id) => (id === own ? 100 : 0));
+    auto.step(i * 10 * MIN + 1);
+    i += 1;
+  }
+  const s0 = auto.status();
+  assert.equal(s0.state, 'running', 'the groups are done, the final runs');
+  assert.equal(s0.final.pools, auto.FINAL_POOLS);
+  const finalists = racing().filter((p) => p.id !== own).map((p) => p.id);
+  assert.equal(finalists.length, auto.FINAL_POOLS, 'only the finalists and the local pool race');
+  // In the final the last of them is first every time, the rest 25 ms behind.
+  const star = finalists[finalists.length - 1];
+  const at0 = i;
+  while (auto.readState().state === 'running' && i < at0 + 50) {
+    block(i * 10 * MIN, (id) => (id === own ? 100 : id === star ? 0 : 25));
+    auto.step(i * 10 * MIN + 1);
+    i += 1;
+  }
+  const s = auto.status();
+  assert.equal(s.state, 'done');
+  const starName = db.instance.prepare('SELECT label FROM stratum_pool WHERE id = ?').get(star).label;
+  assert.equal(s.fastest[0].name, starName);
+  assert.equal(s.fastest[0].finalBlocks, auto.FINAL_BLOCKS);
+  assert.equal(s.fastest[0].finalFirsts, auto.FINAL_BLOCKS);
+  assert.equal(Math.round(s.fastest[1].finalMs), 25);
+  assert.deepEqual(racing().map((p) => p.id), [own], 'only the local pool after the final');
+  // "Use these" takes the final's five.
+  auto.stop({ use: true });
+  assert.ok(racing().some((p) => p.id === star));
 });
