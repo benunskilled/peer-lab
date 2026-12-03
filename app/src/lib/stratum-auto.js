@@ -430,6 +430,10 @@ function start(now = Date.now(), random = Math.random, kind = 'all') {
       throw err;
     }
     db.instance.prepare('DELETE FROM stratum_auto_pool').run();
+    // The owner's choice as it was: back when the run is stopped without
+    // "Use these" (R-0312-03: it stayed replaced, a favourite added by hand
+    // switched off for good).
+    const before = db.instance.prepare('SELECT id, chosen, enabled FROM stratum_pool').all();
     const ins = db.instance.prepare(`INSERT INTO stratum_auto_pool
       (host, port, pool_id, status, pos, joined_at, ended_at, blocks, misses, reports, score_ms, vs_own_ms, paired, first_ms, firsts)
       VALUES (@host, @port, @pool_id, @status, @pos, @joined_at, @ended_at, @blocks, @misses, @reports, @score_ms, @vs_own_ms, @paired, @first_ms, @firsts)`);
@@ -447,7 +451,7 @@ function start(now = Date.now(), random = Math.random, kind = 'all') {
     const out = db.instance.prepare('UPDATE stratum_pool SET chosen = 0, enabled = 0 WHERE id = ?');
     for (const r of p.publicRows) out.run(r.id);
     for (const r of p.own) db.instance.prepare('UPDATE stratum_pool SET enabled = 1 WHERE id = ?').run(r.id);
-    writeState({ state: 'running', startedAt: now, ownId: p.ownId, kind, places: p.places });
+    writeState({ state: 'running', startedAt: now, ownId: p.ownId, kind, places: p.places, before });
     fill(now, p.places);
     return true;
   }).immediate();
@@ -529,6 +533,15 @@ function stop({ use = false } = {}) {
             .run(entry.name, entry.host, entry.port, Date.now());
         }
         added += 1;
+      }
+    }
+    // Stopped or closed without "Use these": the choice from before the run.
+    if (!use && Array.isArray(s.before)) {
+      const was = new Map(s.before.map((r) => [r.id, r]));
+      const set = db.instance.prepare('UPDATE stratum_pool SET chosen = ?, enabled = ? WHERE id = ?');
+      for (const r of db.instance.prepare('SELECT id FROM stratum_pool').all()) {
+        const b = was.get(r.id);
+        set.run(b ? b.chosen : 0, b ? b.enabled : 0, r.id);
       }
     }
     db.instance.prepare('DELETE FROM meta WHERE key = ?').run(META_KEY);

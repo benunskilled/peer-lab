@@ -546,3 +546,19 @@ test('the final: the fastest fifteen race again on the same blocks, and that dec
   auto.stop({ use: true });
   assert.ok(racing().some((p) => p.id === star));
 });
+
+test('stopped without "Use these", the choice from before the run comes back', () => {
+  // R-0312-03: a favourite added by hand stayed switched off, the pools
+  // tested stayed in the race.
+  reset();
+  const own = addPool('GoBrrr', 'gobrrr', 3333);
+  const fav = addPool('Mine', 'pool.example.org', 3333);
+  const paused = addPool(list[0].name, list[0].host, list[0].port, 1, 0);
+  auto.start(0, () => 0.5);
+  assert.ok(!racing().some((p) => p.id === fav), 'out during the run');
+  blocks(1, 3, () => 0);
+  auto.stop();
+  assert.deepEqual(racing().map((p) => p.id).sort((a, b) => a - b), [own, fav].sort((a, b) => a - b), 'the run\'s pools are out, the favourite is back');
+  const p = db.instance.prepare('SELECT chosen, enabled FROM stratum_pool WHERE id = ?').get(paused);
+  assert.deepEqual([p.chosen, p.enabled], [1, 0], 'a paused pick stays picked and paused');
+});
