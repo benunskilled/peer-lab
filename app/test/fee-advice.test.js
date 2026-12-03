@@ -161,3 +161,15 @@ test('only blocks built with today\'s blockmintxfee count; unknown ones count al
   assert.equal(old.state, 'ok');
   assert.equal('minfee' in old, false);
 });
+
+test('the scanner names the block the template builds on, and gives up past its size limit', () => {
+  const s = tf.scanner();
+  const prev = 'AB'.repeat(32);
+  s.feed(Buffer.from(`{"result":{"previousblockhash":"${prev}","transactions":[`));
+  s.feed(Buffer.from('{"data":"00","txid":"t","hash":"h","depends":[],"fee":100,"sigops":4,"weight":400}]}}'));
+  assert.equal(s.prev(), prev.toLowerCase());
+  assert.equal(s.txs().length, 1);
+  const big = tf.scanner();
+  for (let i = 0; i < 33; i++) big.feed(Buffer.alloc(1024 * 1024, 0x20));
+  assert.deepEqual(big.txs(), [], 'too big: nothing, so the count check drops the fees');
+});

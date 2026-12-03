@@ -23,18 +23,28 @@ const TAIL = /"depends":\[([0-9,]*)\],"fee":(\d+),"sigops":\d+,"weight":(\d+)}/g
 // Longer than any tail above can be: a match that starts in the last KEEP
 // bytes of a chunk is looked for again once the next chunk is there.
 const KEEP = 4096;
+// A full block's template is a few megabytes of hex; past this the reply is
+// not one, and nothing more is kept (R-0312-02).
+const MAX_BYTES = 32 * 1024 * 1024;
+// Which block the template builds on: stored with a block only when it is
+// that block (R-0312-02: a quick successor gave block A the fees of B).
+const PREV = /"previousblockhash":"([0-9a-fA-F]{64})"/;
 
 // The chunks are only kept while the reply streams in and read afterwards:
 // read on the way, the work would land inside the template time the clock is
 // measuring. A few megabytes for a moment, then gone.
 function scanner() {
   const chunks = [];
+  let bytes = 0;
+  let over = false;
   let txs = null;
+  let prev = null;
   const read = () => {
     const out = [];
     let tail = '';
     for (const chunk of chunks) {
       const s = tail + chunk.toString('latin1');
+      if (!prev) { const p = PREV.exec(s); if (p) prev = p[1].toLowerCase(); }
       let end = 0;
       TAIL.lastIndex = 0;
       for (let m = TAIL.exec(s); m; m = TAIL.exec(s)) {
@@ -51,8 +61,15 @@ function scanner() {
     return out;
   };
   return {
-    feed: (chunk) => { chunks.push(chunk); },
-    txs: () => { if (!txs) txs = read(); return txs; },
+    feed: (chunk) => {
+      if (over) return;
+      bytes += chunk.length;
+      if (bytes > MAX_BYTES) { over = true; chunks.length = 0; return; }
+      chunks.push(chunk);
+    },
+    // Too big: no transactions, so the count check leaves the fees out.
+    txs: () => { if (!txs) txs = over ? [] : read(); return txs; },
+    prev: () => { if (!txs) txs = over ? [] : read(); return prev; },
   };
 }
 

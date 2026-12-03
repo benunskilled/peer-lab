@@ -23,6 +23,8 @@ const relay = require('../src/relay-profiler');
 
 const now = Date.UTC(2026, 9, 3, 12);
 let templateCalls = 0;
+// Set to make Core answer with a template on another block.
+let nextTip = null;
 
 test.before(() => {
   db.open();
@@ -37,7 +39,14 @@ test.before(() => {
   rpc.timeCall = async (method, params, { onChunk } = {}) => {
     templateCalls += 1;
     const tx = (fee) => `{"data":"00","txid":"t","hash":"h","depends":[],"fee":${fee},"sigops":4,"weight":400}`;
-    if (onChunk) onChunk(Buffer.from(`{"result":{"transactions":[${[1000, 500, 50].map(tx).join(',')}]}}`));
+    // Like Core: the template builds on the newest block, named before the
+    // transactions (and stored only with that block).
+    // (The race row is written while the template is being built.)
+    const newest = () => (db.instance.prepare('SELECT block_hash AS h FROM relay_race ORDER BY id DESC LIMIT 1').get() || {}).h;
+    const before = newest();
+    for (let i = 0; i < 50 && newest() === before; i++) await new Promise((r) => setTimeout(r, 5));
+    const tip = newest() || '';
+    if (onChunk) onChunk(Buffer.from(`{"result":{"previousblockhash":"${nextTip || tip}","transactions":[${[1000, 500, 50].map(tx).join(',')}]}}`));
     return { count: 3 };
   };
 });
@@ -110,6 +119,24 @@ test('with IPC on and Bassin in the race, the template is asked late, for the fe
   } finally {
     config.bitcoin.ipc = false;
     db.instance.prepare(`UPDATE stratum_pool SET enabled = 0 WHERE host = 'bassin_ckpool_1'`).run();
+  }
+});
+
+test('a template built on another block is not stored with this one', async () => {
+  // A block right after, or a reorg: Core's template already builds on B
+  // while this is still A's race (R-0312-02).
+  stratumRace.setEnabled(true);
+  db.instance.prepare(`UPDATE stratum_pool SET enabled = 1 WHERE host = 'gobrrr-pool_ckpool_1'`).run();
+  nextTip = 'e'.repeat(64);
+  try {
+    templateCalls = 0;
+    await relay.handleHashBlock(block(9));
+    assert.ok(await until(() => templateCalls === 1), 'the template is asked for');
+    await new Promise((r) => setTimeout(r, 1300));
+    const row = db.instance.prepare('SELECT template_ms AS ms, template_tx AS tx, template_fees AS f FROM relay_race WHERE block_hash = ?').get(block(9).blockHash);
+    assert.deepEqual([row.ms, row.tx, row.f], [null, null, null]);
+  } finally {
+    nextTip = null;
   }
 });
 

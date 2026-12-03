@@ -309,7 +309,7 @@ async function catchUpAttribution() {
  * compares each peer's last_block against the instant of the ZMQ event, both
  * fixed before either call returns.
  */
-function timeTemplate(detectedAtMs, late = false) {
+function timeTemplate(detectedAtMs, late = false, blockHash = null) {
   // Each transaction's fee and weight, read as the reply goes past: what a
   // higher blockmintxfee would have left in it (lib/template-fees.js).
   const scan = templateFees.scanner();
@@ -328,7 +328,8 @@ function timeTemplate(detectedAtMs, late = false) {
     // still building the job that is being timed.
     .then(({ count }) => {
       const ms = late ? null : Date.now() - detectedAtMs;
-      return new Promise((resolve) => setTimeout(() => resolve({ ms, tx: count, fees: feeSummary(scan.txs(), count) }), FEES_AFTER_MS));
+      // Only a template on this very block is kept with it (R-0312-02).
+      return new Promise((resolve) => setTimeout(() => resolve(sameTip(scan.prev(), blockHash) ? { ms, tx: count, fees: feeSummary(scan.txs(), count) } : null), FEES_AFTER_MS));
     })
     .catch((err) => {
       logger.warn('block template timing failed (non-critical)', { error: err.message });
@@ -364,6 +365,18 @@ function isCatchingUp(info, header) {
 }
 
 const FEES_AFTER_MS = 1000;
+
+// The template builds on the block it is stored with: a block that came
+// right after, or a reorg, would give this one the next one's template. No
+// hash to compare with (a test): kept.
+function sameTip(prev, blockHash) {
+  if (!blockHash) return true;
+  if (prev !== String(blockHash).toLowerCase()) {
+    logger.info('template built on another block, not kept with this one', { blockHash, prev });
+    return false;
+  }
+  return true;
+}
 
 // The node's own blockmintxfee in sat/vB, as Core 30 and later report it in
 // getmininginfo (BTC/kvB): the template holds nothing cheaper, so the advice
@@ -477,7 +490,7 @@ async function handleHashBlock({ blockHash, detectedAtMs, t0 }) {
   const inCatchUp = (lastCatchUpAt != null && detectedAtMs - lastCatchUpAt < CATCHUP_TAIL_MS)
     || (lastHashblockAt != null && detectedAtMs - lastHashblockAt < 5000);
   lastHashblockAt = detectedAtMs;
-  const template = !inCatchUp && templateWanted() ? timeTemplate(detectedAtMs, ipcPoolRacing()) : Promise.resolve(null);
+  const template = !inCatchUp && templateWanted() ? timeTemplate(detectedAtMs, ipcPoolRacing(), blockHash) : Promise.resolve(null);
   let peers;
   let chain;
   let header;
