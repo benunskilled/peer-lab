@@ -113,15 +113,17 @@ function nearestLastBlockDeltaMs(peers, detectedAtMs) {
 
 /**
  * The ping of the peer that delivered the block, from the same snapshot that
- * credited it: the lowest round trip Core ever measured to it, which is nearer
- * the line itself than the last one. Null when none was credited, when the
+ * credited it: the last round trip Core measured to it, as the line is now -
+ * the lowest ever was the best case and made a round trip look cheaper than
+ * it is (03.12.2026); the lowest only when Core has no last one yet. Of two
+ * credited peers, the nearer. Null when none was credited, when the
  * block was unclear, or Core reported no ping.
  */
 function firstPeerPingMs(peers, detectedAtMs) {
   let best = null;
   for (const p of peers) {
     if (!isFirstPeer(p, detectedAtMs)) continue;
-    const s = typeof p.minping === 'number' ? p.minping : (typeof p.pingtime === 'number' ? p.pingtime : null);
+    const s = typeof p.pingtime === 'number' ? p.pingtime : (typeof p.minping === 'number' ? p.minping : null);
     if (s == null) continue;
     const ms = s * 1000;
     if (best == null || ms < best) best = ms;

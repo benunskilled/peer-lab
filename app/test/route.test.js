@@ -48,14 +48,15 @@ test.beforeEach(() => {
 
 // ---- the delivering peer's ping -------------------------------------------
 
-test('the ping is the lowest one Core measured to a credited peer', () => {
+test('the ping is the last one Core measured to the nearest credited peer', () => {
   const at = 1_700_000_000_000;
   const peers = [
     { addr: '1.1.1.1:8333', last_block: at / 1000, minping: 0.040, pingtime: 0.090 },
     { addr: '2.2.2.2:8333', last_block: at / 1000, minping: 0.025, pingtime: 0.030 },
     { addr: '3.3.3.3:8333', last_block: at / 1000 - 600, minping: 0.001 }, // not credited
   ];
-  assert.equal(relay.firstPeerPingMs(peers, at), 25);
+  assert.equal(relay.firstPeerPingMs(peers, at), 30, 'its last ping, not the lowest ever');
+  assert.equal(relay.firstPeerPingMs([{ addr: '4.4.4.4:8333', last_block: at / 1000, minping: 0.020 }], at), 20, 'the lowest when there is no last one');
 });
 
 test('no credited peer, no ping - rather than someone else\'s', () => {
