@@ -1139,10 +1139,12 @@ const routes = {
   },
 
   // The blockmintxfee advice for each pool app of this Umbrel in the race,
-  // from this node's own blocks (lib/fee-advice.js). Empty without one.
+  // from this node's own blocks (lib/fee-advice.js). Empty without one. The
+  // same pools the relay profiler samples templates for (local-pools
+  // umbrelPool): any other local address waited for blocks that never came.
   'GET /api/pools/fee-advice': async (req, res, url) => {
-    const own = db.instance.prepare(`SELECT id, label, host FROM stratum_pool WHERE enabled = 1`).all()
-      .filter((p) => stratumAuto.isLocalHost(p.host));
+    const own = db.instance.prepare(`SELECT id, label, host, port FROM stratum_pool WHERE enabled = 1`).all()
+      .filter((p) => localPools.umbrelPool(p, stratumAuto.isLocalHost));
     return sendJson(res, 200, own.map((p) => ({ id: p.id, label: p.label, ...feeAdvice.forPool(db.instance, p.id) })));
   },
 

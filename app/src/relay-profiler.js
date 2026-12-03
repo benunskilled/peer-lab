@@ -26,10 +26,12 @@ const processGuard = require('./lib/process-guard');
 const hashblock = require('./lib/hashblock-subscriber');
 const poolId = require('./lib/pool-id');
 const stratumRace = require('./lib/stratum-race-toggle');
-const { LOCAL_POOLS, canUseIpc } = require('./lib/local-pools');
+const { umbrelPool, canUseIpc } = require('./lib/local-pools');
 const { isLocalHost } = require('./lib/stratum-auto');
 const reconstruction = require('./lib/reconstruction');
 const templateFees = require('./lib/template-fees');
+const stratumLive = require('./lib/stratum-live');
+const { encodings } = require('./lib/prevhash');
 const logger = require('./lib/logger').make('relay-profiler');
 
 // A peer counts as "first" if Core recorded a block from it within this
@@ -316,9 +318,10 @@ function timeTemplate(detectedAtMs, late = false, blockHash = null) {
   // higher blockmintxfee would have left in it (lib/template-fees.js).
   const scan = templateFees.scanner();
   // Asked late, once the pool has its job, for the fees only (see
-  // templateLate): no time is stored then, it would not be Core's.
-  const start = late ? new Promise((resolve) => setTimeout(resolve, timing.lateMs)) : Promise.resolve();
-  return start.then(() => rpc
+  // templateLate): no time is stored then, it would not be Core's. No job
+  // from this Umbrel's pools on this block: nothing asked, nothing stored.
+  const start = late ? poolsHaveJob(blockHash) : Promise.resolve(true);
+  return start.then((ok) => (!ok ? null : rpc
     // Signet's own rule too: Core refuses a signet template without it.
     .timeCall('getblocktemplate', [{ rules: config.bitcoin.network === 'signet' ? ['segwit', 'signet'] : ['segwit'] }], { timeoutMs: 30000, count: '"txid"', onChunk: scan.feed })
     // How many transactions went into it: a pool spends time on every one, so
@@ -334,7 +337,44 @@ function timeTemplate(detectedAtMs, late = false, blockHash = null) {
     .catch((err) => {
       logger.warn('block template timing failed (non-critical)', { error: err.message });
       return null;
-    }));
+    })));
+}
+
+/**
+ * Resolves true once every pool app of this Umbrel in the race has sent its
+ * job on this block, as the race worker's live file says (lib/stratum-live.js),
+ * false if none had by the time the race closed or after jobWaitMs.
+ *
+ * The template asked for then is the one the pool built its job from: Core
+ * hands out the same template on the same tip for five seconds after building
+ * it (rpc/mining.cpp, Core 32.1), and asked any earlier Peer Lab would hold
+ * Core's lock while the pool is still waiting for it (R-0312-03 D). A fixed
+ * five seconds was both: too early for a slow pool, too late to be its
+ * template. A pool on IPC builds its own; asked right after, the mempool is
+ * nearly the one it saw.
+ *
+ * One small file read every jobPollMs, for a few seconds a block.
+ */
+function poolsHaveJob(blockHash) {
+  const want = umbrelPoolsRacing();
+  const end = Date.now() + timing.jobWaitMs;
+  const hash = String(blockHash || '').toLowerCase();
+  return new Promise((resolve) => {
+    const look = () => {
+      const s = stratumLive.read();
+      if (s && (!hash || encodings(s.prevhash).includes(hash))) {
+        const got = s.entries.filter((e) => e && e.umbrel && Number.isFinite(e.latencyMs)).length;
+        if (got > 0 && (got >= want || s.done)) return resolve(true);
+        if (s.done) return resolve(false);
+      }
+      if (Date.now() >= end) return resolve(false);
+      return setTimeout(look, timing.jobPollMs);
+    };
+    look();
+  }).then((ok) => {
+    if (!ok) logger.info('no job from this Umbrel\'s pool on this block - its template is not sampled', { blockHash });
+    return ok;
+  });
 }
 
 /**
@@ -385,7 +425,7 @@ function sameTip(prev, blockHash) {
 // the block, not with the template: the setting only changes when Core
 // restarts, and by then even a slow node's pool has sent its job.
 // Tests shorten it.
-const timing = { minFeeAfterMs: 5_000, lateMs: 5_000, earlyEvery: 4, count: 0 };
+const timing = { minFeeAfterMs: 5_000, jobWaitMs: 20_000, jobPollMs: 200, earlyEvery: 4, count: 0 };
 function minFee() {
   return rpc.getMiningInfo()
     .then((info) => {
@@ -405,27 +445,33 @@ function feeSummary(txs, count) {
 
 /**
  * Whether to time the template at all: only beside Stratum Race, the one place
- * the number is read, and only with a pool app of this Umbrel in the race (an
- * enabled LOCAL_POOLS host). getblocktemplate builds a whole block in Core: on
- * a node that runs no pool it was CPU spent on every block for nothing, and a
- * remote pool builds its work from its own node, not from this one.
+ * the number is read, and only with a pool app of this Umbrel in the race
+ * (lib/local-pools umbrelPool). getblocktemplate builds a whole block in Core:
+ * on a node that runs no pool it was CPU spent on every block for nothing, and
+ * a remote pool builds its work from its own node, not from this one.
  *
  * Read from the database like every other process reads the switch, after the
  * timestamp has already been taken. A failed read counts as off.
  */
-const LOCAL_HOSTS = LOCAL_POOLS.map((p) => p.host);
+function racingPools() {
+  return db.instance.prepare('SELECT host, port FROM stratum_pool WHERE enabled = 1').all();
+}
+function umbrelPoolsRacing() {
+  try {
+    return racingPools().filter((p) => umbrelPool(p, isLocalHost)).length;
+  } catch (err) {
+    logger.debug('could not read the pools', { error: err.message });
+    return 0;
+  }
+}
 function templateWanted() {
   try {
     if (!stratumRace.isEnabled()) return false;
-    if (db.instance
-      .prepare(`SELECT 1 FROM stratum_pool WHERE enabled = 1 AND lower(host) IN (${LOCAL_HOSTS.map(() => '?').join(', ')}) LIMIT 1`)
-      .get(...LOCAL_HOSTS)) return true;
-    // Bassin added by hand under the Umbrel's address (local-pools canUseIpc).
-    return db.instance.prepare('SELECT host, port FROM stratum_pool WHERE enabled = 1').all().some((p) => canUseIpc(p, isLocalHost));
   } catch (err) {
-    logger.debug('could not read the Stratum Race switch or pools', { error: err.message });
+    logger.debug('could not read the Stratum Race switch', { error: err.message });
     return false;
   }
+  return umbrelPoolsRacing() > 0;
 }
 
 // With the Bitcoin Node app's IPC switched on and a pool in the race that can
@@ -448,7 +494,7 @@ function templateLate() {
 function ipcPoolRacing() {
   if (!config.bitcoin.ipc) return false;
   try {
-    return db.instance.prepare('SELECT host, port FROM stratum_pool WHERE enabled = 1').all().some((p) => canUseIpc(p, isLocalHost));
+    return racingPools().some((p) => canUseIpc(p, isLocalHost));
   } catch (err) {
     logger.debug('could not read the pools', { error: err.message });
     return false;
@@ -665,5 +711,5 @@ function main() {
 if (require.main === module) main();
 
 module.exports = {
-  recordRace, handleHashBlock, main, reconstructionOf, feeSummary, timing, takeStartSnapshot, attributePool, isCatchingUp, nearestLastBlockDeltaMs, firstPeerPingMs, firstPeerWasHb, FIRST_WINDOW_MS,
+  recordRace, handleHashBlock, poolsHaveJob, main, reconstructionOf, feeSummary, timing, takeStartSnapshot, attributePool, isCatchingUp, nearestLastBlockDeltaMs, firstPeerPingMs, firstPeerWasHb, FIRST_WINDOW_MS,
 };

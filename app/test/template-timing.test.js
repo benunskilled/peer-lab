@@ -34,7 +34,8 @@ test.before(() => {
   rpc.getBlock = async () => { throw new Error('not in this test'); };
   // Core 30+ reports the node's setting in BTC/kvB: 0.15 sat/vB.
   rpc.getMiningInfo = async () => ({ blockmintxfee: 0.0000015 });
-  relay.timing.lateMs = 30;
+  relay.timing.jobWaitMs = 300;
+  relay.timing.jobPollMs = 5;
   relay.timing.minFeeAfterMs = 10;
   // Three transactions, fed through as the reply would stream: 10, 5 and 0.5 sat/vB.
   rpc.timeCall = async (method, params, { onChunk } = {}) => {
@@ -54,6 +55,15 @@ test.before(() => {
 
 // Ten minutes apart, like real blocks: blocks seconds apart are a backlog.
 const block = (i) => ({ blockHash: String(i).padStart(64, 'd'), detectedAtMs: now + i * 600_000, t0: process.hrtime.bigint() });
+// What the race worker leaves beside the database while a race is open
+// (lib/stratum-live.js): which pools have sent their job on this block.
+const live = require('../src/lib/stratum-live');
+function job(blockHash, { umbrel = true, done = false } = {}) {
+  fs.writeFileSync(live.FILE, JSON.stringify({
+    prevhash: blockHash, createdAt: Date.now(), done,
+    entries: [{ label: 'Pool', own: true, umbrel, latencyMs: 12, rank: 1 }],
+  }));
+}
 // For "nothing happens" a short wait is all a test can do; for something that
 // should happen, it waits until it has (up to two seconds), not a fixed time
 // a slow runner might miss.
@@ -111,6 +121,9 @@ test('with IPC on and Bassin in the race, the template is asked late, for the fe
   config.bitcoin.ipc = true;
   try {
     templateCalls = 0;
+    // GoBrrr is in the race too and sends nothing: once the race has closed,
+    // the one pool's job is enough.
+    job(block(7).blockHash, { done: true });
     await relay.handleHashBlock(block(7));
     const row = () => db.instance.prepare('SELECT template_ms AS ms, template_tx AS tx, template_fees AS f FROM relay_race WHERE block_hash = ?').get(block(7).blockHash);
     assert.ok(await until(() => row().tx != null), 'the template is still read');
@@ -130,6 +143,7 @@ test('a template built on another block is not stored with this one', async () =
   nextTip = 'e'.repeat(64);
   try {
     templateCalls = 0;
+    job(block(9).blockHash);
     await relay.handleHashBlock(block(9));
     assert.ok(await until(() => templateCalls === 1), 'the template is asked for');
     await new Promise((r) => setTimeout(r, 1300));
@@ -161,6 +175,7 @@ test('while Core catches up, the blocks after the first get no template', async 
   const at = now + 7_200_000;
   for (let i = 0; i < 4; i += 1) {
     // eslint-disable-next-line no-await-in-loop
+    job(String(10 + i).padStart(64, 'd'));
     await relay.handleHashBlock({ blockHash: String(10 + i).padStart(64, 'd'), detectedAtMs: at + i * 500, t0: process.hrtime.bigint() });
   }
   assert.ok(await until(() => templateCalls >= 1), 'the first is timed');
@@ -175,9 +190,45 @@ test('the next three blocks are asked late, without a time, so the pool is not h
   stratumRace.setEnabled(true);
   relay.timing.count = 1; // the block after a timed one
   templateCalls = 0;
+  job(block(20).blockHash);
   await relay.handleHashBlock(block(20));
   const row = () => db.instance.prepare('SELECT template_ms AS ms, template_tx AS tx, template_fees AS f FROM relay_race WHERE block_hash = ?').get(block(20).blockHash);
   assert.ok(await until(() => row().tx != null), 'the template is still read');
   assert.equal(row().ms, null, 'but not timed');
   assert.ok(row().f, 'and its fees are there for the advice');
+});
+
+test('asked late only once this Umbrel\'s pool has its job on this block', async () => {
+  // Not a fixed wait: a slow pool would still be building, and later than five
+  // seconds Core may hand out a newer template than the pool's (R-0312-03 D).
+  stratumRace.setEnabled(true);
+  const row = (b) => db.instance.prepare('SELECT template_tx AS tx FROM relay_race WHERE block_hash = ?').get(b.blockHash);
+
+  // Only a public pool has sent its job: nothing asked yet.
+  relay.timing.count = 1;
+  templateCalls = 0;
+  job(block(30).blockHash, { umbrel: false });
+  await relay.handleHashBlock(block(30));
+  await new Promise((r) => setTimeout(r, 60));
+  assert.equal(templateCalls, 0, 'not before the pool of this Umbrel');
+  // Then the pool's job comes: asked now.
+  job(block(30).blockHash);
+  assert.ok(await until(() => row(block(30)).tx != null), 'asked once it has');
+
+  // The race closed and the pool sent nothing: not asked at all.
+  relay.timing.count = 1;
+  templateCalls = 0;
+  job(block(31).blockHash, { umbrel: false, done: true });
+  await relay.handleHashBlock(block(31));
+  await new Promise((r) => setTimeout(r, 60));
+  assert.equal(templateCalls, 0);
+
+  // A job on another block, and none ever on this one: given up after the wait.
+  relay.timing.count = 1;
+  templateCalls = 0;
+  job(block(30).blockHash);
+  await relay.handleHashBlock(block(32));
+  await new Promise((r) => setTimeout(r, 400));
+  assert.equal(templateCalls, 0);
+  assert.equal(row(block(32)).tx, null);
 });

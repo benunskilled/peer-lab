@@ -22,6 +22,7 @@ const rpc = require('./lib/rpc');
 const live = require('./lib/stratum-live');
 const catalog = require('./lib/pool-catalog');
 const auto = require('./lib/stratum-auto');
+const { umbrelPool } = require('./lib/local-pools');
 
 // Pools change through the dashboard. Since 26.11.2026 a tick in "Choose
 // pools" adds one and an untick deletes it - often, and a pool unticked kept
@@ -690,7 +691,13 @@ function publishLive(race, done = false) {
     const a = active.get(poolId);
     return Boolean(a && a.pool && !a.pool.is_default);
   };
-  const entries = race.results.map((r) => ({ label: r.label, own: own(r.poolId), latencyMs: r.elapsedMs, rank: r.rank }));
+  // A pool app of this Umbrel: the relay profiler waits for its job before it
+  // asks Core for the template (relay-profiler poolsHaveJob).
+  const umbrel = (poolId) => {
+    const a = active.get(poolId);
+    return Boolean(a && a.pool && umbrelPool(a.pool, auto.isLocalHost));
+  };
+  const entries = race.results.map((r) => ({ label: r.label, own: own(r.poolId), umbrel: umbrel(r.poolId), latencyMs: r.elapsedMs, rank: r.rank }));
   if (done) {
     for (const poolId of race.watched || []) {
       if (race.reported.has(poolId) || race.excused.has(poolId)) continue;

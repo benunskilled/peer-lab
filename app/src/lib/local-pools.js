@@ -22,15 +22,16 @@ const dns = require('dns');
  * raced against a running instance (DATUM may only send jobs once it is set up
  * for OCEAN).
  */
+// published: the app's Stratum port on the Umbrel's own address, for a pool
+// added by hand under that address (the comment above; Bassin "3456:3333" in
+// umbrel-apps bassin/docker-compose.yml, 03.12.2026). ipc: takes its work from
+// Core over IPC when the Bitcoin Node app has it switched on.
 const LOCAL_POOLS = [
-  { key: 'gobrrr', label: 'GoBrrr', host: 'gobrrr-pool_ckpool_1', port: 3333 },
-  // ipc: takes its work from Core over IPC when the Bitcoin Node app has it
-  // switched on; published: its Stratum port on the Umbrel's own address
-  // (umbrel-apps bassin/docker-compose.yml "3456:3333", 03.12.2026).
+  { key: 'gobrrr', label: 'GoBrrr', host: 'gobrrr-pool_ckpool_1', port: 3333, published: [21420] },
   { key: 'bassin', label: 'Bassin', host: 'bassin_ckpool_1', port: 3333, ipc: true, published: [3456] },
-  { key: 'public-pool', label: 'Public Pool', host: 'public-pool_server_1', port: 2018 },
-  { key: 'datum', label: 'DATUM', host: 'datum_datum_1', port: 23334 },
-  { key: 'pogolo', label: 'Pogolo', host: 'pogolo_pogolo_1', port: 5661 },
+  { key: 'public-pool', label: 'Public Pool', host: 'public-pool_server_1', port: 2018, published: [2018] },
+  { key: 'datum', label: 'DATUM', host: 'datum_datum_1', port: 23334, published: [23334] },
+  { key: 'pogolo', label: 'Pogolo', host: 'pogolo_pogolo_1', port: 5661, published: [5661] },
 ];
 
 /**
@@ -103,12 +104,22 @@ function _setLookup(fn) {
   inFlight = null;
 }
 
-// Whether a pool in the race is one that can take its work over IPC: by its
-// app's own name, or added by hand under the Umbrel's address and the port
-// the app publishes there (isLocal: stratum-auto's isLocalHost).
-function canUseIpc(pool, isLocal) {
+// Which pool app of this Umbrel a pool in the race is: by its container name,
+// or added by hand under the Umbrel's address and the port the app publishes
+// there (isLocal: stratum-auto's isLocalHost). Null for any other pool - one
+// on another machine may build its work from another node, so nothing about
+// this node's templates is said for it.
+function umbrelPool(pool, isLocal) {
   const host = String(pool.host || '').toLowerCase();
-  return LOCAL_POOLS.some((l) => l.ipc && (host === l.host || ((l.published || []).includes(Number(pool.port)) && isLocal(pool.host))));
+  return LOCAL_POOLS.find((l) => host === l.host)
+    || LOCAL_POOLS.find((l) => (l.published || []).includes(Number(pool.port)) && isLocal(pool.host))
+    || null;
 }
 
-module.exports = { LOCAL_POOLS, list, installed, canUseIpc, _setLookup };
+// Whether a pool in the race is one that can take its work over IPC.
+function canUseIpc(pool, isLocal) {
+  const l = umbrelPool(pool, isLocal);
+  return Boolean(l && l.ipc);
+}
+
+module.exports = { LOCAL_POOLS, list, installed, umbrelPool, canUseIpc, _setLookup };
