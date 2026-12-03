@@ -1382,7 +1382,7 @@ function applyStratumEnabled(enabled) {
 }
 
 let poolsSeq = 0;
-async function refreshPools() {
+async function refreshPools({ strict = false } = {}) {
   // Nothing to ask for while it is off, and nowhere to put the answer.
   if (document.getElementById('stratum-body')?.hidden) return;
   const range = document.querySelector('#stratum-range button.on')?.dataset.range || '10';
@@ -1394,11 +1394,17 @@ async function refreshPools() {
   // Only the newest answer is drawn: an older one landing last would show its
   // range's numbers under the button just chosen.
   const seq = ++poolsSeq;
+  // A part that could not be fetched keeps what it showed, and still counts
+  // as a failed refresh once the rest is drawn: two in a row and the page's
+  // banner says the numbers are stale (R-0312-03 F) - the table's success
+  // used to clear it over an old test or advice.
+  let partFailed = null;
+  const keep = (old) => (err) => { partFailed = partFailed || err; return old; };
   const [pools, auto, advice] = await Promise.all([
     api(`/api/pools?range=${encodeURIComponent(range)}`),
     // Without it the table is still the table: the run's card just stays as it was.
-    api('/api/pools/auto').catch(() => autoStatus),
-    api('/api/pools/fee-advice').catch(() => null),
+    api('/api/pools/auto').catch(keep(autoStatus)),
+    api('/api/pools/fee-advice').catch(keep(null)),
   ]);
   if (seq !== poolsSeq) return;
   // Before the card: a finished test shows the own pool's advice in it.
@@ -1409,6 +1415,8 @@ async function refreshPools() {
   // have just opened or closed, and the box under the table must follow it.
   renderFeeAdvice(advice || feeAdviceList);
   refreshPoolPick();
+  // Only for the refresh round, whose banner it is meant for.
+  if (partFailed && strict) throw partFailed;
 }
 
 // Which blockmintxfee suits the pool app on this Umbrel (lib/fee-advice.js),
@@ -2241,7 +2249,7 @@ async function refreshAll() {
   // only ever changes on its own ten-minute tick, so it has its own, much
   // slower schedule (see startRefreshLoop).
   const results = await Promise.allSettled([
-    refreshStatus(), refreshPools(), refreshHealth(),
+    refreshStatus(), refreshPools({ strict: true }), refreshHealth(),
     Date.now() - rankingAtMs >= RANKING_MAX_AGE_MS ? refreshPeers() : null,
   ]);
   // A failed refresh used to be completely invisible: allSettled swallowed
