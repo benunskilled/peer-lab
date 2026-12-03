@@ -33,9 +33,17 @@ let lastRaceId = null; // null = "haven't loaded the latest race yet", not "no r
 let lastKnownHeight = null;
 let MAX_MANUAL_PEERS = 8; // overwritten from /api/status once loaded (config.maxManualPeers)
 
+// A read that hangs (a phone between networks) ends after this, so the next
+// round can start (R-0312-02). Writes are left alone: cut off, it would not be
+// known whether they happened.
+const READ_TIMEOUT_MS = 20 * 1000;
 async function api(path, options) {
+  const read = !options || !options.method || options.method === 'GET';
+  const signal = options && options.signal ? options.signal
+    : read && typeof AbortSignal !== 'undefined' && AbortSignal.timeout ? AbortSignal.timeout(READ_TIMEOUT_MS) : undefined;
   const res = await fetch(path, {
     ...options,
+    ...(signal ? { signal } : {}),
     headers: { 'Content-Type': 'application/json', ...(options && options.headers) },
   });
   const data = await res.json().catch(() => ({}));
@@ -2906,11 +2914,17 @@ function startRefreshLoop() {
     timer = setTimeout(run, REFRESH_MS);
   };
 
+  // One round at a time (R-0312-02): waking the tab while a round still
+  // waits on an answer used to start a second one beside it.
+  let running = false;
+  let rotating = false;
   const run = async () => {
-    if (resting()) return;
+    if (resting() || running) return;
+    running = true;
     try {
       await refreshAll();
     } finally {
+      running = false;
       schedule();
     }
   };
@@ -2920,13 +2934,15 @@ function startRefreshLoop() {
   // fetching and re-rendering fifty log rows thirty times per possible change,
   // into a panel that starts collapsed.
   const runRotation = async () => {
-    if (resting()) return;
+    if (resting() || rotating) return;
+    rotating = true;
     try {
       // Traffic is written once an hour, so it rides on this slow round too.
       await Promise.all([refreshRotation(), refreshTraffic()]);
     } catch (err) {
       console.warn('Slot Fill or traffic refresh failed', err);
     } finally {
+      rotating = false;
       clearTimeout(rotationTimer);
       // While a candidate is on trial the answer comes within minutes, and
       // its row should show it then: every 20 s instead of every 2 min.
