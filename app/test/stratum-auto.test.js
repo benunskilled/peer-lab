@@ -562,3 +562,14 @@ test('stopped without "Use these", the choice from before the run comes back', (
   const p = db.instance.prepare('SELECT chosen, enabled FROM stratum_pool WHERE id = ?').get(paused);
   assert.deepEqual([p.chosen, p.enabled], [1, 0], 'a paused pick stays picked and paused');
 });
+
+test('no block counted for over an hour: the status says for how long', () => {
+  reset();
+  addPool('GoBrrr', 'gobrrr', 3333);
+  const t = Date.now();
+  auto.start(t - 90 * MIN, () => 0.5);
+  block(t - 70 * MIN, () => 0);
+  assert.equal(auto.status().stalledMin, 70);
+  block(t - 5 * MIN, () => 0);
+  assert.equal(auto.status().stalledMin, null);
+});

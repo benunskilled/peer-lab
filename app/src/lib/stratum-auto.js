@@ -71,6 +71,10 @@ const CORE_MATCH_MS = 5 * 60_000;
 const CORE_RECENT_MS = 3 * 60 * 60_000;
 // This many blocks in a row raced and never announced by Core: the page says so.
 const CORE_SILENT_BLOCKS = 3;
+// No block counted for this long while the test runs: said, not hidden behind
+// a normal time left. A gap of an hour comes about once in 400 blocks, so the
+// page says how long, not that something broke (R-0312-03 C).
+const STALL_MS = 60 * 60_000;
 // A pool with fewer of its 10 blocks answered is listed, but not among the
 // fastest: one lucky job among absences is no result (R-2911-01).
 const MIN_REPORTS = 8;
@@ -465,7 +469,11 @@ function fastest(n) {
               WHERE status = 'done' AND reports * ? >= ? * blocks AND first_ms IS NOT NULL
                 -- and, after a final, enough answers in it (R-0312-03)
                 AND (final_blocks IS NULL OR final_reports IS NULL OR final_reports * ? >= ? * final_blocks)
-              ORDER BY final_ms IS NULL, final_ms, final_firsts DESC, first_ms, firsts DESC, score_ms LIMIT ?`)
+              -- A tie at the cutoff (several groups' winners first on all ten,
+              -- 0 ms): after Core decides, timed from the same announcement on
+              -- every block and so comparable across groups; then the queue order,
+              -- never the database's whim (R-0312-03 C).
+              ORDER BY final_ms IS NULL, final_ms, final_firsts DESC, first_ms, firsts DESC, score_ms IS NULL, score_ms, pos LIMIT ?`)
     .all(SCREEN_BLOCKS, MIN_REPORTS, FINAL_BLOCKS, MIN_REPORTS, n);
 }
 
@@ -708,6 +716,11 @@ function statusNow() {
     coreSilent = lastRaces.length === CORE_SILENT_BLOCKS && lastRaces.every((r) => r.at > newestCore);
   }
   const finalSoFar = running && s.finalAt ? finalBlocks(s, Date.now()) : [];
+  // Minutes since the last block the test counted (or since it, or its final,
+  // began): also when Core and the pools went quiet together, which
+  // coreSilent cannot see.
+  const lastCounted = Math.max(races.length ? races[races.length - 1].at : 0, s.finalAt || 0, s.startedAt || 0);
+  const stalledMin = running && Date.now() - lastCounted > STALL_MS ? Math.floor((Date.now() - lastCounted) / 60_000) : null;
   const pools = [];
   const left = [];
   let queued = 0;
@@ -796,6 +809,7 @@ function statusNow() {
     rank: own ? compared.filter((p) => p.vsOwnMs < 0).length + 1 : null,
     of: own ? compared.length + 1 : measured.length,
     coreSilent,
+    stalledMin,
     faster,
     even,
     slower,
