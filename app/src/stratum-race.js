@@ -400,13 +400,26 @@ function recordRace(race) {
 // each would otherwise wait for the next race. With the race switched off
 // the run ends, as the switch on the page does (it may have died between
 // the two).
+// Its writes wait at most a second for a lock, not the 10-second busy
+// timeout, and none while a race is open (R-0312-02 2A): a write here stands
+// the event loop still, and a pool's job arriving then would be stamped when
+// the loop comes back - the first job of a new block too. A tick that meets
+// a lock is simply the next one, 30 seconds later.
+const AUTO_TICK_BUSY_MS = 1000;
 function autoTick() {
-  if (!toggle.isEnabled()) {
-    if (auto.locked()) auto.stop();
-    return;
+  if (openRaces.size) return;
+  const before = db.instance.pragma('busy_timeout', { simple: true });
+  db.instance.pragma(`busy_timeout = ${AUTO_TICK_BUSY_MS}`);
+  try {
+    if (!toggle.isEnabled()) {
+      if (auto.locked()) auto.stop();
+      return;
+    }
+    auto.markListening(Date.now());
+    if (auto.step()) syncConnections();
+  } finally {
+    db.instance.pragma(`busy_timeout = ${before}`);
   }
-  auto.markListening(Date.now());
-  if (auto.step()) syncConnections();
 }
 
 /**
