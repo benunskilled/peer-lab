@@ -30,6 +30,11 @@ const network = pick(process.env.BITCOIN_NETWORK, process.env.APP_BITCOIN_NETWOR
 // The Bitcoin Node app's IPC switch (its exports.sh), off unless set.
 const ipc = /^true$/i.test(pick(process.env.BITCOIN_IPC_ENABLED, process.env.APP_BITCOIN_IPC_ENABLED, 'false'));
 
+function dbName(net) {
+  if (net === 'mainnet') return 'peerlab.db';
+  return `peerlab-${/^[a-z0-9]{1,16}$/.test(net) ? net : 'other'}.db`;
+}
+
 module.exports = {
   // The app's own app_proxy container on umbrelOS 1.x
   // (<app-id>_app_proxy_1): writes are taken from there and from the
@@ -45,7 +50,12 @@ module.exports = {
     ipc,
     zmqHashBlockUrl: zmqExplicit || `tcp://${zmqHost.includes(':') && !zmqHost.startsWith('[') ? `[${zmqHost}]` : zmqHost}:${zmqPort}`,
   },
-  sqlitePath: pick(process.env.SQLITE_PATH, `${dataDir}/sqlite/peerlab.db`),
+  // One database per Bitcoin network (R-0312-02 0C): a node switched to
+  // testnet must not count its blocks and peers into mainnet's ranking, nor
+  // put mainnet's manual peers into testnet's slots. Mainnet keeps the name it
+  // always had.
+  sqlitePath: pick(process.env.SQLITE_PATH, `${dataDir}/sqlite/${dbName(network)}`),
+  dbName,
   dashboardPort: Number(pick(process.env.DASHBOARD_PORT, '8788')),
 
   // Manual peer-add: ports tried in order when the user supplies a bare IP,
