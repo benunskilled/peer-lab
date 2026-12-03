@@ -108,7 +108,19 @@ jobs:
             docker buildx imagetools inspect "$1" --format '{{json .Manifest}}' 2>/dev/null \
               | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>{try{console.log(JSON.parse(s).digest)}catch{}})"
           }
-          existing=$(digest_of "$REPO:$VERSION" || true)
+          # Only a plain "not found" counts as no tag yet: any other error
+          # (a registry hiccup) stops here rather than writing over a tag.
+          existing=""
+          if out=$(docker buildx imagetools inspect "$REPO:$VERSION" --format '{{json .Manifest}}' 2>&1); then
+            existing=$(printf '%s' "$out" | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>{try{console.log(JSON.parse(s).digest)}catch{}})")
+            if [ -z "$existing" ]; then
+              echo "::error::could not read the digest of $REPO:$VERSION"
+              exit 1
+            fi
+          elif ! printf '%s' "$out" | grep -qi 'not found'; then
+            echo "::error::could not check $REPO:$VERSION: $out"
+            exit 1
+          fi
           if [ -n "$existing" ] && [ "$existing" != "$DIGEST" ]; then
             echo "::error::$REPO:$VERSION already points to $existing, not the tested $DIGEST - left as it is"
             exit 1

@@ -2257,7 +2257,8 @@ test('a pass starts from the poll\'s fresh peer list, never from one older than 
   assert.equal(rpc.getPeerInfo.mock.callCount(), 1, 'a list from before the last pass: Core is asked');
   await new Promise((r) => setTimeout(r, 5));
   rpc.getPeerInfo.mock.resetCalls();
-  peerRotation.notePeers([], Date.now());
+  // Answered well after the last pass ended (past the margin).
+  peerRotation.notePeers([], Date.now() + 5_000);
   await peerRotation.tick();
   assert.equal(rpc.getPeerInfo.mock.callCount(), 0, 'the poll\'s list, read after it: not asked again');
   peerRotation.setEnabled(false);

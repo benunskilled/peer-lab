@@ -513,14 +513,24 @@ function ipcPoolRacing() {
  * INSERT OR IGNORE.
  */
 const RECORD_RETRY = { tries: 30, waitMs: 10_000 };
+// A retry waits for the lock only briefly: each wait stands the event loop
+// still, and a block arriving meanwhile would be stamped late (review).
+const RETRY_BUSY_MS = 200;
 async function recordWithRetry(write, blockHash) {
   for (let attempt = 1; ; attempt += 1) {
+    let before = null;
     try {
+      if (attempt > 1 && db.instance) {
+        before = db.instance.pragma('busy_timeout', { simple: true });
+        db.instance.pragma(`busy_timeout = ${RETRY_BUSY_MS}`);
+      }
       return write();
     } catch (err) {
       if (!/^SQLITE_BUSY|^SQLITE_LOCKED/.test(String(err && err.code)) || attempt >= RECORD_RETRY.tries) throw err;
       logger.warn('database locked - the block is written once it is free', { blockHash, attempt });
       await new Promise((resolve) => setTimeout(resolve, RECORD_RETRY.waitMs));
+    } finally {
+      if (before != null) db.instance.pragma(`busy_timeout = ${before}`);
     }
   }
 }

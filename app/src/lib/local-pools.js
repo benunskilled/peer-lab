@@ -23,15 +23,17 @@ const dns = require('dns');
  * for OCEAN).
  */
 // published: the app's Stratum port on the Umbrel's own address, for a pool
-// added by hand under that address (the comment above; Bassin "3456:3333" in
-// umbrel-apps bassin/docker-compose.yml, 03.12.2026). ipc: takes its work from
-// Core over IPC when the Bitcoin Node app has it switched on.
+// added by hand under that address (Bassin "3456:3333" in umbrel-apps
+// bassin/docker-compose.yml, 03.12.2026). Bassin's alone: 3456 is its own
+// number, while 2018 or 23334 on another machine in the LAN would be that
+// machine's Public Pool or DATUM, built from another node (review). ipc: takes
+// its work from Core over IPC when the Bitcoin Node app has it switched on.
 const LOCAL_POOLS = [
-  { key: 'gobrrr', label: 'GoBrrr', host: 'gobrrr-pool_ckpool_1', port: 3333, published: [21420] },
+  { key: 'gobrrr', label: 'GoBrrr', host: 'gobrrr-pool_ckpool_1', port: 3333 },
   { key: 'bassin', label: 'Bassin', host: 'bassin_ckpool_1', port: 3333, ipc: true, published: [3456] },
-  { key: 'public-pool', label: 'Public Pool', host: 'public-pool_server_1', port: 2018, published: [2018] },
-  { key: 'datum', label: 'DATUM', host: 'datum_datum_1', port: 23334, published: [23334] },
-  { key: 'pogolo', label: 'Pogolo', host: 'pogolo_pogolo_1', port: 5661, published: [5661] },
+  { key: 'public-pool', label: 'Public Pool', host: 'public-pool_server_1', port: 2018 },
+  { key: 'datum', label: 'DATUM', host: 'datum_datum_1', port: 23334 },
+  { key: 'pogolo', label: 'Pogolo', host: 'pogolo_pogolo_1', port: 5661 },
 ];
 
 /**

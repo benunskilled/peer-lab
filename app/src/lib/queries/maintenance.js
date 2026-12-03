@@ -92,7 +92,10 @@ function _setMaxRowsPerStep(n) { MAX_ROWS_PER_STEP = n; }
 function pruneNeverFirstPeers({ days = config.neverFirstPeerRetentionDays, maxSteps = 40 } = {}) {
   const cutoff = Date.now() - days * 24 * 60 * 60 * 1000;
   const pick = db.instance.prepare(
-    `SELECT p.id, s.eligible FROM peer_relay_stats s JOIN peer p ON p.id = s.peer_id
+    // Its rows as they are, not its lifetime count: after the relay retention
+    // that is far above them (review).
+    `SELECT p.id, (SELECT COUNT(*) FROM relay_observation r WHERE r.peer_id = p.id) AS eligible
+       FROM peer_relay_stats s JOIN peer p ON p.id = s.peer_id
       WHERE s.first = 0
         AND p.first_seen_at < @cutoff
         AND p.address NOT IN (SELECT address FROM trusted_peer)

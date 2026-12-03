@@ -245,3 +245,18 @@ test('a block measured while the database is locked is written once it is free',
   // Any other error is not waited out.
   await assert.rejects(relay.recordWithRetry(() => { throw Object.assign(new Error('disk full'), { code: 'SQLITE_FULL' }); }, 'x'), /disk full/);
 });
+
+test('a retry waits for the lock only briefly, and the old wait comes back', async () => {
+  relay.RECORD_RETRY.waitMs = 5;
+  const before = db.instance.pragma('busy_timeout', { simple: true });
+  const seen = [];
+  let calls = 0;
+  await relay.recordWithRetry(() => {
+    calls += 1;
+    seen.push(db.instance.pragma('busy_timeout', { simple: true }));
+    if (calls < 2) throw Object.assign(new Error('locked'), { code: 'SQLITE_BUSY' });
+    return 1;
+  }, 'x');
+  assert.deepEqual(seen, [before, 200]);
+  assert.equal(db.instance.pragma('busy_timeout', { simple: true }), before);
+});

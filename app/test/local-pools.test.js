@@ -38,13 +38,15 @@ test('the answer is cached between polls', async () => {
   assert.strictEqual(calls, localPools.LOCAL_POOLS.length);
 });
 
-test('a pool app of this Umbrel: by container name, or by its published port on a local address', () => {
+test('a pool app of this Umbrel: by container name, or Bassin by its published port on a local address', () => {
   const { umbrelPool } = require('../src/lib/local-pools');
   const { isLocalHost } = require('../src/lib/stratum-auto');
   assert.equal(umbrelPool({ host: 'gobrrr-pool_ckpool_1', port: 3333 }, isLocalHost).key, 'gobrrr');
-  assert.equal(umbrelPool({ host: '192.168.1.20', port: 21420 }, isLocalHost).key, 'gobrrr');
+  // Only Bassin by its published port: 2018 or 23334 elsewhere in the LAN is
+  // another machine's pool, built from another node.
+  assert.equal(umbrelPool({ host: '192.168.1.20', port: 2018 }, isLocalHost), null);
   assert.equal(umbrelPool({ host: '192.168.1.20', port: 3456 }, isLocalHost).key, 'bassin');
   // Any other pool on the LAN may build its work from another node.
   assert.equal(umbrelPool({ host: 'my-pool.local', port: 3333 }, isLocalHost), null);
-  assert.equal(umbrelPool({ host: 'pool.example.com', port: 21420 }, isLocalHost), null);
+  assert.equal(umbrelPool({ host: 'pool.example.com', port: 3456 }, isLocalHost), null);
 });

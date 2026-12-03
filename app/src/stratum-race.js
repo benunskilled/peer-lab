@@ -610,6 +610,10 @@ function handleNotify(pool, hash, receivedAtHr, receivedAtMs = Date.now(), first
   let race = openRaces.get(prevhash);
   const before = lastBlockOf.get(pool.id);
   lastBlockOf.set(pool.id, prevhash);
+  // The block a pool moved on from is old news for every pool: a lagging
+  // backend's late job on it must not open a race (review). Only the block
+  // left behind, never the new one - that is the 4B case above.
+  if (before && before !== prevhash) rememberPrevhash(before);
 
   if (!race && firstAfterConnect) {
     logger.debug('first job after connect is the current one, not news - not racing it', { prevhash, label: pool.label });

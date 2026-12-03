@@ -146,14 +146,17 @@ let running = false;
 // show a peer that pass removed, or miss one it added - and at most
 // SHARED_MAX_AGE_MS old. Within a pass, after a peer went, Core is asked
 // itself as before.
-const SHARED_MAX_AGE_MS = 30 * 1000;
+// A list Core answered within this margin after the last pass may have been
+// asked before that pass's last change (review): not taken.
+const SHARED_MAX_AGE_MS = 20 * 1000;
+const SHARED_MARGIN_MS = 3 * 1000;
 let shared = null;
 let lastPassEnd = 0;
 function notePeers(peers, atMs) {
   if (Array.isArray(peers) && Number.isFinite(atMs)) shared = { peers: peers.slice(), atMs };
 }
 function sharedPeers(now = Date.now()) {
-  if (!shared || shared.atMs <= lastPassEnd || now - shared.atMs > SHARED_MAX_AGE_MS) return null;
+  if (!shared || shared.atMs <= lastPassEnd + SHARED_MARGIN_MS || now - shared.atMs > SHARED_MAX_AGE_MS) return null;
   return shared.peers;
 }
 
