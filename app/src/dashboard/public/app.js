@@ -1886,12 +1886,15 @@ function renderAuto(s) {
         <p class="hint">${s.faster} ${s.faster === 1 ? 'pool was' : 'pools were'} faster than yours, ${s.even} about even, ${s.slower} slower${s.silent ? `, ${s.silent} never sent work` : ''}.</p>`
       : `<p class="hint">No local pool to compare with: ranked by how far behind the first job for each block each pool's job came.${s.silent ? ` ${s.silent} pools never sent work.` : ''}</p>`;
     // Behind the first job of the same block (02.12.2026): what the ranking is.
-    const behind = (p) => `${fmtMs(p.firstMs)} behind the first · first on ${p.firsts ?? 0} of ${p.blocks ?? 0}`;
+    // Two parts, so a wide screen can set them as columns (03.12.2026).
+    const behind = (p) => `<span class="at-behind hint">${fmtMs(p.firstMs)} behind the first</span><span class="at-firsts hint">first on ${p.firsts ?? 0} of ${p.blocks ?? 0}</span>`;
     // Each of the five's address to copy into a miner (02.12.2026): the pool's
     // own page tells the username, the address is the one that was measured.
     const url = (p) => `stratum+tcp://${p.host}:${p.port}`;
     const connect = (p) => (p.host && p.port ? `<span class="auto-connect"><code>${escapeHtml(url(p))}</code><button type="button" class="secondary" data-action="copy-text" data-text="${escapeHtml(url(p))}">Copy</button></span>` : '');
-    const list = s.fastest.map((p, i) => `<li>${pickFlag(p.country)} ${escapeHtml(p.name)} <span class="hint">${behind(p)}</span>${connect(p)}</li>`).join('');
+    // One line per pool on a wide screen, the rest of the card no longer
+    // empty beside them; stacked on a phone as before (03.12.2026).
+    const list = s.fastest.map((p, i) => `<li><div class="at-row"><span class="at-name">${pickFlag(p.country)} ${escapeHtml(p.name)}</span>${behind(p)}${connect(p)}</div></li>`).join('');
     // Every pool tested, in the same order (R-2911-01): behind the first job,
     // how often first, how many of its 10 blocks it answered and, with a
     // local pool, against yours.
