@@ -173,3 +173,13 @@ test('the scanner names the block the template builds on, and gives up past its 
   for (let i = 0; i < 33; i++) big.feed(Buffer.alloc(1024 * 1024, 0x20));
   assert.deepEqual(big.txs(), [], 'too big: nothing, so the count check drops the fees');
 });
+
+test('today\'s setting comes from the node, not from the newest block the pool raced', () => {
+  // The pool had no job for the newest blocks, built at 2 sat/vB after a
+  // change: the rows at 0.001 are not today's (R-0312-03).
+  const rows = blocks({ perTx: 0.1, cheapFees: 20 }).map((r) => ({ ...r, minfee: 0.001 }));
+  const a = fa.advise(rows, { minfee: 2 });
+  assert.equal(a.state, 'few');
+  assert.equal(a.blocks, 0);
+  assert.equal(a.minfee, 2);
+});

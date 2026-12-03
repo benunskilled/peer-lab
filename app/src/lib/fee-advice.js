@@ -56,7 +56,7 @@ const subsidy = (height) => Math.floor(5e9 / 2 ** Math.floor(height / 210000));
 // rows: [{ height, tx, lag, fees: [[rate, n, sats], ...], minfee }], newest
 // first (the newest setting is today's). The first entry of fees is the whole
 // template.
-function advise(rows) {
+function advise(rows, { minfee: current } = {}) {
   // Only rows with today's rates, in today's order: a block stored with
   // another list (were RATES ever changed) would be compared rate for rate
   // with the wrong ones.
@@ -66,7 +66,10 @@ function advise(rows) {
   // skew the answer after a change (03.12.2026). So the count stops at the
   // newest block built with another one; blocks before the setting was stored
   // (null) count along until then - there is no telling (review).
-  const minfee = rows.map((r) => r.minfee).find((m) => m != null) ?? null;
+  // Today's setting from the node's newest block, given by forPool: the
+  // newest of these rows can be older, when the pool had no job for the newest
+  // blocks (R-0312-03: a lowered setting then still read as the old one).
+  const minfee = current !== undefined ? current : rows.map((r) => r.minfee).find((m) => m != null) ?? null;
   const other = minfee == null ? -1 : rows.findIndex((r) => r.minfee != null && Math.abs(r.minfee - minfee) >= 1e-9);
   const since = other < 0 ? rows : rows.slice(0, other);
   const use = since.filter((r) => same(r.fees) && Number.isFinite(r.lag) && r.tx > 0);
@@ -173,7 +176,8 @@ function forPool(db, poolId) {
     const lag = j.at - b.at;
     if (lag > -1000 && lag < 10000) rows.push({ height: b.height, tx: b.tx, lag, fees, minfee: b.minfee });
   }
-  const value = advise(rows);
+  const now = db.prepare('SELECT template_minfee AS m FROM relay_race WHERE template_minfee IS NOT NULL ORDER BY id DESC LIMIT 1').get();
+  const value = advise(rows, { minfee: now ? now.m : null });
   cache.set(poolId, { head, value });
   return value;
 }

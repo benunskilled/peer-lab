@@ -459,8 +459,10 @@ function fastest(n) {
   return db.instance
     .prepare(`SELECT host, port FROM stratum_auto_pool
               WHERE status = 'done' AND reports * ? >= ? * blocks AND first_ms IS NOT NULL
+                -- and, after a final, enough answers in it (R-0312-03)
+                AND (final_blocks IS NULL OR final_reports * ? >= ? * final_blocks)
               ORDER BY final_ms IS NULL, final_ms, final_firsts DESC, first_ms, firsts DESC, score_ms LIMIT ?`)
-    .all(SCREEN_BLOCKS, MIN_REPORTS, n);
+    .all(SCREEN_BLOCKS, MIN_REPORTS, FINAL_BLOCKS, MIN_REPORTS, n);
 }
 
 /**
@@ -599,10 +601,11 @@ function finalBehind(poolId, blocks) {
 function endFinal(s, finalists, now) {
   const blocks = finalBlocks(s, now);
   if (blocks.length < FINAL_BLOCKS && finalists.length) return false;
-  const set = db.instance.prepare(`UPDATE stratum_auto_pool SET status = 'done', final_ms = ?, final_firsts = ?, final_blocks = ?
+  const set = db.instance.prepare(`UPDATE stratum_auto_pool SET status = 'done', final_ms = ?, final_firsts = ?, final_blocks = ?, final_reports = ?
     WHERE host = ? AND port = ?`);
+  const answered = (id) => blocks.filter((r) => r.ms.get(id) != null).length;
   for (const f of finalists) {
-    set.run(finalBehind(f.pool_id, blocks), firstsOn(f.pool_id, blocks), blocks.length, f.host, f.port);
+    set.run(finalBehind(f.pool_id, blocks), firstsOn(f.pool_id, blocks), blocks.length, answered(f.pool_id), f.host, f.port);
     db.instance.prepare('UPDATE stratum_pool SET chosen = 0, enabled = 0 WHERE id = ?').run(f.pool_id);
   }
   const races = coreRaces({ since: s.startedAt, now });
@@ -704,8 +707,9 @@ function statusNow() {
     let st = { blocks: e.blocks, misses: e.misses, reports: e.reports, scoreMs: e.score_ms, firstMs: e.first_ms, firsts: e.firsts };
     // In the final, or after it: its numbers there (so far).
     const fin = e.status === 'final'
-      ? { finalMs: finalBehind(e.pool_id, finalSoFar), finalFirsts: firstsOn(e.pool_id, finalSoFar), finalBlocks: finalSoFar.length }
-      : { finalMs: e.final_ms, finalFirsts: e.final_firsts, finalBlocks: e.final_blocks };
+      ? { finalMs: finalBehind(e.pool_id, finalSoFar), finalFirsts: firstsOn(e.pool_id, finalSoFar), finalBlocks: finalSoFar.length,
+        finalReports: finalSoFar.filter((r) => r.ms.get(e.pool_id) != null).length }
+      : { finalMs: e.final_ms, finalFirsts: e.final_firsts, finalBlocks: e.final_blocks, finalReports: e.final_reports };
     // A pool on trial: its numbers so far.
     if (e.status === 'probe') {
       const mine = chancesOf(e, races);
@@ -729,7 +733,9 @@ function statusNow() {
       vsOwnMs,
       // As a share: a pool finished on 20 blocks before the run was 10 (30.11.2026)
       // needs as many in 20 as 8 in 10, not 8 of 20.
-      fewReports: e.status !== 'probe' && st.blocks != null && (st.reports ?? 0) * SCREEN_BLOCKS < MIN_REPORTS * st.blocks,
+      // In the final too: after it, too few answers there (R-0312-03).
+      fewReports: e.status === 'done' && fin.finalBlocks != null && (fin.finalReports ?? 0) * FINAL_BLOCKS < MIN_REPORTS * fin.finalBlocks ? true
+        : e.status !== 'probe' && st.blocks != null && (st.reports ?? 0) * SCREEN_BLOCKS < MIN_REPORTS * st.blocks,
     });
   }
   // Behind the first job of each block, the most firsts on a tie (02.12.2026),
