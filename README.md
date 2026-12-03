@@ -27,7 +27,7 @@
 
 Your node talks to strangers all day. Each one says what software it runs, but is it telling the truth? Peer Lab takes a closer look: what a peer offers, whether it wants your transactions, which chain it is on. A normal node, a wallet, a crawler, or a spy in disguise? The map shows where they are and who hosts them.
 
-Every new block reaches your node through one of these peers. Peer Lab notes for every block who was first, and each peer carries its count, like 43 of 1,693 blocks. Open a peer to see everything else: its traffic, what it announced, and the buttons to keep it or let it go.
+Every new block reaches your node through one of these peers. Peer Lab works out for every block which peer was first, from Core's per-peer block times, and each peer carries its count, like 43 of 1,693 blocks. Open a peer to see everything else: its traffic, what it announced, and the buttons to keep it or let it go.
 
 Core has eight manual slots it never fills on its own. Slot Fill uses them for spread: other regions, other providers. Stratum Race times how fast your own pool turns a new block into fresh work, next to public pools. Both are off by default, and Peer Lab sends no peer address to any outside service.
 
@@ -65,7 +65,7 @@ Peers spread across the world can still all live at one hosting company. If that
 
 ## Who brings blocks first
 
-For each new block, Peer Lab names the pool that mined it, when it can tell, and the peer that brought it to you. Core doesn't say who delivered a block, so Peer Lab works it out from Core's per-peer block times. When more than one peer matches, nobody gets the point. On my node that is rare. Open the details and you see whether Core had to ask for missing transactions. With Stratum Race on, you also see the whole way with times: from the pool to your peer, to Core, and to your own pool's mining job.
+For each new block, Peer Lab names the pool that mined it, when it can tell, and the peer that brought it to you. Core doesn't say who delivered a block, so Peer Lab works it out from Core's per-peer block times. When more than one peer matches, nobody gets the point. On my node that is rare. Open the details and you see whether Core had to ask for missing transactions. With Stratum Race on, you also see the whole way with times: from the pool to your peer, to Core (that hop estimated from the peer's ping), and to your own pool's mining job.
 
 ![A block's way: mined by AntPool, brought by a high-bandwidth peer in Florida, then Core, a template of 1,635 transactions and the job of the local pool](docs/images/block.png)
 
@@ -87,6 +87,8 @@ The padlock keeps a peer even when it goes offline, once Core has connected to i
 
 Switch on Stratum Race and add your own pool. If GoBrrr, Bassin, Public Pool, DATUM or Pogolo runs on your Umbrel, Peer Lab offers to add it for you. Public pools, solo and shared, from around the world race alongside, up to 20 at once. No miner needed.
 
+Don't know which pool to pick? “Find your fastest pool” tries nearly 200 Stratum endpoints in 35 countries from your own connection, 15 at a time for 10 blocks each. The fastest 15 then race 10 more blocks head to head. A full run takes about a day.
+
 For every new block, the first pool to send fresh work sets the reference time and the others are timed against it. You see who wins, how far behind the rest are, and whether your own pool gets faster as you tune your setup. Peer Lab connects like a miner but never submits shares.
 
 ![Stratum Race over the last ten blocks: public pools from around the world, with the local pool apps above](docs/images/stratum.png)
@@ -95,7 +97,7 @@ For every new block, the first pool to send fresh work sets the reference time a
 
 No peer address goes to any outside service: the map, the locations and the operators are built into the app. Peer Lab talks to Core through RPC and ZMQ and changes only live connections and the `addnode` list. It never touches `bitcoin.conf`, wallets, keys or block files. More in [SECURITY.md](SECURITY.md).
 
-On my node, with about 400 peers, Peer Lab uses about 230 MB of RAM across its five services and almost no CPU, and its database grows by about 5 MB a day.
+On my node, with about 400 peers, Peer Lab uses about 230 MB of RAM across its five services and almost no CPU, and its database grows by about 5 MB a day for the first 90 days, then holds steady.
 
 ## Install
 
