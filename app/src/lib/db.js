@@ -407,7 +407,6 @@ function openOnce() {
   addPairedColumn();
   addLaterColumns();
   endOldRun();
-  seedDefaultPools();
   logger.info('database ready', { path: config.sqlitePath });
   return db;
 }
@@ -470,28 +469,6 @@ function addChosenColumn() {
   } catch (err) {
     if (!/duplicate column/i.test(err.message)) throw err;
   }
-}
-
-function seedDefaultPools() {
-  const already = db.prepare(`SELECT value FROM meta WHERE key = 'pools_seeded'`).get();
-  if (already) return;
-  const tx = db.transaction(() => {
-    // Re-check inside the transaction: all four processes call open() at once, and on a fresh
-    // install all four read "not seeded yet". meta.key is a PRIMARY KEY, so
-    // without this the losers of that race threw SQLITE_CONSTRAINT_PRIMARYKEY
-    // straight out of open() and died on first boot - the relay profiler
-    // included, whose downtime is the one thing that cannot be reconstructed
-    // afterwards.
-    const raced = db.prepare(`SELECT value FROM meta WHERE key = 'pools_seeded'`).get();
-    if (raced) return false;
-    db.prepare(`INSERT INTO meta (key, value) VALUES ('pools_seeded', '1')`).run();
-    return true;
-  });
-  // IMMEDIATE: the write lock is taken up front. A deferred transaction reads
-  // the flag first and only then asks to write, and when another process
-  // committed in between, SQLite refuses the upgrade at once with
-  // SQLITE_BUSY_SNAPSHOT - no busy_timeout applies to that.
-  tx.immediate();
 }
 
 // Held for the life of the process rather than compiled per call. This is on
@@ -762,5 +739,4 @@ module.exports = {
   endOldRun,
   PEER_DATA_TABLES,
   rebuildRelayStats,
-  seedDefaultPools,
 };
