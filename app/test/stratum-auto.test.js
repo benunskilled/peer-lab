@@ -482,3 +482,20 @@ test('ranked behind the first job of each block: a slow local pool no longer fla
   assert.equal(db.instance.prepare('SELECT first_ms FROM stratum_auto_pool WHERE pool_id = ?').get(b).first_ms, 0);
   assert.equal(auto.readState().ownFirstMs, 375);
 });
+
+test('a look at the run does not wait for another process\'s write (R-0312-02)', () => {
+  // Another process holds the database's one writer slot; reading the status
+  // must not need it when there is nothing to fill in.
+  const Database = require('better-sqlite3');
+  const other = new Database(process.env.SQLITE_PATH);
+  const was = db.instance.pragma('busy_timeout', { simple: true });
+  db.instance.pragma('busy_timeout = 50');
+  other.exec('BEGIN IMMEDIATE');
+  try {
+    assert.doesNotThrow(() => auto.status());
+  } finally {
+    other.exec('ROLLBACK');
+    other.close();
+    db.instance.pragma(`busy_timeout = ${was}`);
+  }
+});

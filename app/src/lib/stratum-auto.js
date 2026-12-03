@@ -478,6 +478,13 @@ function fillBehindFirst(s) {
   return s;
 }
 
+function needsBackfill() {
+  const s = readState();
+  if (s.state !== 'done' || !s.startedAt) return false;
+  if (s.ownId != null && s.ownFirstMs === undefined) return true;
+  return Boolean(db.instance.prepare(`SELECT 1 FROM stratum_auto_pool WHERE status = 'done' AND blocks IS NOT NULL AND firsts IS NULL LIMIT 1`).get());
+}
+
 // The same, as a write of its own (review): inside status()'s read it could
 // meet the stratum worker's write and fail at once (SQLITE_BUSY_SNAPSHOT).
 const backfill = () => db.instance.transaction(() => { fillBehindFirst(readState()); }).immediate();
@@ -588,7 +595,10 @@ function step(now = Date.now()) {
 
 /** The run as the page shows it, read in one go (review: a step between reads). */
 function status() {
-  backfill();
+  // Only when there is something to fill (R-0312-02): a write of its own
+  // takes the database's one writer slot, and a plain look must not wait
+  // for the stratum worker's writes.
+  if (needsBackfill()) backfill();
   return db.instance.transaction(() => statusNow())();
 }
 
