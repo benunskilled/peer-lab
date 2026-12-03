@@ -1769,10 +1769,13 @@ details.card.panel summary::before { margin: 0 2px 0 1px; width: 6px; height: 6p
 .auto-top { container-type: inline-size; }
 .auto-top .at-behind { margin-left: 0.4em; }
 .auto-top .at-firsts::before { content: " · "; }
+.auto-top .at-group:not(:empty)::before { content: " · "; }
+.auto-top:not(.at-all) .at-more { display: none; }
 /* Wide: one line per pool, each part in its own column (03.12.2026). */
 @container (min-width: 720px) {
   .auto-top li { margin: 2px 0; }
-  .auto-top .at-row { display: grid; grid-template-columns: minmax(0, 15em) 10em 8em minmax(0, 1fr); align-items: baseline; gap: 0 14px; }
+  .auto-top .at-row { display: grid; grid-template-columns: minmax(0, 15em) 10em 8em 9em minmax(0, 1fr); align-items: baseline; gap: 0 14px; }
+  .auto-top .at-group:not(:empty)::before { content: none; }
   .auto-top .at-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .auto-top .at-behind { margin-left: 0; text-align: right; }
   .auto-top .at-firsts::before { content: none; }
