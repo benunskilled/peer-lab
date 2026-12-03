@@ -73,17 +73,24 @@ function scanner() {
   };
 }
 
-// For each rate: [rate, transactions, fees in sats]. Core builds a block by
-// packages (a transaction with what it spends), so a cheap parent stays in
-// when its child pays for both, and a child goes with its parent. Here a
-// transaction stays when the package of it and its ancestors pays the rate,
-// and with it everything it spends - close to Core, not exact (Core 32 sorts
-// by cluster chunks), and good enough to say which rate is worth it.
+// For each rate: [rate, transactions, fees in sats] - what Core would put in
+// the template with that blockmintxfee. Core picks the best package first (a
+// transaction with what it still needs), then values every package again
+// without what is already in, and stops at the first one below the rate
+// (miner.cpp: "Everything else we might consider has a lower feerate"). The
+// order does not depend on the rate, so it is worked out once and each rate
+// takes its share of it. A parent paid for by one child is in already when
+// its second child is weighed: that child then counts alone (R-0312-03: the
+// parent was charged to each child, and with a real Core 32.1 a 2,000 and a
+// 600 sat child of one parent came out 2 transactions and 2,100 sat instead
+// of 3 and 2,700). Close to Core 32's cluster chunks, not the same in every
+// case.
 function summarize(txs, rates = RATES) {
+  const n = txs.length;
   // depends counts from 1: the coinbase is 0 and not in the list.
   const anc = txs.map(() => null);
-  const rate = new Array(txs.length);
-  for (let i = 0; i < txs.length; i += 1) {
+  const kids = txs.map(() => []);
+  for (let i = 0; i < n; i += 1) {
     const set = new Set();
     for (const d of txs[i].deps) {
       const p = d - 1;
@@ -92,22 +99,64 @@ function summarize(txs, rates = RATES) {
       for (const a of anc[p]) set.add(a);
     }
     anc[i] = set;
-    let fee = txs[i].fee;
-    let vsize = txs[i].vsize;
-    for (const a of set) { fee += txs[a].fee; vsize += txs[a].vsize; }
-    rate[i] = vsize > 0 ? fee / vsize : 0;
+  }
+  const desc = txs.map(() => []);
+  for (let i = 0; i < n; i += 1) for (const a of anc[i]) desc[a].push(i);
+  // Each one's package: itself and its ancestors not yet picked.
+  const fee = new Array(n);
+  const size = new Array(n);
+  for (let i = 0; i < n; i += 1) {
+    fee[i] = txs[i].fee;
+    size[i] = txs[i].vsize;
+    for (const a of anc[i]) { fee[i] += txs[a].fee; size[i] += txs[a].vsize; }
+  }
+  const rateOf = (i) => (size[i] > 0 ? fee[i] / size[i] : 0);
+  // A max-heap of [rate, index, version]; stale entries are skipped.
+  const version = new Array(n).fill(0);
+  const heap = [];
+  const up = (k) => { while (k > 0) { const p = (k - 1) >> 1; if (heap[p][0] >= heap[k][0]) break; [heap[p], heap[k]] = [heap[k], heap[p]]; k = p; } };
+  const down = (k) => {
+    for (;;) {
+      const l = 2 * k + 1; const r = l + 1; let m = k;
+      if (l < heap.length && heap[l][0] > heap[m][0]) m = l;
+      if (r < heap.length && heap[r][0] > heap[m][0]) m = r;
+      if (m === k) break;
+      [heap[m], heap[k]] = [heap[k], heap[m]]; k = m;
+    }
+  };
+  const push = (i) => { heap.push([rateOf(i), i, version[i]]); up(heap.length - 1); };
+  const pop = () => { const top = heap[0]; const last = heap.pop(); if (heap.length) { heap[0] = last; down(0); } return top; };
+  for (let i = 0; i < n; i += 1) push(i);
+  const picked = new Uint8Array(n);
+  // The packages in the order picked: [rate when picked, transactions, sats].
+  const order = [];
+  while (heap.length) {
+    const [rate, i, v] = pop();
+    if (picked[i] || v !== version[i]) continue;
+    const pkg = [...anc[i]].filter((a) => !picked[a]);
+    pkg.push(i);
+    let sats = 0;
+    for (const t of pkg) { picked[t] = 1; sats += txs[t].fee; }
+    order.push([rate, pkg.length, sats]);
+    for (const t of pkg) {
+      for (const d of desc[t]) {
+        if (picked[d]) continue;
+        fee[d] -= txs[t].fee;
+        size[d] -= txs[t].vsize;
+        version[d] += 1;
+        push(d);
+      }
+    }
   }
   return rates.map((r) => {
-    const keep = new Uint8Array(txs.length);
-    let n = 0;
+    let count = 0;
     let fees = 0;
-    for (let i = txs.length - 1; i >= 0; i -= 1) {
-      if (!keep[i] && rate[i] < r) continue;
-      if (!keep[i]) keep[i] = 1;
-      for (const a of anc[i]) keep[a] = 1;
+    for (const [rate, k, sats] of order) {
+      if (rate < r) break;
+      count += k;
+      fees += sats;
     }
-    for (let i = 0; i < txs.length; i += 1) if (keep[i]) { n += 1; fees += txs[i].fee; }
-    return [r, n, fees];
+    return [r, count, fees];
   });
 }
 

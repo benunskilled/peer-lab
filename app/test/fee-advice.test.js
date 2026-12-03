@@ -42,6 +42,32 @@ test('a child paying for its parent keeps both, and a dropped parent takes its c
   assert.deepEqual([n4, f4], [2, 1000]);  // 5 goes, the package of 1 and 2 stays
 });
 
+test('a parent paid for by one child is in when its second child is weighed, as in Core', () => {
+  // R-0312-03, checked there against a real Core 32.1: a 100 sat parent and
+  // children paying 2,000 and 600 sats. At 5 sat/vB Core took all three.
+  const txs = [
+    { fee: 100, vsize: 100 },               // 1: the parent
+    { fee: 2000, vsize: 100, deps: [1] },   // 2: pays for both, 10.5 sat/vB
+    { fee: 600, vsize: 100, deps: [1] },    // 3: 6 sat/vB once the parent is in
+  ];
+  const s = tf.scanner();
+  s.feed(template(txs));
+  const [[, nAll, all], [, n5, f5], [, n7, f7]] = tf.summarize(s.txs(), [0.1, 5, 7]);
+  assert.deepEqual([nAll, all], [3, 2700]);
+  assert.deepEqual([n5, f5], [3, 2700]);
+  assert.deepEqual([n7, f7], [2, 2100], 'at 7 the second child stays out');
+});
+
+test('a full template is summed quickly', () => {
+  // Eight thousand transactions, some in chains, fifteen rates.
+  const txs = [];
+  for (let i = 0; i < 8000; i++) txs.push({ fee: 10 + (i % 50) * 7, vsize: 100 + (i % 9), deps: i % 10 === 0 && i > 0 ? [i] : [] });
+  const t0 = Date.now();
+  const out = tf.summarize(txs.map((t) => ({ ...t, deps: t.deps })));
+  assert.equal(out.length, tf.RATES.length);
+  assert.ok(Date.now() - t0 < 1000, `took ${Date.now() - t0} ms`);
+});
+
 // Blocks whose own pool needs perTx ms per transaction: from 0.5 sat/vB up
 // only 1,500 of them are left, from 2 sat/vB 200, and below 0.5 the whole
 // template (the cheap ones pay cheapFees sats each).
