@@ -109,6 +109,8 @@ type stratumEntry struct {
 	LatencyMs *float64 `json:"latency_ms"`    // null means it sent nothing in time
 	Rank      *int     `json:"rank"`
 	Miss      bool     `json:"miss,omitempty"`
+	// Whether its first job carried transactions; absent when not recorded.
+	WithTxs *bool `json:"with_txs,omitempty"`
 }
 
 // What the dashboard says about the newest block. Its own fields are the
@@ -306,6 +308,7 @@ func (s *dashboardClient) latest(ctx context.Context, want string) *lastBlock {
 				LatencyMs *float64 `json:"latencyMs"`
 				Rank      *int     `json:"rank"`
 				Miss      bool     `json:"miss"`
+				WithTxs   *bool    `json:"withTxs"`
 			} `json:"entries"`
 		} `json:"stratum"`
 		TemplateMs    *float64 `json:"templateMs"`
@@ -369,7 +372,7 @@ func (s *dashboardClient) latest(ctx context.Context, want string) *lastBlock {
 		}
 		for _, e := range got.Stratum.Entries {
 			race.Entries = append(race.Entries, stratumEntry{
-				Label: e.Label, Own: e.Own, LatencyMs: e.LatencyMs, Rank: e.Rank, Miss: e.Miss,
+				Label: e.Label, Own: e.Own, LatencyMs: e.LatencyMs, Rank: e.Rank, Miss: e.Miss, WithTxs: e.WithTxs,
 			})
 		}
 	}

@@ -783,6 +783,13 @@
           label.className = "own";
           label.title = "Your own pool";
         }
+        if (e.with_txs === false) {
+          const c = document.createElement("span");
+          c.className = "miss";
+          c.textContent = "coinbase only";
+          c.title = "This pool's first job for the block carried no transactions yet.";
+          label.append(" ", c);
+        }
         const delta = document.createElement("td");
         delta.className = "num" + (e.miss ? " miss" : "");
         delta.textContent = e.miss

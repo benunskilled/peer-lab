@@ -100,7 +100,8 @@ function forPage(snapshot, detectedAt, now = Date.now()) {
   for (const e of snapshot.entries.slice(0, MAX_ENTRIES)) {
     if (!e || typeof e.label !== 'string') continue;
     const latency = num(e.latencyMs);
-    entries.push({ label: e.label.slice(0, 80), own: Boolean(e.own), latency_ms: latency, rank: num(e.rank), miss: latency === null });
+    entries.push({ label: e.label.slice(0, 80), own: Boolean(e.own), latency_ms: latency, rank: num(e.rank), miss: latency === null,
+      ...(typeof e.withTxs === 'boolean' ? { with_txs: e.withTxs } : {}) });
   }
   const stratum = { entries };
   if (Number.isFinite(detectedAt) && detectedAt > 0) stratum.core_ms = detectedAt - snapshot.createdAt;

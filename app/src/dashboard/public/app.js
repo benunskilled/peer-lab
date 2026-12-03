@@ -1919,7 +1919,8 @@ function renderAuto(s) {
       <progress max="${s.blocksTotal || s.total}" value="${s.blocksTotal ? s.blocksDone : s.tested}"></progress>
       <p class="hint">Watching only: the pools change by themselves.${where}</p>
       ${s.final ? `<p class="auto-sub">Standing so far</p>${poolList(s.ranking.filter((p) => p.status === 'final'), true)}` : ''}
-      ${s.coreSilent ? '<p class="hint"><b>Waiting for Core:</b> the last blocks have no announcement from your node\'s Core (ZMQ) on record, and the test is timed on it.</p>' : ''}`;
+      ${s.coreSilent ? '<p class="hint"><b>Waiting for Core:</b> the last blocks have no announcement from your node\'s Core (ZMQ) on record, and the test is timed on it.</p>' : ''}
+      ${s.stalledMin != null ? `<p class="hint"><b>No new block for ${s.stalledMin.toLocaleString('en-US')} min.</b> The test goes on with the next one; the time left counts from then.</p>` : ''}`;
   } else {
     const took = s.finishedAt && s.startedAt ? ` in ${fmtLong(s.finishedAt - s.startedAt)}` : '';
     const head = own
@@ -1944,7 +1945,7 @@ function renderAuto(s) {
         ${own ? `<td>${signedMs(p.vsOwnMs)}</td>` : ''}
       </tr>`).join('');
     const all = rows ? `<details class="auto-all"${autoAllOpen ? ' open' : ''}><summary>All ${s.ranking.length} pools</summary>
-      <p class="hint">“Behind first”: how far behind the first job for the same block, on average over its ${s.screenBlocks} blocks. ${s.fewReports ? `Answered fewer than ${s.minReports} of their ${s.screenBlocks} blocks: listed last, not among the fastest. ` : ''}${own ? `“vs yours”: against ${own}, which was ${fmtMs(s.own.firstMs)} behind the first over the whole run.` : ''}</p>
+      <p class="hint">“Behind first”: how far behind the first job for the same block, on average over its ${s.screenBlocks} blocks. ${s.fewReports ? `Answered fewer than ${s.minReports} of their ${s.screenBlocks} blocks: listed last, not among the fastest. ` : ''}${own ? `“vs yours”: sooner (−) or later (+) than ${own}, on the same blocks.` : ''}</p>
       <div class="auto-rank-wrap"><table class="auto-rank"><thead><tr><th>#</th><th>Pool</th><th>Behind first</th><th>Wins</th><th>Answered</th>${own ? '<th>vs yours</th>' : ''}</tr></thead>
       <tbody>${rows}</tbody></table></div></details>` : '';
     html = `<div class="auto-head"><b>Done · ${s.total} ${KIND_WORD[s.kind] || ''}pools tested${took}</b>${s.finishedAt ? `<span class="hint">finished ${fmtDuration(Date.now() - s.finishedAt)} ago</span>` : ''}</div>

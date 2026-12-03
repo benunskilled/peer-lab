@@ -723,7 +723,7 @@ function publishLive(race, done = false) {
     const a = active.get(poolId);
     return Boolean(a && a.pool && umbrelPool(a.pool, auto.isLocalHost));
   };
-  const entries = race.results.map((r) => ({ label: r.label, own: own(r.poolId), umbrel: umbrel(r.poolId), latencyMs: r.elapsedMs, rank: r.rank }));
+  const entries = race.results.map((r) => ({ label: r.label, own: own(r.poolId), umbrel: umbrel(r.poolId), latencyMs: r.elapsedMs, rank: r.rank, withTxs: r.withTxs ?? null }));
   if (done) {
     for (const poolId of race.watched || []) {
       if (race.reported.has(poolId) || race.excused.has(poolId)) continue;

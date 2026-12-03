@@ -94,7 +94,7 @@ function stratumForBlock(blockHash) {
     .prepare(
       `SELECT sp.label AS label, sp.host AS host, sp.port AS port,
               sp.is_default AS isDefault,
-              so.latency_ms AS latencyMs, so.rank AS rank
+              so.latency_ms AS latencyMs, so.rank AS rank, so.with_txs AS withTxs
          FROM stratum_observation so
          JOIN stratum_pool sp ON sp.id = so.pool_id
         WHERE so.race_id = ?
@@ -113,6 +113,8 @@ function stratumForBlock(blockHash) {
       // No job inside the race window. Kept as a row rather than dropped: a
       // pool that said nothing is a result too.
       miss: e.latencyMs === null,
+      // Whether its first job carried transactions; null when not recorded.
+      withTxs: e.withTxs == null ? null : e.withTxs === 1,
     }));
 
   return { raceId: found.id, createdAt: found.createdAt, prevhash: found.prevhash, entries };
