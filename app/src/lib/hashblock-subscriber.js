@@ -30,6 +30,25 @@ const zmq = require('zeromq');
  * hash you hand back to Core: every getblockheader call fails and
  * block_height is NULL on every race.
  */
+// Core numbers its hashblock messages (doc/zmq.md: a 4-byte little-endian
+// sequence after the hash). A number skipped means a block announcement never
+// arrived - a reconnect, a full queue - and that block has no race. Said in
+// the log, and counted, so a gap is not mistaken for a quiet network
+// (R-0312-02). A lower number means Core restarted and counts from 0 again.
+function noteSequence(state, frame, blockHash, logger) {
+  if (!frame || frame.length < 4) return;
+  const seq = frame.readUInt32LE(0);
+  if (state.lastSeq != null) {
+    if (seq > state.lastSeq + 1) {
+      state.missed += seq - state.lastSeq - 1;
+      logger.warn('block announcements missed (zmq sequence gap)', { missed: seq - state.lastSeq - 1, blockHash });
+    } else if (seq <= state.lastSeq) {
+      logger.info('zmq sequence started over (Core restarted)', { seq });
+    }
+  }
+  state.lastSeq = seq;
+}
+
 function blockHashFromZmq(payload) {
   return Buffer.from(payload).toString('hex');
 }
@@ -50,7 +69,7 @@ function start({ url, logger, onBlock, reconnectDelayMs = 5000 }) {
   // startedAtMs is here to give "none have, ever" something to be measured
   // against, which is the state a misconfigured install sits in from the
   // first second.
-  const state = { connected: false, lastBlockAtMs: null, startedAtMs: Date.now() };
+  const state = { connected: false, lastBlockAtMs: null, startedAtMs: Date.now(), lastSeq: null, missed: 0 };
 
   (async () => {
     while (!stopped) {
@@ -62,11 +81,12 @@ function start({ url, logger, onBlock, reconnectDelayMs = 5000 }) {
         state.connected = true;
         logger.info('subscribed to hashblock', { url });
 
-        for await (const [, msg] of sock) {
+        for await (const [, msg, seqFrame] of sock) {
           // Capture the timestamp FIRST, before any parsing or async work.
           const t0 = process.hrtime.bigint();
           const detectedAtMs = Date.now();
           const blockHash = blockHashFromZmq(msg);
+          noteSequence(state, seqFrame, blockHash, logger);
           state.lastBlockAtMs = detectedAtMs;
           try {
             onBlock({ blockHash, detectedAtMs, t0 });
@@ -98,4 +118,4 @@ function start({ url, logger, onBlock, reconnectDelayMs = 5000 }) {
   };
 }
 
-module.exports = { start, blockHashFromZmq };
+module.exports = { start, blockHashFromZmq, noteSequence };
