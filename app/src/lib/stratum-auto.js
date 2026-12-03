@@ -464,7 +464,7 @@ function fastest(n) {
     .prepare(`SELECT host, port FROM stratum_auto_pool
               WHERE status = 'done' AND reports * ? >= ? * blocks AND first_ms IS NOT NULL
                 -- and, after a final, enough answers in it (R-0312-03)
-                AND (final_blocks IS NULL OR final_reports * ? >= ? * final_blocks)
+                AND (final_blocks IS NULL OR final_reports IS NULL OR final_reports * ? >= ? * final_blocks)
               ORDER BY final_ms IS NULL, final_ms, final_firsts DESC, first_ms, firsts DESC, score_ms LIMIT ?`)
     .all(SCREEN_BLOCKS, MIN_REPORTS, FINAL_BLOCKS, MIN_REPORTS, n);
 }
@@ -510,7 +510,7 @@ const backfill = () => db.instance.transaction(() => { fillBehindFirst(readState
 
 /**
  * Off. With `use`, the five fastest of a finished run join the race; else
- * the pools racing now stay, as the owner's own choice again. Returns how
+ * the choice from before the run comes back (R-0312-03). Returns how
  * many joined. `use` on a run that is not finished (a page left open from an
  * earlier run) changes nothing (R-2911-01).
  */
@@ -747,7 +747,7 @@ function statusNow() {
       // As a share: a pool finished on 20 blocks before the run was 10 (30.11.2026)
       // needs as many in 20 as 8 in 10, not 8 of 20.
       // In the final too: after it, too few answers there (R-0312-03).
-      fewReports: e.status === 'done' && fin.finalBlocks != null && (fin.finalReports ?? 0) * FINAL_BLOCKS < MIN_REPORTS * fin.finalBlocks ? true
+      fewReports: e.status === 'done' && fin.finalBlocks != null && fin.finalReports != null && fin.finalReports * FINAL_BLOCKS < MIN_REPORTS * fin.finalBlocks ? true
         : e.status !== 'probe' && st.blocks != null && (st.reports ?? 0) * SCREEN_BLOCKS < MIN_REPORTS * st.blocks,
     });
   }
