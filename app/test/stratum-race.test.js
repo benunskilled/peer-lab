@@ -327,10 +327,33 @@ test('the first job after connect opens no race - it is the job the pool was alr
   assert.equal(db.instance.prepare('SELECT COUNT(*) AS n FROM stratum_race').get().n, 0, 'and no race row is opened');
   assert.equal(observationsFor(prevhash(80)).length, 0, 'nobody is timed and nobody is charged a miss');
 
-  // The hash is remembered all the same: it is old news, and a third pool
-  // connecting later must not be able to open a race for it either.
-  race.handleNotify(fakePool(3, 'C'), prevhash(80), hr());
-  assert.equal(race.openRaces.size, 0, 'a prevhash seen on connect is already spent');
+  // A fresh job on the same block, from a pool that connected on it: still
+  // the block it was on, not news.
+  race.handleNotify(a, prevhash(80), hr());
+  const c = fakePool(3, 'C');
+  race.handleNotify(c, prevhash(80), hr(), Date.now(), true);
+  race.handleNotify(c, prevhash(80), hr());
+  assert.equal(race.openRaces.size, 0, 'a block a pool connected on is not raced');
+});
+
+test('a pool reconnecting just as a block comes does not cost the others the race (4B)', async () => {
+  const [a, b] = [fakePool(1, 'A'), fakePool(2, 'B')];
+  watchPools(a, b);
+  // Both on block 83, listening.
+  race.handleNotify(a, prevhash(83), hr(), Date.now(), true);
+  race.handleNotify(b, prevhash(83), hr(), Date.now(), true);
+  // A reconnects, and its first job is already on the new block 84 ...
+  race.handleNotify(a, prevhash(84), hr(), Date.now(), true);
+  // ... B, listening all along, then sends 84: that is news, and it is raced.
+  const t0 = hr();
+  race.handleNotify(b, prevhash(84), t0);
+  race.handleNotify(a, prevhash(84), t0 + 1_000_000n);
+  assert.equal(race.openRaces.size, 1, 'the race is open');
+  await race.finalizeRace(prevhash(84));
+  const rows = observationsFor(prevhash(84));
+  // B timed; A neither timed nor charged: its job came with its handshake.
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].latencyMs, 0);
 });
 
 test('the first real block after a cold start is raced normally', async () => {

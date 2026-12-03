@@ -76,6 +76,14 @@ const MAX_OPEN_RACES_PER_POOL = 2;
 // interesting for seconds, so a small ring of recently seen ones is enough.
 const RECENT_PREVHASH_LIMIT = 64;
 const recentPrevhashes = new Set();
+// The block each pool's last job was on. A pool's job on the block its last
+// one was on is never news; a job on another block from a pool that was
+// already listening is (R-0312-02 4B). Kept per pool, not in recentPrevhashes:
+// a pool that reconnects just as a block comes sends that block as its first
+// job, and marking it seen for everyone kept the pools that were listening
+// from opening its race - the block went unraced, and the pools test counted
+// it as a miss.
+const lastBlockOf = new Map();
 
 /**
  * The three statements this worker runs, compiled once.
@@ -569,17 +577,16 @@ function finalizeAllRaces() {
  * order, presented as which pool heard about the block first.
  *
  * So a first-after-connect job opens no race and is recorded nowhere. It only
- * marks its prevhash as seen, which is the honest thing to do with it: that
- * hash IS old news, and remembering it keeps the next pool's catch-up job from
- * opening a race for it either. Everything this worker then records is a job
- * that arrived on a connection that was already open and already listening,
- * where the difference between two pools is the pools.
+ * notes, for that pool alone, which block it is on (lastBlockOf): its next job
+ * on the same block is no news either. Everything this worker then records is
+ * a job that arrived on a connection that was already open and already
+ * listening, where the difference between two pools is the pools.
  *
- * What it costs: if a block lands in the same instant a pool is reconnecting,
- * that pool's catch-up job may carry a genuinely new prevhash, and the race
- * for that block is then skipped entirely. That is a race lost, not a race
- * mismeasured, and nobody is charged a miss for it - which is the right way
- * round. The alternative is timing a socket handshake and calling it a pool.
+ * If a block lands in the same instant a pool is reconnecting, that pool's
+ * first job may carry the new block. It is not marked seen for everyone (that
+ * lost the whole race, R-0312-02 4B): the pools that were listening open the
+ * race as usual, and the reconnected pool is excused - neither timed nor
+ * charged a miss.
  */
 function handleNotify(pool, hash, receivedAtHr, receivedAtMs = Date.now(), firstAfterConnect = false, withTxs = null) {
   if (!hash) return;
@@ -588,9 +595,10 @@ function handleNotify(pool, hash, receivedAtHr, receivedAtMs = Date.now(), first
   const prevhash = canonical(hash);
 
   let race = openRaces.get(prevhash);
+  const before = lastBlockOf.get(pool.id);
+  lastBlockOf.set(pool.id, prevhash);
 
   if (!race && firstAfterConnect) {
-    rememberPrevhash(prevhash);
     logger.debug('first job after connect is the current one, not news - not racing it', { prevhash, label: pool.label });
     return;
   }
@@ -616,6 +624,9 @@ function handleNotify(pool, hash, receivedAtHr, receivedAtMs = Date.now(), first
       logger.debug('stale prevhash from a lagging pool, ignoring', { prevhash, label: pool.label });
       return;
     }
+    // The block it was already on (its job at connect, or a fresh job on the
+    // same block): not news.
+    if (before === prevhash) return;
 
     // One race per block, and a block every ten minutes against an eight
     // second window - so two open at once is already a coincidence and three
@@ -656,7 +667,9 @@ function handleNotify(pool, hash, receivedAtHr, receivedAtMs = Date.now(), first
       results: [],
       // Pools that turned up mid-race with a job they could not be timed on -
       // see handleNotify's doc comment. No result, and no miss either.
-      excused: new Set(),
+      // Pools already on this block when it opened: they got it as their job
+      // at connect, which cannot be timed - see handleNotify's doc comment.
+      excused: new Set([...lastBlockOf].filter(([id, h]) => h === prevhash && id !== pool.id).map(([id]) => id)),
       timer: setTimeout(() => finalizeRace(prevhash), config.stratumRaceTimeoutMs),
     };
     openRaces.set(prevhash, race);
