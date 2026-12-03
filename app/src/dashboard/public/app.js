@@ -1805,9 +1805,10 @@ let autoStatus = null; // the last answer of /api/pools/auto
 // and the rest one click away.
 function poolList(pools, isFinal) {
   if (!pools.length) return '';
+  // On a phone only the time stays, beside the name (03.12.2026).
   const behind = (p) => (isFinal
-    ? `<span class="at-behind hint">${fmtMs(p.finalMs)} behind the first</span><span class="at-firsts hint">first on ${p.finalFirsts ?? 0} of ${p.finalBlocks ?? 0}</span>`
-    : `<span class="at-behind hint">${fmtMs(p.firstMs)} behind the first</span><span class="at-firsts hint">first on ${p.firsts ?? 0} of ${p.blocks ?? 0}</span>`);
+    ? `<span class="at-behind hint">${fmtMs(p.finalMs)}<span class="at-words"> behind the first</span></span><span class="at-firsts hint">first on ${p.finalFirsts ?? 0} of ${p.finalBlocks ?? 0}</span>`
+    : `<span class="at-behind hint">${fmtMs(p.firstMs)}<span class="at-words"> behind the first</span></span><span class="at-firsts hint">first on ${p.firsts ?? 0} of ${p.blocks ?? 0}</span>`);
   // The address a miner connects to (02.12.2026); on a phone it breaks after
   // "//" and before the port, never inside a word.
   const url = (p) => `stratum+tcp://${p.host}:${p.port}`;

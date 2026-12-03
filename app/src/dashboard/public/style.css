@@ -1777,19 +1777,26 @@ details.card.panel summary::before { margin: 0 2px 0 1px; width: 6px; height: 6p
 @media (max-width: 520px) { .auto-top .auto-connect code { font-size: 11px; padding: 2px 5px; } }
 .auto-top .auto-connect .u-host { display: inline-block; }
 .auto-top .auto-connect button { padding: 2px 10px; font-size: 12px; }
-/* Narrow: name, then "… behind the first · first on …", the server below. */
+/* Narrow (03.12.2026): the name with its time on the right, the server with
+   Copy beside it on the line below - the rest of the numbers are in the
+   ranking further down. */
 .auto-top { container-type: inline-size; }
-.auto-top .at-behind { margin-left: 0.4em; }
-.auto-top .at-firsts::before { content: " · "; }
+.auto-top .at-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; gap: 2px 10px; }
+.auto-top .at-words, .auto-top .at-firsts { display: none; }
+.auto-top .at-behind { text-align: right; font-variant-numeric: tabular-nums; }
+.auto-top .auto-connect { grid-column: 1 / -1; flex-wrap: nowrap; align-items: center; }
+.auto-top .auto-connect code { flex: 1 1 auto; min-width: 0; }
+.auto-top .auto-connect button { flex: none; }
 .auto-top:not(.at-all) .at-more { display: none; }
 /* Wide: one line per pool, each part in its own column (03.12.2026). */
 @container (min-width: 720px) {
   .auto-top li { margin: 2px 0; }
-  .auto-top .at-row { display: grid; grid-template-columns: minmax(0, 15em) 10em 8em minmax(0, 1fr); align-items: baseline; gap: 0 14px; }
+  .auto-top .at-row { grid-template-columns: minmax(0, 15em) 10em 8em minmax(0, 1fr); gap: 0 14px; }
+  .auto-top .at-words { display: inline; }
+  .auto-top .at-firsts { display: block; }
   .auto-top .at-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .auto-top .at-behind { margin-left: 0; text-align: right; }
-  .auto-top .at-firsts::before { content: none; }
-  .auto-top .auto-connect { margin: 0; flex-wrap: nowrap; }
+  .auto-top .auto-connect { grid-column: auto; margin: 0; }
+  .auto-top .auto-connect code { flex: 0 1 auto; }
 }
 
 /* Past the first five, the pool table's rows wait behind "Show all". */
