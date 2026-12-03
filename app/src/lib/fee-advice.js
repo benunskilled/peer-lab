@@ -80,7 +80,9 @@ function advise(rows) {
   const rates = use[0].fees.map((f) => f[0]);
   const gain = rates.map(() => 0);
   for (const r of use) {
-    const value = (n, sats) => (subsidy(r.height) + sats) * (1 - lag(n) / BLOCK_MS);
+    // A job seemingly before the block is no time gained (R-0312-01): never
+    // more than the whole interval at work.
+    const value = (n, sats) => (subsidy(r.height) + sats) * (1 - Math.max(0, lag(n)) / BLOCK_MS);
     const base = value(r.fees[0][1], r.fees[0][2]);
     r.fees.forEach(([, n, sats], i) => { gain[i] += value(n, sats) - base; });
   }

@@ -1469,12 +1469,15 @@ function feeAdviceBody(a) {
     // estimates; the exact ones and every word behind them in the fold, the
     // reader decides (03.12.2026).
     const round = (x) => { const step = 10 ** Math.max(0, Math.floor(Math.log10(Math.abs(x) || 1)) - 1); return n(Math.round(x / step) * step); };
-    return `<p><b>blockmintxfee for ${name}: ${satVb(a.best)} sat/vB could pay off</b></p>
+    // The gain the time must at least bring for the fees left out: not hung on
+    // the estimate, the one number that holds either way (R-0312-01).
+    const breakEven = a.secondSats > 0 ? (a.lostSats / a.secondSats) * 1000 : null;
+    return `<p><b>blockmintxfee for ${name}: ${satVb(a.best)} sat/vB is worth a try</b></p>
       <div class="fee-tiles">
         <div class="fee-tile fee-cost"><span class="fee-tile-label">Cost</span><span class="fee-tile-value">~${round(a.lostSats)} sat</span><span class="fee-tile-sub">fees per block</span></div>
         <div class="fee-tile fee-gain"><span class="fee-tile-label">Sooner</span><span class="fee-tile-value">~${round(a.savedMs)} ms</span><span class="fee-tile-sub">worth ~${round(a.worthSats)} sat</span></div>
       </div>
-      <p class="hint">A trade: fewer fees for sure, a better chance on average. Your call.</p>
+      <p class="hint">${breakEven ? `Pays off if ${name} really gets new work at least ~${round(breakEven)} ms sooner. ` : ''}The ~${round(a.savedMs)} ms is an estimate, not measured yet. Your call.</p>
       ${feeNumbersHtml(a, `<p class="hint">It leaves out about ${n(a.tx - a.bestTx)} cheap transactions (under ${satVb(a.best)} sat/vB). The time saved is estimated from the template sizes of the last ${n(a.blocks)} blocks.</p>
       <p class="hint">${where} In bitcoin.conf the unit is BTC/kvB: <code>blockmintxfee=${conf(a.best)}</code> for ${satVb(a.best)} sat/vB.</p>`)}`;
   }
