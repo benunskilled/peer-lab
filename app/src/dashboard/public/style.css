@@ -1672,23 +1672,32 @@ details.card.panel summary::before { margin: 0 2px 0 1px; width: 6px; height: 6p
 .fee-tiles { display: grid; grid-template-columns: repeat(2, minmax(0, max-content)); gap: 8px 28px; margin: 8px 0 4px; }
 .fee-tile { display: flex; flex-direction: column; }
 .fee-tile-label { font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
-.fee-tile-value { font-size: 18px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.fee-tile-value { font-size: 18px; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .fee-tile-sub { color: var(--muted); }
 .fee-cost .fee-tile-value { color: var(--bad); }
 .fee-gain .fee-tile-value { color: var(--good); }
 @media (max-width: 520px) { .fee-tiles { gap: 8px 16px; } .fee-tile-value { font-size: 16px; } }
+/* Too narrow for both side by side: one under the other, each number on
+   one line. */
+.fee-advice { container-type: inline-size; }
+@container (max-width: 250px) { .fee-tiles { grid-template-columns: minmax(0, 1fr); } }
 .fee-numbers > p { margin-top: 6px; }
 /* The numbers behind it, folded (03.12.2026). */
 .fee-numbers { margin-top: 8px; }
 .fee-numbers summary { cursor: pointer; font-weight: 600; width: fit-content; }
 .fee-table { overflow-x: auto; margin-top: 6px; }
 .fee-table table { width: auto; border-collapse: collapse; font-variant-numeric: tabular-nums; }
-.fee-table th, .fee-table td { padding: 3px 0 3px 10px; text-align: right; white-space: nowrap; }
+.fee-table th, .fee-table td { padding: 3px 0 3px 14px; text-align: right; white-space: nowrap; }
 .fee-table th { vertical-align: bottom; font-weight: 600; color: var(--muted); border-bottom: 1px solid var(--border); }
 .fee-table th .unit { text-transform: none; letter-spacing: 0; }
 .fee-table th:first-child, .fee-table td:first-child { padding-left: 0; }
 .fee-table tr.fee-best td { font-weight: 600; }
 .panel .fee-table tr:hover td { background: none; }
+/* Fees run to seven digits on a real node (03.12.2026): on the
+   narrowest phones the table gets smaller, never a sideways scroll. */
+.fee-table { container-type: inline-size; }
+@container (max-width: 260px) { .fee-table table { font-size: 12px; } .fee-table th, .fee-table td { padding-left: 8px; } .panel .fee-table th { letter-spacing: 0; } }
+@container (max-width: 230px) { .fee-table table { font-size: 11px; } .fee-table th, .fee-table td { padding-left: 5px; } }
 .auto-card p { margin: 6px 0 0; }
 .auto-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; font-size: 13px; }
 .auto-card progress { display: block; width: 100%; height: 6px; margin: 8px 0 0; border: 0; border-radius: 3px;

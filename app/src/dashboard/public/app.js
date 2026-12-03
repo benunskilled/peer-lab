@@ -1427,16 +1427,21 @@ function feeNumbersHtml(a, more = '') {
   if (!has && !more) return '';
   const n = (x) => Math.round(x).toLocaleString('en-US');
   const signed = (x) => (x > 0 ? `+${n(x)}` : x < 0 ? `−${n(-x)}` : '0');
+  // Four columns fit any phone (03.12.2026); how much sooner is about the
+  // same at every rate, so it is said once under the table.
   const rows = !has ? '' : a.table.map((r, i) => `<tr${r.rate === a.best && a.state === 'ok' ? ' class="fee-best"' : ''}>
-      <td>${i ? satVb(r.rate) : 'now'}</td><td>${n(r.tx)}</td><td>${n(r.fees)}</td>
-      <td>${i ? n(r.savedMs) : '–'}</td><td>${i ? signed(r.net) : '–'}</td></tr>`).join('');
+      <td>${i ? satVb(r.rate) : 'now'}</td><td>${n(r.tx)}</td><td>${n(r.fees)}</td><td>${i ? signed(r.net) : '–'}</td></tr>`).join('');
+  const ms = has ? a.table.slice(1).map((r) => r.savedMs) : [];
+  const lo = Math.min(...ms);
+  const hi = Math.max(...ms);
+  const sooner = !ms.length ? '' : lo === hi ? `${n(lo)} ms` : `${n(lo)}–${n(hi)} ms`;
   return `<details class="fee-numbers" data-pool="${escapeHtml(String(a.id))}"${feeNumbersOpen.has(String(a.id)) ? ' open' : ''}><summary>Show the numbers</summary>
     ${more}
     ${has ? `<div class="fee-table"><table>
-      <thead><tr><th>Min fee<br><span class="unit">sat/vB</span></th><th>Tx</th><th>Fees<br><span class="unit">sat</span></th><th>Sooner<br><span class="unit">ms</span></th><th>Avg. gain<br><span class="unit">sat</span></th></tr></thead>
+      <thead><tr><th>Min fee<br><span class="unit">sat/vB</span></th><th>Tx</th><th>Fees<br><span class="unit">sat</span></th><th>Avg. gain<br><span class="unit">sat</span></th></tr></thead>
       <tbody>${rows}</tbody>
     </table></div>
-    <p class="hint">Per block found, on average over the last ${n(a.blocks)} blocks. Sooner: how much sooner the job comes. Avg. gain: what the better chance at a block is worth over many blocks, less the fees left out. A single block you find just earns the fees in the Fees column. The times are estimated from the template sizes seen here (${n(a.smallest)} to ${n(a.largest)} transactions).</p>
+    <p class="hint">Per block found, on average over the last ${n(a.blocks)} blocks. The job comes ${sooner} sooner at every rate above now. Avg. gain: what the better chance at a block is worth over many blocks, less the fees left out. A single block you find just earns the fees in the Fees column. The times are estimated from the template sizes seen here (${n(a.smallest)} to ${n(a.largest)} transactions).</p>
     <p class="hint">Each second your miner works on an old block costs on average about ${n(a.secondSats)} sat (1/600 of the block reward plus fees).</p>` : ''}
   </details>`;
 }
@@ -1454,8 +1459,8 @@ function feeAdviceHtml(a) {
     const round = (x) => { const step = 10 ** Math.max(0, Math.floor(Math.log10(Math.abs(x) || 1)) - 1); return n(Math.round(x / step) * step); };
     return `<p><b>blockmintxfee for ${name}: ${satVb(a.best)} sat/vB could pay off</b></p>
       <div class="fee-tiles">
-        <div class="fee-tile fee-cost"><span class="fee-tile-label">Cost</span><span class="fee-tile-value">~${round(a.lostSats)} sat fees</span><span class="fee-tile-sub">per block</span></div>
-        <div class="fee-tile fee-gain"><span class="fee-tile-label">Gain</span><span class="fee-tile-value">~${round(a.savedMs)} ms sooner,</span><span class="fee-tile-sub">worth ~${round(a.worthSats)} sat on average</span></div>
+        <div class="fee-tile fee-cost"><span class="fee-tile-label">Cost</span><span class="fee-tile-value">~${round(a.lostSats)} sat</span><span class="fee-tile-sub">fees per block</span></div>
+        <div class="fee-tile fee-gain"><span class="fee-tile-label">Sooner</span><span class="fee-tile-value">~${round(a.savedMs)} ms</span><span class="fee-tile-sub">worth ~${round(a.worthSats)} sat</span></div>
       </div>
       <p class="hint">A trade: fewer fees for sure, a better chance on average. Your call.</p>
       ${feeNumbersHtml(a, `<p class="hint">It leaves out about ${n(a.tx - a.bestTx)} cheap transactions (under ${satVb(a.best)} sat/vB). The time saved is estimated from the template sizes of the last ${n(a.blocks)} blocks.</p>
