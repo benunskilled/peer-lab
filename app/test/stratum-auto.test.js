@@ -520,9 +520,15 @@ test('the final: the fastest fifteen race again on the same blocks, and that dec
   assert.equal(finalists.length, auto.FINAL_POOLS, 'only the finalists and the local pool race');
   // In the final the last of them is first every time, the rest 25 ms behind.
   const star = finalists[finalists.length - 1];
+  // And one that answers the final's first block first, then drops away: its
+  // missing blocks are misses, not left out (review).
+  const ghost = finalists[0];
   const at0 = i;
+  let finalBlock = 0;
   while (auto.readState().state === 'running' && i < at0 + 50) {
-    block(i * 10 * MIN, (id) => (id === own ? 100 : id === star ? 0 : 25));
+    const at = i * 10 * MIN;
+    if (at > auto.readState().finalAt + auto.GRACE_MS) finalBlock += 1;
+    block(at, (id) => (id === own ? 100 : id === star ? 0 : id === ghost ? (finalBlock <= 1 ? 0 : undefined) : 25));
     auto.step(i * 10 * MIN + 1);
     i += 1;
   }
@@ -533,6 +539,8 @@ test('the final: the fastest fifteen race again on the same blocks, and that dec
   assert.equal(s.fastest[0].finalBlocks, auto.FINAL_BLOCKS);
   assert.equal(s.fastest[0].finalFirsts, auto.FINAL_BLOCKS);
   assert.equal(Math.round(s.fastest[1].finalMs), 25);
+  const ghostName = db.instance.prepare('SELECT label FROM stratum_pool WHERE id = ?').get(ghost).label;
+  assert.ok(!s.fastest.some((p) => p.name === ghostName), 'gone for nine of ten blocks: not among the five');
   assert.deepEqual(racing().map((p) => p.id), [own], 'only the local pool after the final');
   // "Use these" takes the final's five.
   auto.stop({ use: true });

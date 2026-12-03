@@ -587,6 +587,14 @@ function startFinal(s, now) {
   return true;
 }
 
+// Behind the first in the final: every finalist raced from the same moment,
+// so a block it has no row for is a miss, not left out (review: one answer
+// and nine blocks away would have been 0 ms and first).
+function finalBehind(poolId, blocks) {
+  if (!blocks.length) return null;
+  return blocks.reduce((sum, r) => sum + (r.ms.get(poolId) ?? missMs()), 0) / blocks.length;
+}
+
 // The final has its blocks: each finalist's numbers on them, and the run is done.
 function endFinal(s, finalists, now) {
   const blocks = finalBlocks(s, now);
@@ -594,7 +602,7 @@ function endFinal(s, finalists, now) {
   const set = db.instance.prepare(`UPDATE stratum_auto_pool SET status = 'done', final_ms = ?, final_firsts = ?, final_blocks = ?
     WHERE host = ? AND port = ?`);
   for (const f of finalists) {
-    set.run(behindFirstOn(f.pool_id, blocks), firstsOn(f.pool_id, blocks), blocks.length, f.host, f.port);
+    set.run(finalBehind(f.pool_id, blocks), firstsOn(f.pool_id, blocks), blocks.length, f.host, f.port);
     db.instance.prepare('UPDATE stratum_pool SET chosen = 0, enabled = 0 WHERE id = ?').run(f.pool_id);
   }
   const races = coreRaces({ since: s.startedAt, now });
@@ -696,7 +704,7 @@ function statusNow() {
     let st = { blocks: e.blocks, misses: e.misses, reports: e.reports, scoreMs: e.score_ms, firstMs: e.first_ms, firsts: e.firsts };
     // In the final, or after it: its numbers there (so far).
     const fin = e.status === 'final'
-      ? { finalMs: behindFirstOn(e.pool_id, finalSoFar), finalFirsts: firstsOn(e.pool_id, finalSoFar), finalBlocks: finalSoFar.length }
+      ? { finalMs: finalBehind(e.pool_id, finalSoFar), finalFirsts: firstsOn(e.pool_id, finalSoFar), finalBlocks: finalSoFar.length }
       : { finalMs: e.final_ms, finalFirsts: e.final_firsts, finalBlocks: e.final_blocks };
     // A pool on trial: its numbers so far.
     if (e.status === 'probe') {

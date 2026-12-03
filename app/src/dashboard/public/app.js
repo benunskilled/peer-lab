@@ -1799,7 +1799,18 @@ function localPool(host) {
 let autoStatus = null; // the last answer of /api/pools/auto
 // The whole ranking stays open across redraws: the card is drawn anew
 // whenever "finished … ago" moves on (review).
+// The final (03.12.2026): each finalist's numbers there, and where it stood
+// after its group - who moved up or fell back.
+function finalTable(pools, caption = '') {
+  if (!pools.length) return '';
+  const rows = pools.map((p, i) => `<tr><td>${i + 1}</td><td>${pickFlag(p.country)} ${escapeHtml(p.name)}</td>
+      <td>${fmtMs(p.finalMs)}</td><td>${p.finalFirsts ?? 0} of ${p.finalBlocks ?? 0}</td><td>${fmtMs(p.firstMs)}</td></tr>`).join('');
+  return `${caption ? `<p class="hint">${caption}</p>` : ''}<div class="auto-rank-wrap"><table class="auto-rank"><thead><tr><th>#</th><th>Pool</th><th>Behind first</th><th>First on</th><th>In its group</th></tr></thead>
+    <tbody>${rows}</tbody></table></div>`;
+}
 let autoAllOpen = false;
+// The final's whole list, folded the same way (03.12.2026).
+let autoFinalOpen = false;
 // Which pools the next run tests: all, solo or shared. Starts on all each time.
 let autoKind = 'all';
 let autoKinds = null; // what each would take, from the last answer
@@ -1854,7 +1865,7 @@ function renderAuto(s) {
   if (!s) return;
   autoStatus = s;
   // The whole ranking starts folded for each finished run.
-  if (s.state !== 'done') autoAllOpen = false;
+  if (s.state !== 'done') { autoAllOpen = false; autoFinalOpen = false; }
   const on = s.state !== 'off';
   const sec = document.getElementById('stratum-race');
   sec.classList.toggle('auto-on', on);
@@ -1882,6 +1893,7 @@ function renderAuto(s) {
     html = `<div class="auto-head"><b>${title}</b><span class="hint">about ${fmtLong(s.remainingMs)} left</span></div>
       <progress max="${s.blocksTotal || s.total}" value="${s.blocksTotal ? s.blocksDone : s.tested}"></progress>
       <p class="hint">Watching only: the pools change by themselves.${where}</p>
+      ${s.final ? finalTable(s.ranking.filter((p) => p.status === 'final'), 'Standing so far') : ''}
       ${s.coreSilent ? '<p class="hint"><b>Waiting for Core:</b> the last blocks have no announcement from your node\'s Core (ZMQ) on record, and the test is timed on it.</p>' : ''}`;
   } else {
     const took = s.finishedAt && s.startedAt ? ` in ${fmtLong(s.finishedAt - s.startedAt)}` : '';
@@ -1895,7 +1907,8 @@ function renderAuto(s) {
     const behind = (p) => (p.finalMs != null
       ? `<span class="at-behind hint">${fmtMs(p.finalMs)} behind the first</span><span class="at-firsts hint">first on ${p.finalFirsts ?? 0} of ${p.finalBlocks ?? 0}</span>`
       : `<span class="at-behind hint">${fmtMs(p.firstMs)} behind the first</span><span class="at-firsts hint">first on ${p.firsts ?? 0} of ${p.blocks ?? 0}</span>`);
-    const finalists = (s.ranking || []).filter((p) => p.finalMs != null).length;
+    const inFinal = (s.ranking || []).filter((p) => p.finalMs != null);
+    const finalists = inFinal.length;
     // Each of the five's address to copy into a miner (02.12.2026): the pool's
     // own page tells the username, the address is the one that was measured.
     const url = (p) => `stratum+tcp://${p.host}:${p.port}`;
@@ -1906,7 +1919,10 @@ function renderAuto(s) {
     // Every pool tested, in the same order (R-2911-01): behind the first job,
     // how often first, how many of its 10 blocks it answered and, with a
     // local pool, against yours.
-    const rows = (s.ranking || []).map((p, i) => `<tr${p.fewReports ? ' class="pool-off"' : ''}>
+    // In the group order, the numbers it shows: the final has its own list.
+    const byGroup = (s.ranking || []).slice().sort((a, b) => a.fewReports - b.fewReports
+      || (a.firstMs == null) - (b.firstMs == null) || (a.firstMs ?? 0) - (b.firstMs ?? 0) || (b.firsts ?? 0) - (a.firsts ?? 0));
+    const rows = byGroup.map((p, i) => `<tr${p.fewReports ? ' class="pool-off"' : ''}>
         <td>${p.fewReports ? '' : i + 1}</td>
         <td>${pickFlag(p.country)} ${escapeHtml(p.name)}${p.fewReports ? ' <span class="off-tag">few answers</span>' : ''}</td>
         <td>${fmtMs(p.firstMs)}</td>
@@ -1921,9 +1937,9 @@ function renderAuto(s) {
     html = `<div class="auto-head"><b>Done · ${s.total} ${KIND_WORD[s.kind] || ''}pools tested${took}</b>${s.finishedAt ? `<span class="hint">finished ${fmtDuration(Date.now() - s.finishedAt)} ago</span>` : ''}</div>
       ${head}
       ${(() => { const a = feeAdviceInReport(); return a ? `<div class="fee-advice auto-fee">${feeAdviceHtml(a)}</div>` : ''; })()}
-      <p class="auto-sub">Fastest for your node</p>
-      ${finalists ? `<p class="hint">From the final: the fastest ${finalists} raced each other on the same ${s.finalBlocks} blocks.</p>` : ''}
+      ${finalists ? `<p class="auto-sub">Final · the fastest ${finalists} head to head on the same ${s.finalBlocks} blocks</p>` : '<p class="auto-sub">Fastest for your node</p>'}
       <ol class="auto-top">${list}</ol>
+      ${finalists ? `<details class="auto-all auto-final"${autoFinalOpen ? ' open' : ''}><summary>All ${finalists} in the final</summary>${finalTable(inFinal)}</details>` : ''}
       ${all}
       <div class="auto-btns"><button type="button" data-action="auto-use">Use these</button><button type="button" class="secondary" data-action="auto-again">Run again</button></div>`;
   }
@@ -2009,6 +2025,8 @@ document.getElementById('auto-no').addEventListener('click', () => { document.ge
 document.getElementById('auto-card').addEventListener('click', (e) => {
   const sum = e.target.closest('.auto-all > summary');
   if (sum) autoAllOpen = !sum.parentElement.open;
+  const fin = e.target.closest('.auto-final > summary');
+  if (fin) autoFinalOpen = !fin.parentElement.open;
 });
 document.getElementById('auto-card').addEventListener('click', (e) => {
   const b = e.target.closest('button[data-action]');
