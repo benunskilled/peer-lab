@@ -1720,6 +1720,16 @@ details.card.panel summary::before { margin: 0 2px 0 1px; width: 6px; height: 6p
 .auto-rank th { color: var(--muted); font-weight: 600; }
 .auto-rank td:nth-child(2) { white-space: normal; min-width: 9em; }
 .auto-rank tr.pool-off td { color: var(--muted); }
+/* A phone (03.12.2026): the table fits instead of scrolling - "Wins" and
+   "Answered" step out, behind the first and vs yours stay. */
+.auto-rank-wrap { container-type: inline-size; }
+@container (max-width: 480px) {
+  .auto-rank { font-size: 12px; }
+  .auto-rank th, .auto-rank td { padding: 5px 4px; }
+  .auto-rank td:nth-child(2) { min-width: 0; overflow-wrap: anywhere; }
+  .auto-rank th { white-space: normal; }
+  .auto-rank th:nth-child(4), .auto-rank td:nth-child(4), .auto-rank th:nth-child(5), .auto-rank td:nth-child(5) { display: none; }
+}
 #stratum-race:not(.auto-on) .auto-col,
 #stratum-race.auto-noown .auto-col,
 #stratum-race.auto-on .pool-act,
@@ -1771,28 +1781,15 @@ details.card.panel summary::before { margin: 0 2px 0 1px; width: 6px; height: 6p
 .auto-top { container-type: inline-size; }
 .auto-top .at-behind { margin-left: 0.4em; }
 .auto-top .at-firsts::before { content: " · "; }
-.auto-top .at-group:not(:empty)::before { content: " · "; }
 .auto-top:not(.at-all) .at-more { display: none; }
-/* Wide: one line per pool, each part in its own column (03.12.2026). After
-   a final there is one more ("in its group"), so that needs more room
-   before the line form starts (review: the server got squeezed). */
+/* Wide: one line per pool, each part in its own column (03.12.2026). */
 @container (min-width: 720px) {
-  .auto-top:not(.at-final) li { margin: 2px 0; }
-  .auto-top:not(.at-final) .at-row { display: grid; grid-template-columns: minmax(0, 15em) 10em 8em minmax(0, 1fr); align-items: baseline; gap: 0 14px; }
-  .auto-top:not(.at-final) .at-group { display: none; }
-  .auto-top:not(.at-final) .at-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .auto-top:not(.at-final) .at-behind { margin-left: 0; text-align: right; }
-  .auto-top:not(.at-final) .at-firsts::before { content: none; }
-  .auto-top:not(.at-final) .auto-connect { margin: 0; flex-wrap: nowrap; }
-}
-@container (min-width: 900px) {
-  .auto-top.at-final li { margin: 2px 0; }
-  .auto-top.at-final .at-row { display: grid; grid-template-columns: minmax(0, 15em) 10em 8em 9em minmax(0, 1fr); align-items: baseline; gap: 0 14px; }
-  .auto-top.at-final .at-group:not(:empty)::before { content: none; }
-  .auto-top.at-final .at-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .auto-top.at-final .at-behind { margin-left: 0; text-align: right; }
-  .auto-top.at-final .at-firsts::before { content: none; }
-  .auto-top.at-final .auto-connect { margin: 0; flex-wrap: nowrap; }
+  .auto-top li { margin: 2px 0; }
+  .auto-top .at-row { display: grid; grid-template-columns: minmax(0, 15em) 10em 8em minmax(0, 1fr); align-items: baseline; gap: 0 14px; }
+  .auto-top .at-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .auto-top .at-behind { margin-left: 0; text-align: right; }
+  .auto-top .at-firsts::before { content: none; }
+  .auto-top .auto-connect { margin: 0; flex-wrap: nowrap; }
 }
 
 /* Past the first five, the pool table's rows wait behind "Show all". */

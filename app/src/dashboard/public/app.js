@@ -1801,15 +1801,13 @@ let autoStatus = null; // the last answer of /api/pools/auto
 // whenever "finished … ago" moves on (review).
 // The fastest pools as a list (03.12.2026): each with its numbers and its
 // server to copy; one line per pool on a wide card, stacked on a phone. After
-// a final - and while it runs - its pools by the final's numbers, beside each
-// where it stood in its group (who moved up, who fell back), five in view and
-// the rest one click away.
+// a final - and while it runs - its pools by the final's numbers, five in view
+// and the rest one click away.
 function poolList(pools, isFinal) {
   if (!pools.length) return '';
   const behind = (p) => (isFinal
     ? `<span class="at-behind hint">${fmtMs(p.finalMs)} behind the first</span><span class="at-firsts hint">first on ${p.finalFirsts ?? 0} of ${p.finalBlocks ?? 0}</span>`
     : `<span class="at-behind hint">${fmtMs(p.firstMs)} behind the first</span><span class="at-firsts hint">first on ${p.firsts ?? 0} of ${p.blocks ?? 0}</span>`);
-  const group = (p) => (isFinal ? `<span class="at-group hint">${fmtMs(p.firstMs)} in its group</span>` : '');
   // The address a miner connects to (02.12.2026); on a phone it breaks after
   // "//" and before the port, never inside a word.
   const url = (p) => `stratum+tcp://${p.host}:${p.port}`;
@@ -1819,10 +1817,10 @@ function poolList(pools, isFinal) {
   // address as it is.
   const shownUrl = (p) => `stratum+tcp://<wbr><span class="u-host">${escapeHtml(p.host).replace(/-/g, '\u2011').replace(/\./g, '.<wbr>')}:${escapeHtml(String(p.port))}</span>`;
   const connect = (p) => (p.host && p.port ? `<span class="auto-connect"><code>${shownUrl(p)}</code><button type="button" class="secondary" data-action="copy-text" data-text="${escapeHtml(url(p))}">Copy</button></span>` : '');
-  const items = pools.map((p, i) => `<li${isFinal && i >= 5 ? ' class="at-more"' : ''}><div class="at-row"><span class="at-name">${pickFlag(p.country)} ${escapeHtml(p.name)}</span>${behind(p)}${group(p)}${connect(p)}</div></li>`).join('');
+  const items = pools.map((p, i) => `<li${isFinal && i >= 5 ? ' class="at-more"' : ''}><div class="at-row"><span class="at-name">${pickFlag(p.country)} ${escapeHtml(p.name)}</span>${behind(p)}${connect(p)}</div></li>`).join('');
   const toggle = isFinal && pools.length > 5
     ? `<button type="button" class="link" data-action="final-all">${autoFinalOpen ? 'Show top 5 only' : `Show all ${pools.length} in the final`}</button>` : '';
-  return `<ol class="auto-top${isFinal ? ' at-final' : ''}${autoFinalOpen ? ' at-all' : ''}">${items}</ol>${toggle}`;
+  return `<ol class="auto-top${autoFinalOpen ? ' at-all' : ''}">${items}</ol>${toggle}`;
 }
 let autoAllOpen = false;
 // The final's whole list, folded the same way (03.12.2026).
