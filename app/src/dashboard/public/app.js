@@ -1458,7 +1458,7 @@ function feeAdviceHtml(a) {
         <div class="fee-tile fee-gain"><span class="fee-tile-label">Gain</span><span class="fee-tile-value">~${round(a.savedMs)} ms sooner,</span><span class="fee-tile-sub">worth ~${round(a.worthSats)} sat on average</span></div>
       </div>
       <p class="hint">A trade: fewer fees for sure, a better chance on average. Your call.</p>
-      ${feeNumbersHtml(a, `<p class="hint">It leaves out about ${n(a.tx - a.bestTx)} cheap transactions (under ${satVb(a.best)} sat/vB). Every block you find earns about ${n(a.lostSats)} sat less in fees. In return ${name} gets new work about ${n(a.savedMs)} ms sooner, so your miner finds a block a little more often. The ${n(a.savedMs)} ms is an estimate from the last ${n(a.blocks)} blocks, not measured.</p>
+      ${feeNumbersHtml(a, `<p class="hint">It leaves out about ${n(a.tx - a.bestTx)} cheap transactions (under ${satVb(a.best)} sat/vB). The time saved is estimated from the template sizes of the last ${n(a.blocks)} blocks.</p>
       <p class="hint">${where} In bitcoin.conf the unit is BTC/kvB: <code>blockmintxfee=${conf(a.best)}</code> for ${satVb(a.best)} sat/vB.</p>`)}`;
   }
   if (a.state === 'keep') return `<p><b>Minimum fee for ${name} (blockmintxfee):</b> a higher one would not help now. ${a.why === 'small' ? 'It would save too little time to be worth restarting Bitcoin Core.' : 'The time it saves is worth less than the fees it leaves out.'}</p>
