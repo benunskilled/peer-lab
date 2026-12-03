@@ -30,9 +30,37 @@ const network = pick(process.env.BITCOIN_NETWORK, process.env.APP_BITCOIN_NETWOR
 // The Bitcoin Node app's IPC switch (its exports.sh), off unless set.
 const ipc = /^true$/i.test(pick(process.env.BITCOIN_IPC_ENABLED, process.env.APP_BITCOIN_IPC_ENABLED, 'false'));
 
+/**
+ * Which database file this Bitcoin network uses (R-0312-02 0C, 03.12.2026).
+ * peerlab.db notes the network it was used with (meta 'network', db.js). It
+ * stays that network's: a node that never switches never sees a second file.
+ * Switched to another network, Peer Lab uses peerlab-<network>.db, so testnet
+ * blocks and manual peers do not mix into mainnet's, and switching back finds
+ * the old numbers again. A peerlab.db from before the note counts as the
+ * network the node runs now. Only read here, never written: every process,
+ * the healthcheck too, comes to the same answer.
+ */
 function dbName(net) {
-  if (net === 'mainnet') return 'peerlab.db';
   return `peerlab-${/^[a-z0-9]{1,16}$/.test(net) ? net : 'other'}.db`;
+}
+let resolvedSqlitePath = null;
+function resolveSqlitePath() {
+  if (process.env.SQLITE_PATH) return process.env.SQLITE_PATH;
+  const base = `${dataDir}/sqlite/peerlab.db`;
+  let noted = null;
+  try {
+    const Database = require('better-sqlite3');
+    const handle = new Database(base, { readonly: true, fileMustExist: true });
+    try {
+      const row = handle.prepare(`SELECT value FROM meta WHERE key = 'network'`).get();
+      noted = row ? row.value : null;
+    } finally {
+      handle.close();
+    }
+  } catch {
+    // No file yet, or no meta table yet: a new database, this network's.
+  }
+  return noted == null || noted === network ? base : `${dataDir}/sqlite/${dbName(network)}`;
 }
 
 module.exports = {
@@ -50,11 +78,11 @@ module.exports = {
     ipc,
     zmqHashBlockUrl: zmqExplicit || `tcp://${zmqHost.includes(':') && !zmqHost.startsWith('[') ? `[${zmqHost}]` : zmqHost}:${zmqPort}`,
   },
-  // One database per Bitcoin network (R-0312-02 0C): a node switched to
-  // testnet must not count its blocks and peers into mainnet's ranking, nor
-  // put mainnet's manual peers into testnet's slots. Mainnet keeps the name it
-  // always had.
-  sqlitePath: pick(process.env.SQLITE_PATH, `${dataDir}/sqlite/${dbName(network)}`),
+  // The database of this Bitcoin network (resolveSqlitePath), worked out once.
+  get sqlitePath() {
+    if (resolvedSqlitePath == null) resolvedSqlitePath = resolveSqlitePath();
+    return resolvedSqlitePath;
+  },
   dbName,
   dashboardPort: Number(pick(process.env.DASHBOARD_PORT, '8788')),
 

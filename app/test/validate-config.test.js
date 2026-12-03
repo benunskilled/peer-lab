@@ -21,6 +21,7 @@ function good(overrides = {}) {
     peerPollIntervalMs: 15000,
     trafficFlushMs: 3600000,
     neverFirstPeerRetentionDays: 30,
+    relayObservationRetentionDays: 90,
     ...overrides,
   };
 }

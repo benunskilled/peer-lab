@@ -421,6 +421,8 @@ function openOnce() {
   addPairedColumn();
   addLaterColumns();
   guardDeleteTrigger();
+  // Which Bitcoin network this file belongs to (config resolveSqlitePath).
+  db.prepare(`INSERT OR IGNORE INTO meta (key, value) VALUES ('network', ?)`).run(config.bitcoin.network);
   endOldRun();
   logger.info('database ready', { path: config.sqlitePath });
   return db;
