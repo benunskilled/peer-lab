@@ -78,12 +78,38 @@ function advise(rows) {
   gain.forEach((g, i) => { if (g > gain[best]) best = i; });
   const median = (xs) => xs.slice().sort((a, b) => a - b)[xs.length >> 1];
   const txAt = (i) => median(use.map((r) => r.fees[i][1]));
-  const savedMs = Math.round(lag(txAt(0)) - lag(txAt(best)));
-  if (best === 0 || gain[best] <= 0 || savedMs < MIN_SAVED_MS) return { state: 'keep', blocks: use.length };
+  const mean = (xs) => xs.reduce((s, x) => s + x, 0) / xs.length;
+  // Averaged block by block, like the gain (review): the ms shown and the
+  // sats they are worth come from the same blocks.
+  const savedAt = (i) => Math.round(mean(use.map((r) => lag(r.fees[0][1]) - lag(r.fees[i][1]))));
+  const savedMs = savedAt(best);
+  // All the numbers behind it, so the reader can follow it and decide
+  // (03.12.2026), per block and on average: the fees a rate leaves out, and
+  // what the sooner job is worth - the gain is the one less the other. One
+  // row per rate that changes something, the first the whole template; the
+  // advised rate always has its row (review).
+  const lost = (i) => Math.round(mean(use.map((r) => r.fees[0][2] - r.fees[i][2])));
+  const table = [];
+  rates.forEach((rate, i) => {
+    const row = { rate, tx: txAt(i), fees: Math.round(mean(use.map((r) => r.fees[i][2]))), savedMs: savedAt(i), net: Math.round(gain[i] / use.length) };
+    const last = table[table.length - 1];
+    if (last && i !== best && row.tx === last.tx && row.fees === last.fees) return;
+    table.push(row);
+  });
+  // What one second of a miner on the old block costs on average: 1/600 of
+  // the reward, the whole template's fees included - to check the rest by.
+  const secondSats = Math.round(mean(use.map((r) => (subsidy(r.height) + r.fees[0][2]) / (BLOCK_MS / 1000))));
+  const seen = { smallest: sizes[0], largest: sizes[sizes.length - 1], secondSats };
+  // Why not: a higher rate loses more than it saves, or saves too little to
+  // be worth restarting Core for (review: the text must not contradict a
+  // plus in the table).
+  if (best === 0 || gain[best] <= 0) return { state: 'keep', why: 'worse', blocks: use.length, table, ...seen };
+  if (savedMs < MIN_SAVED_MS) return { state: 'keep', why: 'small', blocks: use.length, table, ...seen };
   let lo = best;
   let hi = best;
   while (lo > 0 && gain[lo - 1] >= NEAR * gain[best]) lo -= 1;
   while (hi < rates.length - 1 && gain[hi + 1] >= NEAR * gain[best]) hi += 1;
+  const lostSats = lost(best);
   return {
     state: 'ok',
     blocks: use.length,
@@ -93,6 +119,10 @@ function advise(rows) {
     tx: txAt(0),
     bestTx: txAt(best),
     savedMs,
+    lostSats,
+    worthSats: Math.round(gain[best] / use.length) + lostSats,
+    table,
+    ...seen,
   };
 }
 

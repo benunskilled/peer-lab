@@ -70,6 +70,56 @@ test('a slow pool and cheap transactions: a higher rate is advised', () => {
   assert.ok(a.savedMs > 100, `saved ${a.savedMs}`);
 });
 
+test('every number behind the advice is there, and they add up', () => {
+  const a = fa.advise(blocks({ perTx: 0.1, cheapFees: 20 }));
+  // One row per rate that leaves something out: whole, 1,500 kept, 200 kept.
+  assert.deepEqual(a.table.map((r) => [r.rate, r.tx]), [[0.001, 5000], [0.5, 1500], [2, 200]]);
+  assert.equal(a.table[0].savedMs, 0);
+  assert.equal(a.table[1].savedMs, a.savedMs);
+  // The fees left out: on average (4,500 - 1,500) * 20 sats per block.
+  assert.equal(a.lostSats, 60_000);
+  assert.equal(a.worthSats - a.lostSats, a.table[1].net, 'worth less lost is the gain');
+  assert.ok(a.table[2].net < a.table[1].net, 'cutting to 200 costs more than it saves');
+  assert.deepEqual([a.smallest, a.largest], [2000, 7000]);
+  // 3.125 BTC plus 3 million fees and on average 3,000 cheap ones at 20 sats, over 600 s.
+  assert.equal(a.secondSats, Math.round((312_500_000 + 3_000_000 + 60_000) / 600));
+  const keep = fa.advise(blocks({ perTx: 0.001, cheapFees: 20 }));
+  assert.equal(keep.table.length, 3, 'the numbers come with "keep" too');
+});
+
+test('the advised rate always has its row, and its ms and sats agree', () => {
+  // From 1 sat/vB one block in six loses a few more: the median stays, the
+  // gain does not (review).
+  const rows = [];
+  for (let i = 0; i < 60; i++) {
+    const tx = 2000 + (i % 6) * 1000;
+    const few = i % 6 === 5;
+    rows.push({ height: 930_000 + i, tx, lag: 100 + tx * 0.1,
+      fees: tf.RATES.map((r) => (r < 0.5 ? [r, tx, 3_000_000 + (tx - 1500) * 20]
+        : r < 1 ? [r, Math.min(tx, 4000), 3_000_000]
+          : r < 3 ? [r, few ? 3000 : Math.min(tx, 4000), few ? 2_999_000 : 3_000_000]
+            : [r, 200, 400_000])) });
+  }
+  const a = fa.advise(rows);
+  assert.equal(a.state, 'ok');
+  const row = a.table.find((r) => r.rate === a.best);
+  assert.ok(row, `row for ${a.best}`);
+  assert.equal(row.savedMs, a.savedMs);
+  assert.equal(a.worthSats - a.lostSats, row.net);
+  // ms / 600,000 of the reward (3.125 BTC plus about 3 million fees), within rounding.
+  const byRule = (a.savedMs / 600_000) * (312_500_000 + 3_000_000);
+  assert.ok(Math.abs(a.worthSats - byRule) / byRule < 0.02, `${a.worthSats} vs ${byRule}`);
+});
+
+test('"keep" says why: worse, or too little to restart for', () => {
+  assert.equal(fa.advise(blocks({ perTx: 0.001, cheapFees: 20 })).why, 'worse');
+  // Next to no cheap fees, a tiny time gain: a plus, but under 20 ms.
+  const small = fa.advise(blocks({ perTx: 0.000002, cheapFees: 0 }));
+  assert.equal(small.state, 'keep');
+  assert.equal(small.why, 'small');
+  assert.ok(small.table.some((r) => r.net > 0));
+});
+
 test('a fast pool: the time saved is worth less than the fees, keep it', () => {
   assert.equal(fa.advise(blocks({ perTx: 0.001, cheapFees: 20 })).state, 'keep');
 });

@@ -1409,21 +1409,51 @@ const satVb = (r) => `${r.toLocaleString('en-US', { maximumFractionDigits: 3 })}
 // The last answer, kept for the finished test's card: a run is 80 blocks, so
 // by its end the advice for the own pool is usually there (02.12.2026).
 let feeAdviceList = [];
+// The numbers behind the advice, one row per rate that leaves something out.
+// Open stays open across the redraws, per pool; noted at the click (see
+// autoAllOpen).
+const feeNumbersOpen = new Set();
+document.addEventListener('click', (e) => {
+  const sum = e.target.closest && e.target.closest('.fee-numbers > summary');
+  if (!sum) return;
+  const id = sum.parentElement.dataset.pool;
+  if (sum.parentElement.open) feeNumbersOpen.delete(id);
+  else feeNumbersOpen.add(id);
+}, true);
+function feeNumbersHtml(a) {
+  if (!Array.isArray(a.table) || a.table.length < 2) return '';
+  const n = (x) => Math.round(x).toLocaleString('en-US');
+  const signed = (x) => (x > 0 ? `+${n(x)}` : x < 0 ? `−${n(-x)}` : '0');
+  const rows = a.table.map((r, i) => `<tr${r.rate === a.best && a.state === 'ok' ? ' class="fee-best"' : ''}>
+      <td>${i ? satVb(r.rate) : 'now'}</td><td>${n(r.tx)}</td><td>${n(r.fees)}</td>
+      <td>${i ? n(r.savedMs) : '–'}</td><td>${i ? signed(r.net) : '–'}</td></tr>`).join('');
+  return `<details class="fee-numbers" data-pool="${escapeHtml(String(a.id))}"${feeNumbersOpen.has(String(a.id)) ? ' open' : ''}><summary>Show the numbers</summary>
+    <div class="fee-table"><table>
+      <thead><tr><th>Min fee<br><span class="unit">sat/vB</span></th><th>Tx</th><th>Fees<br><span class="unit">sat</span></th><th>Sooner<br><span class="unit">ms</span></th><th>Avg. gain<br><span class="unit">sat</span></th></tr></thead>
+      <tbody>${rows}</tbody>
+    </table></div>
+    <p class="hint">Per block found, on average over the last ${n(a.blocks)} blocks. Sooner: how much sooner the job comes. Avg. gain: what the better chance at a block is worth over many blocks, less the fees left out. A single block you find just earns the fees in the Fees column. The times are estimated from the template sizes seen here (${n(a.smallest)} to ${n(a.largest)} transactions).</p>
+    <p class="hint">Each second your miner works on an old block costs on average about ${n(a.secondSats)} sat (1/600 of the block reward plus fees).</p>
+  </details>`;
+}
 function feeAdviceHtml(a) {
   const where = 'Set it in the Bitcoin Node app: Settings → Optimization → <i>Minimum Transaction Fee for Block Templates</i>. Saving restarts Bitcoin Core.';
   const name = escapeHtml(a.label);
   const n = (x) => Number(x).toLocaleString('en-US');
   if (a.state === 'ok') {
-    const range = a.lo === a.hi ? satVb(a.best) : `${satVb(a.lo)}–${satVb(a.hi)}`;
     // bitcoin.conf counts in BTC per 1000 vB (review): 0.15 sat/vB written
     // there as 0.15 would be 15,000 sat/vB, a block without transactions.
     const conf = (r) => (r / 1e5).toFixed(8).replace(/0+$/, '');
-    return `<p><b>Best minimum fee for ${name} (blockmintxfee): ${range} sat/vB.</b> Below that, transactions pay less than the time they cost your miner. ${where}</p>
-      <p class="hint">In bitcoin.conf the unit is BTC/kvB: <code>blockmintxfee=${conf(a.best)}</code> for ${satVb(a.best)} sat/vB.</p>
-      <p class="hint">From the last ${n(a.blocks)} blocks: ${name}'s job about ${n(a.savedMs)} ms sooner, with ${n(a.bestTx)} instead of ${n(a.tx)} transactions.</p>`;
+    // Plain words and every number behind them; the reader decides (03.12.2026).
+    return `<p><b>blockmintxfee for ${name}: ${satVb(a.best)} sat/vB could pay off.</b></p>
+      <p>It leaves out about ${n(a.tx - a.bestTx)} cheap transactions (under ${satVb(a.best)} sat/vB). Every block you find earns about ${n(a.lostSats)} sat less in fees. In return ${name} gets new work about ${n(a.savedMs)} ms sooner, so your miner finds a block a little more often. Over many blocks that is worth about ${n(a.worthSats)} sat per block on average.</p>
+      <p class="hint">It is a trade: fewer fees for sure, a better chance only on average. The ${n(a.savedMs)} ms is an estimate from the last ${n(a.blocks)} blocks, not measured. Your call.</p>
+      ${feeNumbersHtml(a)}
+      <p class="hint">${where} In bitcoin.conf the unit is BTC/kvB: <code>blockmintxfee=${conf(a.best)}</code> for ${satVb(a.best)} sat/vB.</p>`;
   }
-  if (a.state === 'keep') return `<p><b>Minimum fee for ${name} (blockmintxfee):</b> a higher one would not help now. The time it saves is worth less than the fees it leaves out.</p>
-    <p class="hint">From the last ${n(a.blocks)} blocks.</p>`;
+  if (a.state === 'keep') return `<p><b>Minimum fee for ${name} (blockmintxfee):</b> a higher one would not help now. ${a.why === 'small' ? 'It would save too little time to be worth restarting Bitcoin Core.' : 'The time it saves is worth less than the fees it leaves out.'}</p>
+    <p class="hint">From the last ${n(a.blocks)} blocks.</p>
+    ${feeNumbersHtml(a)}`;
   if (a.state === 'sizes') return `<p class="hint">No blockmintxfee advice for ${name} yet: the templates of the last ${n(a.blocks)} blocks were all about the same size, so it cannot tell yet what fewer transactions would save.</p>`;
   // A block every ten minutes or so: what is left, roughly.
   return `<p class="hint">blockmintxfee advice for ${name}: collecting data, ${n(a.blocks)} of ${n(a.need)} blocks (about ${fmtLong(Math.max(1, a.need - a.blocks) * 600000)} left).</p>`;
