@@ -313,11 +313,9 @@ function timeTemplate(detectedAtMs, late = false, blockHash = null) {
   // Each transaction's fee and weight, read as the reply goes past: what a
   // higher blockmintxfee would have left in it (lib/template-fees.js).
   const scan = templateFees.scanner();
-  // A pool on IPC gets its own template from Core, not the one getblocktemplate
-  // keeps for a few seconds: asked at the same moment, Core would build two
-  // and the pool would wait for this one. Then asked once the pool has its
-  // job, for the fees only - the time would not be the pool's (03.12.2026).
-  const start = late ? new Promise((resolve) => setTimeout(resolve, timing.ipcLateMs)) : Promise.resolve();
+  // Asked late, once the pool has its job, for the fees only (see
+  // templateLate): no time is stored then, it would not be Core's.
+  const start = late ? new Promise((resolve) => setTimeout(resolve, timing.lateMs)) : Promise.resolve();
   return start.then(() => rpc
     // Signet's own rule too: Core refuses a signet template without it.
     .timeCall('getblocktemplate', [{ rules: config.bitcoin.network === 'signet' ? ['segwit', 'signet'] : ['segwit'] }], { timeoutMs: 30000, count: '"txid"', onChunk: scan.feed })
@@ -385,7 +383,7 @@ function sameTip(prev, blockHash) {
 // the block, not with the template: the setting only changes when Core
 // restarts, and by then even a slow node's pool has sent its job.
 // Tests shorten it.
-const timing = { minFeeAfterMs: 5_000, ipcLateMs: 3_000 };
+const timing = { minFeeAfterMs: 5_000, lateMs: 5_000, earlyEvery: 4, count: 0 };
 function minFee() {
   return rpc.getMiningInfo()
     .then((info) => {
@@ -430,6 +428,21 @@ function templateWanted() {
 
 // With the Bitcoin Node app's IPC switched on and a pool in the race that can
 // use it (Bassin), the template is asked for late (timeTemplate).
+// Whether this block's template is asked for late. Asked at the same moment
+// as the pool, Peer Lab's getblocktemplate holds Core's lock while Core
+// writes out its reply (rpc/mining.cpp, Core 32.1), and a pool asking just
+// after waits for it - longer the bigger the template, which is exactly what
+// the blockmintxfee advice measures (R-0312-02). So only every fourth block is
+// timed at once, for the block view's template time; the others are asked
+// once the pool has its job, and only those count for the advice. A pool on
+// IPC gets its own template, not the one getblocktemplate keeps: asked at
+// once Core would build two, so with one in the race every block is late.
+function templateLate() {
+  const early = timing.count % timing.earlyEvery === 0;
+  timing.count += 1;
+  return !early || ipcPoolRacing();
+}
+
 function ipcPoolRacing() {
   if (!config.bitcoin.ipc) return false;
   try {
@@ -490,7 +503,7 @@ async function handleHashBlock({ blockHash, detectedAtMs, t0 }) {
   const inCatchUp = (lastCatchUpAt != null && detectedAtMs - lastCatchUpAt < CATCHUP_TAIL_MS)
     || (lastHashblockAt != null && detectedAtMs - lastHashblockAt < 5000);
   lastHashblockAt = detectedAtMs;
-  const template = !inCatchUp && templateWanted() ? timeTemplate(detectedAtMs, ipcPoolRacing(), blockHash) : Promise.resolve(null);
+  const template = !inCatchUp && templateWanted() ? timeTemplate(detectedAtMs, templateLate(), blockHash) : Promise.resolve(null);
   let peers;
   let chain;
   let header;

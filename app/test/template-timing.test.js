@@ -34,6 +34,7 @@ test.before(() => {
   rpc.getBlock = async () => { throw new Error('not in this test'); };
   // Core 30+ reports the node's setting in BTC/kvB: 0.15 sat/vB.
   rpc.getMiningInfo = async () => ({ blockmintxfee: 0.0000015 });
+  relay.timing.lateMs = 30;
   relay.timing.minFeeAfterMs = 10;
   // Three transactions, fed through as the reply would stream: 10, 5 and 0.5 sat/vB.
   rpc.timeCall = async (method, params, { onChunk } = {}) => {
@@ -108,7 +109,6 @@ test('with IPC on and Bassin in the race, the template is asked late, for the fe
   stratumRace.setEnabled(true);
   db.instance.prepare(`INSERT INTO stratum_pool (label, host, port, enabled, created_at) VALUES ('Bassin', 'bassin_ckpool_1', 3333, 1, ?) ON CONFLICT(host, port) DO UPDATE SET enabled = 1`).run(now);
   config.bitcoin.ipc = true;
-  relay.timing.ipcLateMs = 30;
   try {
     templateCalls = 0;
     await relay.handleHashBlock(block(7));
@@ -167,4 +167,17 @@ test('while Core catches up, the blocks after the first get no template', async 
   await settle();
   assert.equal(templateCalls, 1, 'only the first, before it is known to be a catch-up');
   rpc.getBlockchainInfo = async () => ({ blocks: 1, headers: 1, initialblockdownload: false });
+});
+
+test('the next three blocks are asked late, without a time, so the pool is not held up', async () => {
+  // Core holds its lock while it writes out Peer Lab's template; a pool asking
+  // just after would wait for it (R-0312-02). Only every fourth is timed.
+  stratumRace.setEnabled(true);
+  relay.timing.count = 1; // the block after a timed one
+  templateCalls = 0;
+  await relay.handleHashBlock(block(20));
+  const row = () => db.instance.prepare('SELECT template_ms AS ms, template_tx AS tx, template_fees AS f FROM relay_race WHERE block_hash = ?').get(block(20).blockHash);
+  assert.ok(await until(() => row().tx != null), 'the template is still read');
+  assert.equal(row().ms, null, 'but not timed');
+  assert.ok(row().f, 'and its fees are there for the advice');
 });
