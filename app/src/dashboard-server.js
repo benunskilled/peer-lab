@@ -688,6 +688,22 @@ function directionOf(address) {
 
 // Every API route, "METHOD /path" -> handler. A route's handler answers on
 // its own (sendJson); a path that is not here answers 404.
+// The block height for the page: asked of Core at most every 10 seconds and
+// once at a time, however many tabs poll (R-0312-02: each tab asked on every
+// poll). A failed ask keeps the last known height.
+const HEIGHT_FRESH_MS = 10_000;
+const height = { value: null, at: 0, pending: null };
+function blockHeightNow() {
+  if (Date.now() - height.at < HEIGHT_FRESH_MS) return Promise.resolve(height.value);
+  if (!height.pending) {
+    height.pending = rpc.getBlockCount()
+      .then((v) => { height.value = v; height.at = Date.now(); return v; })
+      .catch((err) => { logger.debug('getblockcount failed', { error: err.message }); return height.value; })
+      .finally(() => { height.pending = null; });
+  }
+  return height.pending;
+}
+
 const routes = {
   'GET /api/health': async (req, res, url) => {
     // 200 means THIS process is serving and can read its database - that is
@@ -737,12 +753,7 @@ const routes = {
   },
 
   'GET /api/status': async (req, res, url) => {
-    let blockHeight = null;
-    try {
-      blockHeight = await rpc.getBlockCount();
-    } catch (err) {
-      logger.debug('getblockcount failed', { error: err.message });
-    }
+    const blockHeight = await blockHeightNow();
     return sendJson(res, 200, {
       blockHeight,
       live: queries.liveSummary(),

@@ -246,8 +246,11 @@ async function pass({ quick = false } = {}) {
   // answering, so nobody is retired for it and that time is not offline time
   // (outside review, 26.11.2026).
   let networkOff = false;
+  // Kept for the fill below, which needs the same answer (R-0312-02).
+  let networkInfo = null;
   try {
-    networkOff = (await rpc.getNetworkInfo()).networkactive === false;
+    networkInfo = await rpc.getNetworkInfo();
+    networkOff = networkInfo.networkactive === false;
   } catch (err) {
     logger.debug('slot fill: getnetworkinfo failed', { error: err.message });
   }
@@ -306,7 +309,7 @@ async function pass({ quick = false } = {}) {
   // Into the free slots, beside the candidates still on trial.
   const ended = settled.confirmed + settled.reverted + settled.left + unmasked.length;
   const maxTrials = failStreak >= FAILS_BEFORE_SLOWING ? 1 : fill.MAX_TRIALS;
-  let started = quick && !ended && !retired ? [] : await fill.start(retired > 0 ? freshRanking() : ranking, peers, chain, Date.now(), { maxTrials });
+  let started = quick && !ended && !retired ? [] : await fill.start(retired > 0 ? freshRanking() : ranking, peers, chain, Date.now(), { maxTrials, networkInfo });
   // Switched off while this pass was adding: the switch-off could not see the
   // rows yet, so the candidates are taken out here, rather than left in slots
   // no later pass would look at.
