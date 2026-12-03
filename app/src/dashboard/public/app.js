@@ -1454,7 +1454,7 @@ function feeAdviceHtml(a) {
     const round = (x) => { const step = 10 ** Math.max(0, Math.floor(Math.log10(Math.abs(x) || 1)) - 1); return n(Math.round(x / step) * step); };
     return `<p><b>blockmintxfee for ${name}: ${satVb(a.best)} sat/vB could pay off</b></p>
       <div class="fee-tiles">
-        <div class="fee-tile fee-cost"><span class="fee-tile-label">Cost</span><span class="fee-tile-value">${round(a.lostSats)} sat fees</span><span class="fee-tile-sub">per block</span></div>
+        <div class="fee-tile fee-cost"><span class="fee-tile-label">Cost</span><span class="fee-tile-value">~${round(a.lostSats)} sat fees</span><span class="fee-tile-sub">per block</span></div>
         <div class="fee-tile fee-gain"><span class="fee-tile-label">Gain</span><span class="fee-tile-value">~${round(a.savedMs)} ms sooner,</span><span class="fee-tile-sub">worth ~${round(a.worthSats)} sat on average</span></div>
       </div>
       <p class="hint">A trade: fewer fees for sure, a better chance on average. Your call.</p>
