@@ -307,3 +307,16 @@ test('a connection closed for bringing no job waits longer each time, not dialle
     server.close();
   }
 });
+
+// An empty merkle branch is a job with the coinbase only: the pool sent work
+// before it had the block's transactions in it.
+test('a notify says whether the job carries transactions beyond the coinbase', () => {
+  const conn = new StratumPoolConnection({ host: 'example.invalid', port: 3333, label: 'test' });
+  const seen = [];
+  conn.on('notify', (p) => seen.push(p.withTxs));
+  const send = (merkle) => conn._handleChunk(Buffer.from(`${JSON.stringify({ method: 'mining.notify', params: ['j', 'ab'.repeat(32), '', '', merkle, '', '', '', true] })}\n`), process.hrtime.bigint());
+  send([]);
+  send(['cd'.repeat(32)]);
+  send('');
+  assert.deepEqual(seen, [false, true, null]);
+});

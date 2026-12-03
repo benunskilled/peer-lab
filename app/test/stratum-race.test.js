@@ -716,3 +716,17 @@ test('a pool still authorising us when the block came is not charged a miss', as
   await race.finalizeRace(prevhash(199));
   assert.deepEqual(observationsFor(prevhash(199)).map((r) => [r.poolId, r.latencyMs]), [[1, 0], [2, null]], 'B worked and stayed silent; C had no job yet');
 });
+
+test('each pool\'s first job on the block is stored with whether it carried transactions', async () => {
+  const [a, b] = [fakePool(1, 'A'), fakePool(2, 'B')];
+  watchPools(a, b);
+  const t0 = hr();
+  race.handleNotify(a, prevhash(77), t0, Date.now(), false, false);
+  race.handleNotify(b, prevhash(77), t0 + 1_000_000n, Date.now(), false, true);
+  // A later job of the same pool on the block does not change its first.
+  race.handleNotify(a, prevhash(77), t0 + 5_000_000n, Date.now(), false, true);
+  await race.finalizeRace(prevhash(77));
+  const rows = db.instance.prepare(`SELECT o.with_txs AS w FROM stratum_observation o JOIN stratum_race r ON r.id = o.race_id
+    WHERE r.prevhash = ? ORDER BY o.rank`).all(require('../src/lib/prevhash').canonical(prevhash(77)));
+  assert.deepEqual(rows.map((r) => r.w), [0, 1]);
+});

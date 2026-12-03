@@ -358,7 +358,7 @@ class StratumPoolConnection extends EventEmitter {
     }
     if (!msg || typeof msg !== 'object') return; // "null", a bare number: not a message
     if (msg.method === 'mining.notify' && Array.isArray(msg.params) && msg.params.length >= 9) {
-      const [, prevhash, , , , , , , cleanJobs] = msg.params;
+      const [, prevhash, , , merkle, , , , cleanJobs] = msg.params;
       if (typeof prevhash !== 'string' || !PREVHASH_RE.test(prevhash)) {
         this.emit('protocolError', { reason: 'mining.notify without a usable prevhash' });
         return;
@@ -377,6 +377,10 @@ class StratumPoolConnection extends EventEmitter {
       this.emit('notify', {
         prevhash,
         cleanJobs: Boolean(cleanJobs),
+        // Whether the job carries transactions beyond the coinbase: an empty
+        // merkle branch is a coinbase-only job. Null when the pool sent no
+        // list there. How full the block would be cannot be read from it.
+        withTxs: Array.isArray(merkle) ? merkle.length > 0 : null,
         receivedAtHr,
         receivedAtMs,
         // The first job of a connection is the one the pool is already working

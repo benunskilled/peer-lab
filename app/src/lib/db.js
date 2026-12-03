@@ -452,6 +452,9 @@ function addLaterColumns() {
   addColumn('relay_race', 'template_fees', 'TEXT');
   // The node's blockmintxfee when the template was built, sat/vB (03.12.2026).
   addColumn('relay_race', 'template_minfee', 'REAL');
+  // Whether a pool's first job on the block carried transactions (1) or only
+  // the coinbase (0); null before it was recorded or when the pool sent no list.
+  addColumn('stratum_observation', 'with_txs', 'INTEGER');
   addColumn('stratum_auto_pool', 'first_ms', 'REAL');
   addColumn('stratum_auto_pool', 'firsts', 'INTEGER');
   // The final: the fastest ten head to head on the same blocks (03.12.2026).

@@ -93,9 +93,9 @@ function statements() {
     stmts = {
       openRace: db.instance.prepare(`INSERT OR IGNORE INTO stratum_race (prevhash, created_at) VALUES (?, ?)`),
       recordReport: db.instance.prepare(
-        `INSERT INTO stratum_observation (race_id, pool_id, latency_ms, rank)
-         VALUES (?, ?, ?, ?)
-         ON CONFLICT(race_id, pool_id) DO UPDATE SET latency_ms = excluded.latency_ms, rank = excluded.rank
+        `INSERT INTO stratum_observation (race_id, pool_id, latency_ms, rank, with_txs)
+         VALUES (?, ?, ?, ?, ?)
+         ON CONFLICT(race_id, pool_id) DO UPDATE SET latency_ms = excluded.latency_ms, rank = excluded.rank, with_txs = excluded.with_txs
          WHERE stratum_observation.latency_ms IS NULL`,
       ),
       recordMiss: db.instance.prepare(
@@ -197,8 +197,8 @@ function syncConnections() {
         idleTimeoutMs: config.stratumIdleTimeoutMs,
         authorizeAddress: config.stratumAuthorizeAddress,
       });
-      conn.on('notify', ({ prevhash, receivedAtHr, receivedAtMs, firstAfterConnect }) =>
-        handleNotify(pool, prevhash, receivedAtHr, receivedAtMs, firstAfterConnect));
+      conn.on('notify', ({ prevhash, receivedAtHr, receivedAtMs, firstAfterConnect, withTxs }) =>
+        handleNotify(pool, prevhash, receivedAtHr, receivedAtMs, firstAfterConnect, withTxs));
       conn.on('socketError', (err) => logger.debug('pool socket error', { label: pool.label, error: err.message }));
       // Every lost connection, at info: who ended it and why, how long it
       // stood. A block that falls into the gap is a race this pool cannot be
@@ -354,7 +354,7 @@ function writeRaceRows(race, { misses }) {
   // Per-row failure costs exactly that row, and never crashes this process.
   for (const r of results) {
     try {
-      s.recordReport.run(id, r.poolId, r.elapsedMs, r.rank);
+      s.recordReport.run(id, r.poolId, r.elapsedMs, r.rank, r.withTxs == null ? null : (r.withTxs ? 1 : 0));
     } catch (err) {
       logger.warn('failed to record pool report', { label: r.label, error: err.message });
     }
@@ -581,7 +581,7 @@ function finalizeAllRaces() {
  * mismeasured, and nobody is charged a miss for it - which is the right way
  * round. The alternative is timing a socket handshake and calling it a pool.
  */
-function handleNotify(pool, hash, receivedAtHr, receivedAtMs = Date.now(), firstAfterConnect = false) {
+function handleNotify(pool, hash, receivedAtHr, receivedAtMs = Date.now(), firstAfterConnect = false, withTxs = null) {
   if (!hash) return;
   // One key per block, whatever case or word order this pool writes it in -
   // see prevhash.canonical. Everything below, the stored race included, uses it.
@@ -670,7 +670,7 @@ function handleNotify(pool, hash, receivedAtHr, receivedAtMs = Date.now(), first
   const elapsedMs = Number(receivedAtHr - race.startHr) / 1e6;
   const rank = race.reported.size;
 
-  race.results.push({ poolId: pool.id, label: pool.label, elapsedMs, rank });
+  race.results.push({ poolId: pool.id, label: pool.label, elapsedMs, rank, withTxs });
   // After the timestamp, and asynchronously: see lib/stratum-live.js.
   publishLive(race);
   logger.info('pool reported job', { label: pool.label, rank, elapsedMs: Number(elapsedMs.toFixed(1)) });
