@@ -1668,6 +1668,16 @@ details.card.panel summary::before { margin: 0 2px 0 1px; width: 6px; height: 6p
 .fee-advice { margin: 12px 0 0; padding: 10px 14px; border: 1px solid var(--border); border-radius: 10px; background: var(--panel-2); font-size: 13px; }
 .fee-advice p { margin: 4px 0 0; }
 .fee-advice p:first-child { margin-top: 0; }
+/* Cost against gain, big enough to be read at a glance (03.12.2026). */
+.fee-tiles { display: grid; grid-template-columns: repeat(2, minmax(0, max-content)); gap: 8px 28px; margin: 8px 0 4px; }
+.fee-tile { display: flex; flex-direction: column; }
+.fee-tile-label { font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+.fee-tile-value { font-size: 18px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.fee-tile-sub { color: var(--muted); }
+.fee-cost .fee-tile-value { color: var(--bad); }
+.fee-gain .fee-tile-value { color: var(--good); }
+@media (max-width: 520px) { .fee-tiles { gap: 8px 16px; } .fee-tile-value { font-size: 16px; } }
+.fee-numbers > p { margin-top: 6px; }
 /* The numbers behind it, folded (03.12.2026). */
 .fee-numbers { margin-top: 8px; }
 .fee-numbers summary { cursor: pointer; font-weight: 600; width: fit-content; }

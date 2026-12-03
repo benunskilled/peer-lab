@@ -1420,20 +1420,24 @@ document.addEventListener('click', (e) => {
   if (sum.parentElement.open) feeNumbersOpen.delete(id);
   else feeNumbersOpen.add(id);
 }, true);
-function feeNumbersHtml(a) {
-  if (!Array.isArray(a.table) || a.table.length < 2) return '';
+// more: what else goes into the fold (the advice keeps only its two numbers
+// outside, 03.12.2026).
+function feeNumbersHtml(a, more = '') {
+  const has = Array.isArray(a.table) && a.table.length >= 2;
+  if (!has && !more) return '';
   const n = (x) => Math.round(x).toLocaleString('en-US');
   const signed = (x) => (x > 0 ? `+${n(x)}` : x < 0 ? `−${n(-x)}` : '0');
-  const rows = a.table.map((r, i) => `<tr${r.rate === a.best && a.state === 'ok' ? ' class="fee-best"' : ''}>
+  const rows = !has ? '' : a.table.map((r, i) => `<tr${r.rate === a.best && a.state === 'ok' ? ' class="fee-best"' : ''}>
       <td>${i ? satVb(r.rate) : 'now'}</td><td>${n(r.tx)}</td><td>${n(r.fees)}</td>
       <td>${i ? n(r.savedMs) : '–'}</td><td>${i ? signed(r.net) : '–'}</td></tr>`).join('');
   return `<details class="fee-numbers" data-pool="${escapeHtml(String(a.id))}"${feeNumbersOpen.has(String(a.id)) ? ' open' : ''}><summary>Show the numbers</summary>
-    <div class="fee-table"><table>
+    ${more}
+    ${has ? `<div class="fee-table"><table>
       <thead><tr><th>Min fee<br><span class="unit">sat/vB</span></th><th>Tx</th><th>Fees<br><span class="unit">sat</span></th><th>Sooner<br><span class="unit">ms</span></th><th>Avg. gain<br><span class="unit">sat</span></th></tr></thead>
       <tbody>${rows}</tbody>
     </table></div>
     <p class="hint">Per block found, on average over the last ${n(a.blocks)} blocks. Sooner: how much sooner the job comes. Avg. gain: what the better chance at a block is worth over many blocks, less the fees left out. A single block you find just earns the fees in the Fees column. The times are estimated from the template sizes seen here (${n(a.smallest)} to ${n(a.largest)} transactions).</p>
-    <p class="hint">Each second your miner works on an old block costs on average about ${n(a.secondSats)} sat (1/600 of the block reward plus fees).</p>
+    <p class="hint">Each second your miner works on an old block costs on average about ${n(a.secondSats)} sat (1/600 of the block reward plus fees).</p>` : ''}
   </details>`;
 }
 function feeAdviceHtml(a) {
@@ -1444,12 +1448,18 @@ function feeAdviceHtml(a) {
     // bitcoin.conf counts in BTC per 1000 vB (review): 0.15 sat/vB written
     // there as 0.15 would be 15,000 sat/vB, a block without transactions.
     const conf = (r) => (r / 1e5).toFixed(8).replace(/0+$/, '');
-    // Plain words and every number behind them; the reader decides (03.12.2026).
-    return `<p><b>blockmintxfee for ${name}: ${satVb(a.best)} sat/vB could pay off.</b></p>
-      <p>It leaves out about ${n(a.tx - a.bestTx)} cheap transactions (under ${satVb(a.best)} sat/vB). Every block you find earns about ${n(a.lostSats)} sat less in fees. In return ${name} gets new work about ${n(a.savedMs)} ms sooner, so your miner finds a block a little more often. Over many blocks that is worth about ${n(a.worthSats)} sat per block on average.</p>
-      <p class="hint">It is a trade: fewer fees for sure, a better chance only on average. The ${n(a.savedMs)} ms is an estimate from the last ${n(a.blocks)} blocks, not measured. Your call.</p>
-      ${feeNumbersHtml(a)}
-      <p class="hint">${where} In bitcoin.conf the unit is BTC/kvB: <code>blockmintxfee=${conf(a.best)}</code> for ${satVb(a.best)} sat/vB.</p>`;
+    // Outside only the trade, cost against gain, in round numbers - they are
+    // estimates; the exact ones and every word behind them in the fold, the
+    // reader decides (03.12.2026).
+    const round = (x) => { const step = 10 ** Math.max(0, Math.floor(Math.log10(Math.abs(x) || 1)) - 1); return n(Math.round(x / step) * step); };
+    return `<p><b>blockmintxfee for ${name}: ${satVb(a.best)} sat/vB could pay off</b></p>
+      <div class="fee-tiles">
+        <div class="fee-tile fee-cost"><span class="fee-tile-label">Cost</span><span class="fee-tile-value">${round(a.lostSats)} sat fees</span><span class="fee-tile-sub">per block</span></div>
+        <div class="fee-tile fee-gain"><span class="fee-tile-label">Gain</span><span class="fee-tile-value">~${round(a.savedMs)} ms sooner,</span><span class="fee-tile-sub">worth ~${round(a.worthSats)} sat on average</span></div>
+      </div>
+      <p class="hint">A trade: fewer fees for sure, a better chance on average. Your call.</p>
+      ${feeNumbersHtml(a, `<p class="hint">It leaves out about ${n(a.tx - a.bestTx)} cheap transactions (under ${satVb(a.best)} sat/vB). Every block you find earns about ${n(a.lostSats)} sat less in fees. In return ${name} gets new work about ${n(a.savedMs)} ms sooner, so your miner finds a block a little more often. The ${n(a.savedMs)} ms is an estimate from the last ${n(a.blocks)} blocks, not measured.</p>
+      <p class="hint">${where} In bitcoin.conf the unit is BTC/kvB: <code>blockmintxfee=${conf(a.best)}</code> for ${satVb(a.best)} sat/vB.</p>`)}`;
   }
   if (a.state === 'keep') return `<p><b>Minimum fee for ${name} (blockmintxfee):</b> a higher one would not help now. ${a.why === 'small' ? 'It would save too little time to be worth restarting Bitcoin Core.' : 'The time it saves is worth less than the fees it leaves out.'}</p>
     <p class="hint">From the last ${n(a.blocks)} blocks.</p>
