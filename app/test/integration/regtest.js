@@ -494,8 +494,14 @@ async function main() {
   // ---- the template, as the blockmintxfee advice reads it (R-0312-02 9A) --
   await check('a real template streams through the scanner: its block, every transaction, every fee', async () => {
     const templateFees = require('../../src/lib/template-fees');
-    // Coinbases to spend: a hundred blocks on top of the first ones.
-    cli(NODES.miner, 'generatetoaddress', '101', minerAddress);
+    // Coinbases to spend: a hundred blocks on top of the first ones, ten at a
+    // time - 101 in one call timed out on a CI runner while the watched
+    // node and the app worked through every block.
+    for (let i = 0; i < 11; i += 1) {
+      cli(NODES.miner, 'generatetoaddress', i < 10 ? '10' : '1', minerAddress);
+      const h = cli(NODES.miner, 'getbestblockhash');
+      await waitFor('the watched node to follow', () => cli(NODES.watched, 'getbestblockhash') === h, { timeoutMs: 60000 });
+    }
     const tip = cli(NODES.miner, 'getbestblockhash');
     await waitFor('the watched node at the miner\'s tip', () => cli(NODES.watched, 'getbestblockhash') === tip, { timeoutMs: 60000 });
     // Three payments at different rates, relayed to the watched node.
