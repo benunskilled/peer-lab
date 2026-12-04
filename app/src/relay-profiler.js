@@ -487,10 +487,23 @@ function templateWanted() {
 // once the pool has its job, and only those count for the advice. A pool on
 // IPC gets its own template, not the one getblocktemplate keeps: asked at
 // once Core would build two, so with one in the race every block is late.
+// While "Find your fastest pool" runs, every block is asked late: the local
+// pool's time is what every tested pool is held against, and one block in
+// four slowed by Peer Lab itself would tilt that (04.12.2026).
 function templateLate() {
   const early = timing.count % timing.earlyEvery === 0;
   timing.count += 1;
-  return !early || ipcPoolRacing();
+  return !early || ipcPoolRacing() || poolsTestRunning();
+}
+
+function poolsTestRunning() {
+  try {
+    const row = db.instance.prepare(`SELECT value FROM meta WHERE key = 'stratum_auto'`).get();
+    return Boolean(row && JSON.parse(row.value).state === 'running');
+  } catch (err) {
+    logger.debug('could not read the pools test state', { error: err.message });
+    return false;
+  }
 }
 
 function ipcPoolRacing() {
