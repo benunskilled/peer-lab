@@ -1735,8 +1735,6 @@ function renderPoolPick() {
 
   document.getElementById('pool-pick-sum').textContent =
     `${racing} of ${poolPick.max} racing · ${poolPick.pools.length} public pools`;
-  const foundEl = document.getElementById('pool-pick-found');
-  if (foundEl) foundEl.textContent = localPoolsFound.length ? `· ${localPoolsFound.join(', ')} found on this Umbrel` : '';
   // A fresh install has nothing racing: the list is what to do first.
   if (!box.dataset.seen) {
     box.dataset.seen = '1';

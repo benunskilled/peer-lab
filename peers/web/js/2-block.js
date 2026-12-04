@@ -252,9 +252,9 @@
     line.title = RECON_WHY;
     if (view === "block") {
       line.textContent = {
-        mempool: "Rebuilt from what your node already had, nothing was missing",
-        asked: `Your node had to ask for missing transactions: ${kB(b.recon_missing_bytes || 0)}` + shareOfBlock(b),
-        full: "Downloaded in full, not rebuilt",
+        mempool: "This block was rebuilt from what your node already had, nothing was missing",
+        asked: `For this block, your node had to ask for missing transactions: ${kB(b.recon_missing_bytes || 0)}` + shareOfBlock(b),
+        full: "This block was downloaded in full, not rebuilt",
         unclear: "Not clear for this block",
       }[b.recon] || "Not measured for this block";
     } else {

@@ -1601,7 +1601,10 @@ details.card.panel summary::before { margin: 0 2px 0 1px; width: 6px; height: 6p
 .pool-pick { margin: 0 0 14px; padding-bottom: 12px; border-bottom: 1px solid var(--border); }
 .pool-pick > summary { font-weight: 600; align-items: baseline; flex-wrap: wrap; gap: 4px 8px; }
 .pool-pick > summary .pick-sum { font-weight: 400; font-size: 13px; color: var(--muted); }
-.pool-pick > summary::after { align-self: center; }
+/* The fold's arrow right after "Choose pools", the counts behind it: at the
+   end of a wrapped line it read as part of the counts (04.12.2026). */
+.pool-pick > summary::after { align-self: center; order: 1; }
+.pool-pick > summary .pick-sum { order: 2; }
 .pool-pick .pick-kind { margin: 10px 0 0; flex-wrap: wrap; border-radius: 16px; }
 /* The count beside the name, as on Slot Fill's region pills. */
 .pool-pick .pick-kind button { white-space: nowrap; }
@@ -1650,7 +1653,6 @@ details.card.panel summary::before { margin: 0 2px 0 1px; width: 6px; height: 6p
 .panel #pool-templates button.secondary:hover { color: var(--text); border-color: var(--muted); }
 .panel #pool-templates button[data-action="add-found-pool"] { color: #1a1200; background: var(--accent); border-color: var(--accent); }
 .panel #pool-templates .hint { color: var(--text); font-weight: 600; font-size: 13px; }
-.pool-pick > summary .pick-found { font-weight: 400; font-size: 13px; color: var(--accent); }
 @media (max-width: 600px) {
   .cc-filter { display: none; }
   .cc-select { display: block; }
