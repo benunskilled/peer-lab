@@ -1885,6 +1885,7 @@ async function copyText(text, button) {
 function renderAuto(s) {
   if (!s) return;
   autoStatus = s;
+  foldSums();
   // The whole ranking starts folded for each finished run.
   if (s.state !== 'done') autoAllOpen = false;
   // The final's list stays as the reader left it, from the standing to the result.
@@ -2394,8 +2395,14 @@ function foldSums() {
   document.getElementById('rotation-sum').textContent = !rot.checked ? 'off'
     : lastSlotStatus && lastSlotStatus.enabled ? slotStatusText(lastSlotStatus.status, Date.now()).short : 'on';
   const pools = document.querySelectorAll('#pool-table input[data-action="toggle-pool"]:checked').length;
-  document.getElementById('stratum-sum').textContent = document.getElementById('stratum-toggle').checked
-    ? `on · ${pools} ${pools === 1 ? 'pool' : 'pools'}` : 'off';
+  // During a pools test, its progress instead (04.12.2026).
+  const a = autoStatus;
+  const test = !a || a.state === 'off' ? null
+    : a.state === 'done' ? 'test done'
+      : a.final ? `testing · final · block ${a.final.blocks} of ${a.final.of}`
+        : `testing · ${a.tested} of ${a.total} done`;
+  document.getElementById('stratum-sum').textContent = !document.getElementById('stratum-toggle').checked ? 'off'
+    : test || `on · ${pools} ${pools === 1 ? 'pool' : 'pools'}`;
 }
 
 // Add and Test share the same input and the same result line, and both take
