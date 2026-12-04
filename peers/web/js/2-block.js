@@ -269,6 +269,27 @@
       if (w.blocks < 100) line.appendChild(n);
     }
     box.appendChild(line);
+    // What asking cost here, and the setting that can spare some of it:
+    // always there, whichever view (02.12.2026).
+    const tip = document.createElement("p");
+    tip.className = "recon-tip";
+    // How often, as a count: "45 of the last 100", not only a share (02.12.2026).
+    // What asking cost here: one round trip to the peer that sent the block,
+    // its ping (03.12.2026) - not how much later such blocks came, which is
+    // mostly how full they are. This node's own numbers stand out.
+    const ping = last && last.asked_ping_ms;
+    const strong = (t) => { const b = document.createElement("b"); b.textContent = t; return b; };
+    if (last && last.asked != null) {
+      tip.append("Core had to ask for missing transactions (getblocktxn) on ", strong(`${last.asked.toLocaleString("en-US")} of the last ${last.blocks.toLocaleString("en-US")} blocks`));
+      // The ping and a little more: Core still checks what came back.
+      if (ping != null) tip.append(": each time one more round trip to the peer, a ping of about ", strong(`${ping.toLocaleString("en-US")} ms`), " here plus checking the missing transactions");
+      tip.append(". ");
+    }
+    tip.append("Bitcoin Core keeps only 100 rejected or replaced transactions for rebuilding blocks by default (blockreconstructionextratxn). A larger value, e.g. 10000, can help: Bitcoin Node app \u2192 Settings \u2192 Advanced, add ");
+    const code = document.createElement("code");
+    code.textContent = "blockreconstructionextratxn=10000";
+    tip.append(code, ". Saving restarts Bitcoin Core.");
+    box.appendChild(tip);
   }
 
   // The line is parts, not words: "mined by Foundry USA" moves to the next
@@ -430,7 +451,9 @@
     if (b.template_ms != null) {
       stops.push({ kind: "tpl", t: s.core_ms + b.template_ms, name: "Template", sub: ["ready in Core"], tx: b.template_tx });
     }
-    if (own) stops.push({ kind: "own", t: own.latency_ms, name: own.label, sub: ["your job"] });
+    // Three blocks in four have their template read later, untimed (relay
+    // profiler): no Template stop then, but the job stretch keeps its size.
+    if (own) stops.push({ kind: "own", t: own.latency_ms, name: own.label, sub: ["your job"], ...(b.template_ms == null && b.template_tx != null ? { tplTx: b.template_tx } : {}) });
     for (const st of stops) if (typeof st.sub === "string") st.sub = [st.sub];
     return byTime(stops);
   }
@@ -697,7 +720,9 @@
       el("rt-dot " + s.kind + (s.group ? " " + s.group : ""), xs[i]);
       const name = fit(txt("b", s.name), s.name, s.title);
       const lab = el("rt-lab " + s.kind + (s.plain ? " plain" : ""), xs[i],
-        [name, ...s.sub.map((line) => txt("small", line)), ...(s.kind === "win" ? [txt("small", firstJobWords(s, stops))] : [])]);
+        // A line cut short (a long operator name) shows in full on hover,
+        // with what the label says anyway (29.11.2026).
+        [name, ...s.sub.map((line) => fit(txt("small", line), line, s.title)), ...(s.kind === "win" ? [txt("small", firstJobWords(s, stops))] : [])]);
       if (s.title) lab.title = s.title;
     });
 
@@ -757,6 +782,13 @@
         if (e.own) {
           label.className = "own";
           label.title = "Your own pool";
+        }
+        if (e.with_txs === false) {
+          const c = document.createElement("span");
+          c.className = "miss";
+          c.textContent = "coinbase only";
+          c.title = "This pool's first job for the block carried no transactions yet.";
+          label.append(" ", c);
         }
         const delta = document.createElement("td");
         delta.className = "num" + (e.miss ? " miss" : "");

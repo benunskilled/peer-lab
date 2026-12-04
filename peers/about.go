@@ -122,12 +122,26 @@ func sessionLine(services []string, relayTxes *bool, recv, sent map[string]int64
 		return other
 	}
 	switch {
+	// BIP 157 filters: Core itself never asks for them (0 of 135,873 Core
+	// and Knots sessions on one node, mid-October to 02.12.2026), light
+	// clients do. Seen 29.11.2026: /btcwire:0.5.0/paymoney:0.12.0-beta/,
+	// four hours of headers and filter headers.
+	case recv["getcfheaders"] > 0 || recv["getcfilters"] > 0 || recv["getcfcheckpt"] > 0:
+		return "Asks for compact block filters: a light client (BIP 157)", "Asks for block filters", false
 	// BIP 35: "send me your whole mempool". Seen 22. to 26.10.2026 as /curl:8.5.0/,
 	// twenty times from one address, each right after the handshake.
 	case recv["mempool"] > 0:
 		return "Asks for our mempool", "Asks for our mempool", false
 	case recv["tx"] > 0 && recv["inv"] == 0:
 		return "Pushes transactions without announcing them", "Pushes tx unannounced", false
+	// A node asks for headers before it fetches a block; 24 of the 135,873
+	// sessions above fetched blocks without (0.018%), so a peer offering a
+	// service is given both readings. Seen 27. and 30.11.2026:
+	// /block-explorer:0.1/ taking 9 MB, /BTCResearchRaw:0.2/ 920 MB in
+	// 16 minutes, neither asking for a header (sendheaders asks for no
+	// header, only how new blocks are announced: the count is the same).
+	case sent["block"] > 0 && recv["getheaders"] == 0:
+		return "Downloads blocks without asking for headers: " + or("a node that hears of them elsewhere first", "a program collecting blocks"), "Blocks, no headers", false
 	// Headers and no transactions is also what a real node does on a
 	// connection for blocks only (2.2% of 2,553 Core and Knots sessions on
 	// one node, 16. to 28.10.2026), so both readings are given. One that asks
@@ -222,9 +236,17 @@ func aboutOf(subver string) string {
 // did next, in a few words. Seen 21. to 26.10.2026, 429 such sessions: 113
 // asked for headers and addresses like a full node, 43 asked for addresses
 // and nothing else, the rest said nothing or only answered pings.
-func noAgentLine(recv map[string]int64, connTime int64, now time.Time) (line, short string) {
+func noAgentLine(recv, sent map[string]int64, connTime int64, now time.Time) (line, short string) {
 	// The pill says it has no name; the sentence says what it did.
 	switch {
+	// Before the full-node readings: Core asks for no filters (sessionLine).
+	case recv["getcfheaders"] > 0 || recv["getcfilters"] > 0 || recv["getcfcheckpt"] > 0:
+		return "Asks for compact block filters: a light client (BIP 157)", "Asks for block filters"
+	// Blocks taken without a header asked for (sessionLine); Core always
+	// gives a name, so here it is no node (7 such sessions on one node, to
+	// 02.12.2026).
+	case sent["block"] > 0 && recv["getheaders"] == 0:
+		return "Downloads blocks without asking for headers: a program collecting blocks", "Blocks, no headers"
 	case recv["getheaders"] > 0 && recv["getaddr"] > 0:
 		return "Asks for headers and addresses, like a full node does", "Acts like a full node"
 	case recv["getheaders"] > 0 && recv["sendcmpct"] > 0:
@@ -252,7 +274,7 @@ var hemiUnnamed = regexp.MustCompile(`^/:[0-9]+\.[0-9]+\.[0-9]+-dev\+?[0-9a-f]{9
 const hemiUnnamedAbout = "Probably Hemi's hVM node: its op-geth with Hemi's Bitcoin code (tbc) built in, which leaves the name empty"
 
 // noAgentAbout is noAgentLine's sentence alone.
-func noAgentAbout(recv map[string]int64, connTime int64, now time.Time) string {
-	line, _ := noAgentLine(recv, connTime, now)
+func noAgentAbout(recv, sent map[string]int64, connTime int64, now time.Time) string {
+	line, _ := noAgentLine(recv, sent, connTime, now)
 	return line
 }

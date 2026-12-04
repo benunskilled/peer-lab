@@ -134,7 +134,10 @@ CREATE TABLE IF NOT EXISTS relay_race (
   recon_missing_bytes INTEGER,
   block_size INTEGER,
   -- Whether the delivering peer was high-bandwidth in the poll before it.
-  first_hb INTEGER
+  first_hb INTEGER,
+  -- What the template would carry at each blockmintxfee, as JSON
+  -- [[sat/vB, transactions, fee sats], ...] (lib/template-fees.js).
+  template_fees TEXT
 );
 
 CREATE TABLE IF NOT EXISTS relay_observation (
@@ -181,9 +184,9 @@ CREATE INDEX IF NOT EXISTS idx_relay_obs_first ON relay_observation(race_id) WHE
 -- Running per-peer totals over relay_observation, maintained incrementally by
 -- the relay profiler as each race is recorded.
 --
--- relay_observation itself is never time-pruned (it IS the long-term ranking
--- data - see config.js), which is right, but it also means it grows without
--- bound: roughly one row per connected peer per block, so a node holding ~50
+-- relay_observation is only pruned in part (rows of old blocks that were not
+-- a First, after config.relayObservationRetentionDays; the counts here stay),
+-- and before that it grew without bound: roughly one row per connected peer per block, so a node holding ~50
 -- connections accumulates millions of rows a year. peerRanking() used to
 -- GROUP BY across that entire table twice on every single poll, so the cost
 -- of the main dashboard query grew linearly with the app's own lifetime.
@@ -212,8 +215,12 @@ BEGIN
     first = peer_relay_stats.first + NEW.first;
 END;
 
+-- Not for a row of a block older than the relay retention (meta
+-- relay_kept_from_race, queries/maintenance.js pruneOldRelayRows): those rows
+-- go to save space while the lifetime counts they make up stay.
 CREATE TRIGGER IF NOT EXISTS trg_relay_observation_delete
 AFTER DELETE ON relay_observation
+WHEN OLD.race_id >= COALESCE((SELECT CAST(value AS INTEGER) FROM meta WHERE key = 'relay_kept_from_race'), 0)
 BEGIN
   UPDATE peer_relay_stats
      SET eligible = eligible - 1, first = first - OLD.first
@@ -261,6 +268,28 @@ CREATE TABLE IF NOT EXISTS stratum_observation (
 -- lookups (gone since 04.11.2026) and is kept: the plain pool_id lookups
 -- still need an index, and this one is already on every install.
 CREATE INDEX IF NOT EXISTS idx_stratum_obs_pool_latency ON stratum_observation(pool_id, latency_ms);
+
+-- "Find your fastest pool" (lib/stratum-auto.js): every listed pool in the
+-- test run, its place in it and, once tested, what it did. The run itself
+-- (running or done, since when, whose pool is "yours") is in meta.
+CREATE TABLE IF NOT EXISTS stratum_auto_pool (
+  host TEXT NOT NULL,
+  port INTEGER NOT NULL,
+  pool_id INTEGER,
+  status TEXT NOT NULL,          -- queued | probe | final | done
+  pos INTEGER NOT NULL DEFAULT 0,
+  joined_at INTEGER,
+  ended_at INTEGER,
+  blocks INTEGER,
+  misses INTEGER,
+  reports INTEGER,
+  score_ms REAL,
+  vs_own_ms REAL,
+  paired INTEGER,                -- blocks "vs yours" rests on: both had a row
+  first_ms REAL,                 -- behind the first job of each block, the ranking's measure
+  firsts INTEGER,                -- of its blocks, how many it was first on
+  PRIMARY KEY (host, port)
+);
 
 CREATE TABLE IF NOT EXISTS meta (
   key TEXT PRIMARY KEY,
@@ -317,6 +346,16 @@ function isBusy(err) {
 function pauseMs(ms) {
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 }
+
+// The guarded delete trigger, as in SCHEMA (guardDeleteTrigger, resetPeerData).
+const DELETE_TRIGGER = `CREATE TRIGGER trg_relay_observation_delete
+AFTER DELETE ON relay_observation
+WHEN OLD.race_id >= COALESCE((SELECT CAST(value AS INTEGER) FROM meta WHERE key = 'relay_kept_from_race'), 0)
+BEGIN
+  UPDATE peer_relay_stats
+     SET eligible = eligible - 1, first = first - OLD.first
+   WHERE peer_id = OLD.peer_id;
+END;`;
 
 /**
  * Open the shared database, and on a fresh install keep trying while the
@@ -379,9 +418,87 @@ function openOnce() {
   // set at the top of this function.
   db.exec(SCHEMA);
   addChosenColumn();
-  seedDefaultPools();
+  addPairedColumn();
+  addLaterColumns();
+  guardDeleteTrigger();
+  // Which Bitcoin network this file belongs to (config resolveSqlitePath).
+  db.prepare(`INSERT OR IGNORE INTO meta (key, value) VALUES ('network', ?)`).run(config.bitcoin.network);
+  endOldRun();
   logger.info('database ready', { path: config.sqlitePath });
   return db;
+}
+
+// A test build of "Find your fastest pool" kept five pools as 'top', timed
+// behind the first pool and for as long as it liked: no result of this one.
+// That run ends here; the pools it had racing stay, as the owner's choice
+// (R-2911-01). The owner starts a new run.
+// So does one whose "vs yours" is a difference of two means, from before
+// it was taken block by block (no paired count) - R-2911-01.
+function endOldRun() {
+  db.transaction(() => {
+    const old = db.prepare(`SELECT 1 FROM stratum_auto_pool
+      WHERE status = 'top' OR (status = 'done' AND vs_own_ms IS NOT NULL AND paired IS NULL) LIMIT 1`).get();
+    if (!old) return;
+    db.prepare(`DELETE FROM stratum_auto_pool`).run();
+    db.prepare(`DELETE FROM meta WHERE key = 'stratum_auto'`).run();
+  }).immediate();
+}
+
+// The delete trigger of a database from before the relay retention lowered
+// the lifetime counts for every row: replaced once with the guarded one
+// (SCHEMA), in one transaction so the rollup is never left unmaintained.
+function guardDeleteTrigger() {
+  const row = db.prepare(`SELECT sql FROM sqlite_schema WHERE type = 'trigger' AND name = 'trg_relay_observation_delete'`).get();
+  if (row && /relay_kept_from_race/.test(row.sql)) return;
+  db.transaction(() => {
+    const again = db.prepare(`SELECT sql FROM sqlite_schema WHERE type = 'trigger' AND name = 'trg_relay_observation_delete'`).get();
+    if (again && /relay_kept_from_race/.test(again.sql)) return;
+    db.prepare('DROP TRIGGER IF EXISTS trg_relay_observation_delete').run();
+    db.exec(DELETE_TRIGGER);
+  }).immediate();
+}
+
+// stratum_auto_pool.paired came after the first test builds (as chosen below).
+function addPairedColumn() {
+  if (db.prepare(`SELECT 1 FROM pragma_table_info('stratum_auto_pool') WHERE name = 'paired'`).get()) return;
+  try {
+    db.exec(`ALTER TABLE stratum_auto_pool ADD COLUMN paired INTEGER`);
+  } catch (err) {
+    if (!/duplicate column/i.test(err.message)) throw err;
+  }
+}
+
+// Columns that came after the tables (as chosen below): relay_race.template_fees
+// with the blockmintxfee advice, stratum_auto_pool.first_ms and firsts with
+// the ranking behind the first job (02.12.2026).
+function addColumn(table, column, type) {
+  if (db.prepare(`SELECT 1 FROM pragma_table_info('${table}') WHERE name = ?`).get(column)) return;
+  try {
+    db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`);
+  } catch (err) {
+    if (!/duplicate column/i.test(err.message)) throw err;
+  }
+}
+function addLaterColumns() {
+  addColumn('relay_race', 'template_fees', 'TEXT');
+  // The node's blockmintxfee when the template was built, sat/vB (03.12.2026).
+  addColumn('relay_race', 'template_minfee', 'REAL');
+  // How many peers were connected at the block, kept when its per-peer rows
+  // age out (relay retention, 03.12.2026).
+  addColumn('relay_race', 'peers_n', 'INTEGER');
+  // Whether a pool's first job on the block carried transactions (1) or only
+  // the coinbase (0); null before it was recorded or when the pool sent no list.
+  addColumn('stratum_observation', 'with_txs', 'INTEGER');
+  addColumn('stratum_auto_pool', 'first_ms', 'REAL');
+  addColumn('stratum_auto_pool', 'firsts', 'INTEGER');
+  // The final: the fastest ten head to head on the same blocks (03.12.2026).
+  addColumn('stratum_auto_pool', 'final_ms', 'REAL');
+  addColumn('stratum_auto_pool', 'final_firsts', 'INTEGER');
+  addColumn('stratum_auto_pool', 'final_blocks', 'INTEGER');
+  addColumn('stratum_auto_pool', 'final_reports', 'INTEGER');
+  // The blockmintxfee advice reads the latest blocks with fees (fee-advice.js):
+  // without this, every block of a long history before them is walked first.
+  db.exec(`CREATE INDEX IF NOT EXISTS idx_relay_race_fees ON relay_race(id) WHERE template_fees IS NOT NULL`);
 }
 
 // stratum_pool.chosen came with 1.1.0; a database from 1.0 gets it here.
@@ -394,28 +511,6 @@ function addChosenColumn() {
   } catch (err) {
     if (!/duplicate column/i.test(err.message)) throw err;
   }
-}
-
-function seedDefaultPools() {
-  const already = db.prepare(`SELECT value FROM meta WHERE key = 'pools_seeded'`).get();
-  if (already) return;
-  const tx = db.transaction(() => {
-    // Re-check inside the transaction: all four processes call open() at once, and on a fresh
-    // install all four read "not seeded yet". meta.key is a PRIMARY KEY, so
-    // without this the losers of that race threw SQLITE_CONSTRAINT_PRIMARYKEY
-    // straight out of open() and died on first boot - the relay profiler
-    // included, whose downtime is the one thing that cannot be reconstructed
-    // afterwards.
-    const raced = db.prepare(`SELECT value FROM meta WHERE key = 'pools_seeded'`).get();
-    if (raced) return false;
-    db.prepare(`INSERT INTO meta (key, value) VALUES ('pools_seeded', '1')`).run();
-    return true;
-  });
-  // IMMEDIATE: the write lock is taken up front. A deferred transaction reads
-  // the flag first and only then asks to write, and when another process
-  // committed in between, SQLite refuses the upgrade at once with
-  // SQLITE_BUSY_SNAPSHOT - no busy_timeout applies to that.
-  tx.immediate();
 }
 
 // Held for the life of the process rather than compiled per call. This is on
@@ -486,7 +581,9 @@ function maybeVacuum() {
 }
 
 // Recomputes the rollup from the raw observations. Not used on any hot path -
-// it exists so the invariant is testable, and as a repair hatch.
+// it exists so the invariant is testable, and as a repair hatch. After the
+// relay retention it counts only the rows still there: lower than the
+// lifetime counts, so not for a database the retention has worked on.
 function rebuildRelayStats() {
   const tx = db.transaction(() => {
     db.prepare(`DELETE FROM peer_relay_stats`).run();
@@ -547,19 +644,13 @@ function resetPeerData() {
       // The top row's "peer before" (peer-rotation/fill.js) is history too.
       db.prepare(`DELETE FROM meta WHERE key = 'slot_fill_last_try'`).run();
       db.prepare(`DELETE FROM rotation_log`).run();
+      // Nothing is older than the retention any more.
+      db.prepare(`DELETE FROM meta WHERE key = 'relay_kept_from_race'`).run();
       db.prepare(`DELETE FROM peer WHERE id NOT IN (SELECT peer_id FROM peer_session)`).run();
     } finally {
       // Recreated inside the same transaction, so a failure anywhere above
       // rolls the whole thing back and cannot leave the rollup unmaintained.
-      db.prepare(
-        `CREATE TRIGGER trg_relay_observation_delete
-         AFTER DELETE ON relay_observation
-         BEGIN
-           UPDATE peer_relay_stats
-              SET eligible = eligible - 1, first = first - OLD.first
-            WHERE peer_id = OLD.peer_id;
-         END`,
-      ).run();
+      db.exec(DELETE_TRIGGER);
     }
     // Give every surviving manual peer its (empty) peer row back, so it shows
     // up in the ranking immediately instead of only once Core reconnects it.
@@ -585,6 +676,9 @@ function resetPoolHistory() {
     db.prepare(`DELETE FROM stratum_observation`).run();
     db.prepare(`DELETE FROM stratum_race`).run();
     db.prepare(`DELETE FROM stratum_pool WHERE chosen = 0`).run();
+    // The last "Find your fastest pool" result was made of those numbers.
+    // (Not while a run is on: the dashboard refuses the reset then.)
+    db.prepare(`DELETE FROM stratum_auto_pool`).run();
     // The race worker writes a race still being checked with Core later; this
     // tells it the race belongs to the history just thrown away.
     db.prepare(`INSERT INTO meta (key, value) VALUES ('stratum_reset_at', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`).run(String(Date.now()));
@@ -680,7 +774,8 @@ module.exports = {
   storageBreakdown,
   resetPeerData,
   resetPoolHistory,
+  endOldRun,
+  guardDeleteTrigger,
   PEER_DATA_TABLES,
   rebuildRelayStats,
-  seedDefaultPools,
 };

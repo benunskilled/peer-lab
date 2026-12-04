@@ -112,8 +112,9 @@ func TestEveryBehaviourHasATell(t *testing.T) {
 	}
 	// No short form where nothing was seen, and where real nodes do the
 	// same (see otherAbout): there the line keeps what Core saw.
-	// The sentences with two readings are built from parts and not read
-	// here; TestBlockFollowerHasNoTell and TestTwoReadings cover them.
+	// The sentences with two readings are built from parts and read here
+	// only up to the colon; TestBlockFollowerHasNoTell, TestTwoReadings and
+	// TestBlocksWithoutHeadersAndFilters cover them whole.
 	quiet := map[string]bool{
 		"Software with a name we don't recognise":                           true,
 		"Introduced itself without a name; nothing it did tells what it is": true,
@@ -150,10 +151,10 @@ func TestBlockFollowerHasNoTell(t *testing.T) {
 			t.Errorf("%v: %q tells %q", recv, about, got)
 		}
 	}
-	if got := behaviourTell(noAgentAbout(map[string]int64{"getheaders": 1, "getaddr": 1}, 0, time.Now())); got != "headers + addresses" {
+	if got := behaviourTell(noAgentAbout(map[string]int64{"getheaders": 1, "getaddr": 1}, nil, 0, time.Now())); got != "headers + addresses" {
 		t.Errorf("a nameless node tells %q", got)
 	}
-	if got := behaviourTell(noAgentAbout(map[string]int64{"getheaders": 1, "sendcmpct": 1}, 0, time.Now())); got != "headers + compact blocks" {
+	if got := behaviourTell(noAgentAbout(map[string]int64{"getheaders": 1, "sendcmpct": 1}, nil, 0, time.Now())); got != "headers + compact blocks" {
 		t.Errorf("a nameless node with compact blocks tells %q", got)
 	}
 }
@@ -171,5 +172,55 @@ func TestTwoReadings(t *testing.T) {
 	}
 	if got := otherAbout([]string{}, &no, map[string]int64{"getaddr": 2}, nil, time.Now().Unix()-60, time.Now()); got != "Asks for addresses, not for headers or blocks: a crawler" {
 		t.Errorf("addresses without services: %q", got)
+	}
+}
+
+// Blocks without headers and BIP 157 filters (02.12.2026): what Core and
+// Knots almost never or never do, said with its short form; a node that
+// asked for headers first keeps its old line.
+func TestBlocksWithoutHeadersAndFilters(t *testing.T) {
+	no, yes := false, true
+	start := time.Now().Unix() - 600
+	sentBlocks := map[string]int64{"block": 9000000}
+	got := otherAbout([]string{}, &no, map[string]int64{"getdata": 1500}, sentBlocks, start, time.Now())
+	if got != "Downloads blocks without asking for headers: a program collecting blocks" {
+		t.Errorf("no services: %q", got)
+	}
+	got = otherAbout([]string{"WITNESS"}, &no, map[string]int64{"getdata": 20000}, sentBlocks, start, time.Now())
+	if got != "Downloads blocks without asking for headers: a node that hears of them elsewhere first, or a program collecting blocks" {
+		t.Errorf("with a service: %q", got)
+	}
+	if tell := behaviourTell(got); tell != "blocks, no headers" {
+		t.Errorf("tell %q", tell)
+	}
+	got = otherAbout([]string{"NETWORK", "WITNESS"}, &yes, map[string]int64{"getheaders": 1000, "getdata": 1500}, sentBlocks, start, time.Now())
+	if strings.HasPrefix(got, "Downloads blocks") {
+		t.Errorf("asked for headers first: %q", got)
+	}
+	filters := map[string]int64{"getheaders": 12000, "getcfheaders": 1500}
+	got = otherAbout([]string{"WITNESS", "COMPACT_FILTERS"}, &no, filters, nil, start, time.Now())
+	if got != "Asks for compact block filters: a light client (BIP 157)" || behaviourTell(got) != "asks for block filters" {
+		t.Errorf("filters: %q", got)
+	}
+	if got := noAgentAbout(map[string]int64{"getheaders": 100, "getaddr": 30, "getcfilters": 50}, nil, start, time.Now()); got != "Asks for compact block filters: a light client (BIP 157)" {
+		t.Errorf("filters without a name: %q", got)
+	}
+}
+
+// sendheaders asks for no header: a block downloader that sends it is still one.
+func TestBlocksWithoutHeadersDespiteSendheaders(t *testing.T) {
+	no := false
+	got := otherAbout([]string{"WITNESS"}, &no, map[string]int64{"getdata": 20000, "sendheaders": 24}, map[string]int64{"block": 900000000}, time.Now().Unix()-900, time.Now())
+	if !strings.HasPrefix(got, "Downloads blocks without asking for headers") {
+		t.Errorf("%q", got)
+	}
+}
+
+// A peer with no name that takes blocks without asking for headers: no node,
+// since Core always gives a name.
+func TestNoNameBlocksWithoutHeaders(t *testing.T) {
+	got := noAgentAbout(map[string]int64{"getdata": 900}, map[string]int64{"block": 3000000}, time.Now().Unix()-600, time.Now())
+	if got != "Downloads blocks without asking for headers: a program collecting blocks" || behaviourTell(got) != "blocks, no headers" {
+		t.Errorf("%q", got)
 	}
 }

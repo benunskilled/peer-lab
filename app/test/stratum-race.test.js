@@ -327,10 +327,33 @@ test('the first job after connect opens no race - it is the job the pool was alr
   assert.equal(db.instance.prepare('SELECT COUNT(*) AS n FROM stratum_race').get().n, 0, 'and no race row is opened');
   assert.equal(observationsFor(prevhash(80)).length, 0, 'nobody is timed and nobody is charged a miss');
 
-  // The hash is remembered all the same: it is old news, and a third pool
-  // connecting later must not be able to open a race for it either.
-  race.handleNotify(fakePool(3, 'C'), prevhash(80), hr());
-  assert.equal(race.openRaces.size, 0, 'a prevhash seen on connect is already spent');
+  // A fresh job on the same block, from a pool that connected on it: still
+  // the block it was on, not news.
+  race.handleNotify(a, prevhash(80), hr());
+  const c = fakePool(3, 'C');
+  race.handleNotify(c, prevhash(80), hr(), Date.now(), true);
+  race.handleNotify(c, prevhash(80), hr());
+  assert.equal(race.openRaces.size, 0, 'a block a pool connected on is not raced');
+});
+
+test('a pool reconnecting just as a block comes does not cost the others the race (4B)', async () => {
+  const [a, b] = [fakePool(1, 'A'), fakePool(2, 'B')];
+  watchPools(a, b);
+  // Both on block 183, listening.
+  race.handleNotify(a, prevhash(183), hr(), Date.now(), true);
+  race.handleNotify(b, prevhash(183), hr(), Date.now(), true);
+  // A reconnects, and its first job is already on the new block 184 ...
+  race.handleNotify(a, prevhash(184), hr(), Date.now(), true);
+  // ... B, listening all along, then sends 184: that is news, and it is raced.
+  const t0 = hr();
+  race.handleNotify(b, prevhash(184), t0);
+  race.handleNotify(a, prevhash(184), t0 + 1_000_000n);
+  assert.equal(race.openRaces.size, 1, 'the race is open');
+  await race.finalizeRace(prevhash(184));
+  const rows = observationsFor(prevhash(184));
+  // B timed; A neither timed nor charged: its job came with its handshake.
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].latencyMs, 0);
 });
 
 test('the first real block after a cold start is raced normally', async () => {
@@ -715,4 +738,33 @@ test('a pool still authorising us when the block came is not charged a miss', as
   race.handleNotify(pools[0], prevhash(199), hr(), at);
   await race.finalizeRace(prevhash(199));
   assert.deepEqual(observationsFor(prevhash(199)).map((r) => [r.poolId, r.latencyMs]), [[1, 0], [2, null]], 'B worked and stayed silent; C had no job yet');
+});
+
+test('each pool\'s first job on the block is stored with whether it carried transactions', async () => {
+  const [a, b] = [fakePool(1, 'A'), fakePool(2, 'B')];
+  watchPools(a, b);
+  const t0 = hr();
+  race.handleNotify(a, prevhash(77), t0, Date.now(), false, false);
+  race.handleNotify(b, prevhash(77), t0 + 1_000_000n, Date.now(), false, true);
+  // A later job of the same pool on the block does not change its first.
+  race.handleNotify(a, prevhash(77), t0 + 5_000_000n, Date.now(), false, true);
+  await race.finalizeRace(prevhash(77));
+  const rows = db.instance.prepare(`SELECT o.with_txs AS w FROM stratum_observation o JOIN stratum_race r ON r.id = o.race_id
+    WHERE r.prevhash = ? ORDER BY o.rank`).all(require('../src/lib/prevhash').canonical(prevhash(77)));
+  assert.deepEqual(rows.map((r) => r.w), [0, 1]);
+});
+
+test('a lagging pool\'s late job on the block everyone left opens no race (review)', async () => {
+  const [a, b] = [fakePool(1, 'A'), fakePool(2, 'B')];
+  watchPools(a, b);
+  race.handleNotify(a, prevhash(190), hr(), Date.now(), true);
+  race.handleNotify(b, prevhash(190), hr(), Date.now(), true);
+  const t0 = hr();
+  race.handleNotify(a, prevhash(191), t0);
+  race.handleNotify(b, prevhash(191), t0 + 1_000_000n);
+  await race.finalizeRace(prevhash(191));
+  // B's backend sends one more job on the old block.
+  race.handleNotify(b, prevhash(190), hr());
+  assert.equal(race.openRaces.size, 0);
+  assert.equal(observationsFor(prevhash(190)).length, 0);
 });

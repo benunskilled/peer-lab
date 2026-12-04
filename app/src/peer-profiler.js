@@ -328,6 +328,10 @@ async function pollOnce() {
     }
   }
   if (coreRestarted({ ok: true, uptime })) restoreAfterCoreRestart();
+  // Slot Fill's next pass starts from this list (peer-rotation notePeers).
+  // Only once Core has answered this poll: a copy while Core is down would
+  // make every manual peer look gone.
+  peerRotation.notePeers(peers, atMs);
   // Traffic rides on the same poll: getnettotals is one small call.
   try {
     traffic.record({ totals: await rpc.call('getnettotals') });
@@ -412,6 +416,16 @@ function runMaintenance() {
     }
   } catch (err) {
     logger.warn('never-first prune failed', { error: err.message });
+  }
+  try {
+    const relayRowsDeleted = queries.pruneOldRelayRows();
+    if (relayRowsDeleted) {
+      logger.info('removed per-peer rows of old blocks, lifetime counts kept', {
+        relayObservationRetentionDays: config.relayObservationRetentionDays, relayRowsDeleted,
+      });
+    }
+  } catch (err) {
+    logger.warn('relay retention prune failed', { error: err.message });
   }
   try {
     if (db.maybeVacuum()) logger.info('vacuumed sqlite database to reclaim pruned space');

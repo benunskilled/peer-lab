@@ -40,6 +40,8 @@ const peerRotation = require('./lib/peer-rotation');
 const { pickedRegions, setPickedRegions } = require('./lib/peer-rotation/picks');
 const { whereOf } = require('./lib/queries/ranking-row');
 const stratumRace = require('./lib/stratum-race-toggle');
+const stratumAuto = require('./lib/stratum-auto');
+const feeAdvice = require('./lib/fee-advice');
 const logger = require('./lib/logger').make('dashboard');
 const { makeWriteSource } = require('./lib/write-source');
 
@@ -148,6 +150,9 @@ const MAX_POOL_ROWS = poolCatalog.size + MAX_POOLS;
 const enabledPools = () => db.instance.prepare('SELECT COUNT(*) AS n FROM stratum_pool WHERE enabled = 1').get().n;
 // Rows in the table: a removed or unticked one (chosen 0) is only kept for its
 // numbers and goes with them, so it takes no place here - Remove frees one.
+// While "Find your fastest pool" runs, and until its result is taken, the
+// pools are the run's: the owner watches (28.11.2026).
+const AUTO_LOCKED = 'Find your fastest pool is on - switch it off to change pools';
 const poolRows = () => db.instance.prepare('SELECT COUNT(*) AS n FROM stratum_pool WHERE chosen = 1').get().n;
 
 function sendJson(res, status, data) {
@@ -683,6 +688,36 @@ function directionOf(address) {
 
 // Every API route, "METHOD /path" -> handler. A route's handler answers on
 // its own (sendJson); a path that is not here answers 404.
+// The block height for the page: asked of Core at most every 10 seconds and
+// once at a time, however many tabs poll (R-0312-02: each tab asked on every
+// poll). A failed ask keeps the last known height.
+const HEIGHT_FRESH_MS = 10_000;
+const height = { value: null, at: 0, pending: null, seenId: null };
+const HEIGHT_RETRY_MS = 3_000;
+function blockHeightNow() {
+  // A block recorded since the last ask is newer than the cache (review: the
+  // page went back one block for up to 10 s after the block event) - once per
+  // recorded block, not on every poll while Core's height is lower
+  // (R-0312-03).
+  let row = null;
+  try {
+    row = db.instance.prepare('SELECT id, block_height AS h FROM relay_race WHERE block_height IS NOT NULL ORDER BY id DESC LIMIT 1').get() || null;
+  } catch { /* the cache answers alone */ }
+  if (row && row.id !== height.seenId) {
+    height.seenId = row.id;
+    if (height.value == null || row.h > height.value) height.at = 0;
+  }
+  if (Date.now() - height.at < HEIGHT_FRESH_MS) return Promise.resolve(height.value);
+  if (!height.pending) {
+    height.pending = rpc.getBlockCount()
+      .then((v) => { height.value = v; height.at = Date.now(); return v; })
+      // A failed ask is tried again after a few seconds, not on every poll.
+      .catch((err) => { logger.debug('getblockcount failed', { error: err.message }); height.at = Date.now() - HEIGHT_FRESH_MS + HEIGHT_RETRY_MS; return height.value; })
+      .finally(() => { height.pending = null; });
+  }
+  return height.pending;
+}
+
 const routes = {
   'GET /api/health': async (req, res, url) => {
     // 200 means THIS process is serving and can read its database - that is
@@ -732,12 +767,7 @@ const routes = {
   },
 
   'GET /api/status': async (req, res, url) => {
-    let blockHeight = null;
-    try {
-      blockHeight = await rpc.getBlockCount();
-    } catch (err) {
-      logger.debug('getblockcount failed', { error: err.message });
-    }
+    const blockHeight = await blockHeightNow();
     return sendJson(res, 200, {
       blockHeight,
       live: queries.liveSummary(),
@@ -862,8 +892,15 @@ const routes = {
   'POST /api/reset': async (req, res, url) => {
     const { scope } = await readBody(req);
     storageCache = null;
-    if (scope === 'peers') return sendJson(res, 200, { ok: true, scope, ...db.resetPeerData() });
-    if (scope === 'pools') return sendJson(res, 200, { ok: true, scope, ...db.resetPoolHistory() });
+    if (scope === 'peers') {
+      // It empties Core's block times too, on which a run is timed (review).
+      if (stratumAuto.locked()) return sendJson(res, 409, { ok: false, error: AUTO_LOCKED });
+      return sendJson(res, 200, { ok: true, scope, ...db.resetPeerData() });
+    }
+    if (scope === 'pools') {
+      if (stratumAuto.locked()) return sendJson(res, 409, { ok: false, error: AUTO_LOCKED });
+      return sendJson(res, 200, { ok: true, scope, ...db.resetPoolHistory() });
+    }
     return sendJson(res, 400, { error: 'scope must be "peers" or "pools"' });
   },
 
@@ -1005,6 +1042,11 @@ const routes = {
   'POST /api/stratum/toggle': async (req, res, url) => {
     const { enabled } = await readBody(req);
     if (typeof enabled !== 'boolean') return sendJson(res, 400, { error: 'enabled must be true or false' });
+    // Off ends a "Find your fastest pool" run too: hidden and locked with the
+    // race off, it could be neither seen nor ended (R-2811-04). The run first:
+    // a stop between the two leaves a race on without a run, not a lock
+    // nobody can see (R-2911-01; the worker ends one it finds, too).
+    if (!enabled && stratumAuto.locked()) stratumAuto.stop();
     stratumRace.setEnabled(enabled);
     // The worker closes or opens its sockets on its own 30-second check - this
     // process has no way to reach into it, and should not have one.
@@ -1032,6 +1074,7 @@ const routes = {
   // stays ticked. Remove in the table keeps them too; "Reset pool history" deletes.
   'POST /api/pools/catalog': async (req, res, url) => {
     const body = await readBody(req);
+    if (stratumAuto.locked()) return sendJson(res, 409, { ok: false, error: AUTO_LOCKED });
     const entry = poolCatalog.find(body.host, body.port);
     if (!entry) return sendJson(res, 400, { ok: false, error: 'not a pool on the list' });
     if (typeof body.enabled !== 'boolean') return sendJson(res, 400, { ok: false, error: 'enabled must be true or false' });
@@ -1064,6 +1107,47 @@ const routes = {
     return sendJson(res, 200, { ok: true, enabled: body.enabled, racing: enabledPools() });
   },
 
+  // "Find your fastest pool": the run, or when off what one would take.
+  'GET /api/pools/auto': async (req, res, url) => {
+    return sendJson(res, 200, stratumAuto.status());
+  },
+
+  // { on: true, kind } starts a run over all, solo or shared pools (the race must be on), { on: false } ends it
+  // and keeps the pools racing now - "Use these" is the same.
+  'POST /api/pools/auto': async (req, res, url) => {
+    const { on, kind = 'all', use = false } = await readBody(req);
+    if (typeof on !== 'boolean') return sendJson(res, 400, { ok: false, error: 'on must be true or false' });
+    if (!stratumAuto.KINDS.includes(kind)) return sendJson(res, 400, { ok: false, error: 'kind must be all, solo or shared' });
+    let added = null;
+    try {
+      if (!on) {
+        // "Use these": the five fastest of a finished run join the race - from
+        // a page left open on an earlier run it would end a newer one instead.
+        added = stratumAuto.stop({ use: use === true });
+        if (use === true && added === null) return sendJson(res, 409, { ok: false, error: 'the test is not finished' });
+      } else {
+        if (!stratumRace.isEnabled()) return sendJson(res, 409, { ok: false, error: 'switch Stratum Race on first' });
+        if (stratumAuto.readState().state === 'running') return sendJson(res, 409, { ok: false, error: 'already running' });
+        stratumAuto.start(Date.now(), Math.random, kind);
+      }
+    } catch (err) {
+      if (err.code === 'NO_PLACES' || err.code === 'NO_CORE') return sendJson(res, 409, { ok: false, error: err.message });
+      logger.error('find your fastest pool failed', { on, error: err.message });
+      return sendJson(res, 500, { ok: false, error: 'internal error' });
+    }
+    return sendJson(res, 200, { ok: true, state: stratumAuto.readState().state, ...(use === true ? { added } : {}) });
+  },
+
+  // The blockmintxfee advice for each pool app of this Umbrel in the race,
+  // from this node's own blocks (lib/fee-advice.js). Empty without one. The
+  // same pools the relay profiler samples templates for (local-pools
+  // umbrelPool): any other local address waited for blocks that never came.
+  'GET /api/pools/fee-advice': async (req, res, url) => {
+    const own = db.instance.prepare(`SELECT id, label, host, port FROM stratum_pool WHERE enabled = 1`).all()
+      .filter((p) => localPools.umbrelPool(p, stratumAuto.isLocalHost));
+    return sendJson(res, 200, own.map((p) => ({ id: p.id, label: p.label, ...feeAdvice.forPool(db.instance, p.id) })));
+  },
+
   'GET /api/pools': async (req, res, url) => {
     return sendJson(res, 200, queries.stratumRanking(poolRange(url.searchParams.get('range'))));
   },
@@ -1077,6 +1161,7 @@ const routes = {
     // single typo in this form. See lib/validate.js.
     const parsed = validatePool(body);
     if (!parsed.ok) return sendJson(res, 400, { error: parsed.error });
+    if (stratumAuto.locked()) return sendJson(res, 409, { ok: false, error: AUTO_LOCKED });
     // Every pool is a socket held open and a row per block; without a limit
     // the form could open them until the app ran out of either. Checked before
     // anything else, the name lookup included: a name that cannot be added is
@@ -1105,15 +1190,28 @@ const routes = {
       // say why (21.11.2026: "qa-unreachable.invalid" was taken). An IP is
       // taken as it is: whether a pool answers there is the race's to show.
       if (!net.isIP(host)) {
+        let found = true;
         try {
           await require('dns').promises.lookup(host);
         } catch {
-          return sendJson(res, 400, { error: `${host} is not a name that exists` });
+          found = false;
         }
+        if (stratumAuto.locked()) return sendJson(res, 409, { ok: false, error: AUTO_LOCKED });
+        if (!found) return sendJson(res, 400, { error: `${host} is not a name that exists` });
       }
-      db.instance
-        .prepare(`INSERT INTO stratum_pool (label, host, port, enabled, is_default, created_at) VALUES (?, ?, ?, 1, 0, ?)`)
-        .run(label, host, port, Date.now());
+      // Again after the name lookup, with the write: a run may have started
+      // while it waited (R-2811-04), or a second add taken the last place
+      // (R-2911-01). One transaction, so two adds cannot both see it free.
+      const refused = db.instance.transaction(() => {
+        if (stratumAuto.locked()) return AUTO_LOCKED;
+        if (enabledPools() >= MAX_POOLS) return `at most ${MAX_POOLS} pools race at once - pause one first`;
+        if (poolRows() >= MAX_POOL_ROWS) return 'too many pools - remove one first';
+        db.instance
+          .prepare(`INSERT INTO stratum_pool (label, host, port, enabled, is_default, created_at) VALUES (?, ?, ?, 1, 0, ?)`)
+          .run(label, host, port, Date.now());
+        return null;
+      }).immediate();
+      if (refused) return sendJson(res, 409, { ok: false, error: refused });
       return sendJson(res, 200, { ok: true });
     } catch (err) {
       // Only UNIQUE(host, port) means a duplicate. A full disk or a locked
@@ -1158,6 +1256,7 @@ const routes = {
 // ticking it again brings them back. Deleting is "Reset pool history" under
 // Data, on purpose (27.11.2026).
 async function poolRoute(req, res, id) {
+  if (stratumAuto.locked()) return sendJson(res, 409, { ok: false, error: AUTO_LOCKED });
   if (req.method === 'DELETE') {
     let removed;
     try {
@@ -1170,6 +1269,8 @@ async function poolRoute(req, res, id) {
     return sendJson(res, 200, { ok: true });
   }
   const body = await readBody(req);
+  // Again once the body is in: a run may have started while it was read.
+  if (stratumAuto.locked()) return sendJson(res, 409, { ok: false, error: AUTO_LOCKED });
   // `enabled` absent used to mean `undefined` -> 0, so a PATCH with an empty
   // body silently disabled the pool and answered 200. Say what was wrong.
   if (typeof body.enabled !== 'boolean') {

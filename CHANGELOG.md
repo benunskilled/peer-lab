@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.2.0 – 2026-12-04
+
+- Stratum Race: "Find your fastest pool" tries every pool in the list from your own connection, 15 at a time for 10 blocks each. The fastest 15 then race 10 more blocks head to head. A full run takes about a day.
+- Stratum Race: 197 pools in the list, up from 128. A pool app on this Umbrel shows in orange with a "local" tag; a relay says whose jobs it passes on.
+- Pools: the finished test says whether a higher blockmintxfee would pay off for the pool app on this Umbrel – the time it saves against the fees it leaves out, with every number in a fold. No advice for a pool that works over IPC.
+- Block view: a pool whose first job had no transactions yet is marked "coinbase only".
+- Peers: an unknown peer that takes blocks without headers or asks for filters says so. bitmirror's crawler and c2pool-btc are named.
+- Safari on iPhone keeps your place while the page updates.
+- Each Bitcoin network keeps its own database. Per-peer rows of blocks older than 90 days are deleted; who was first and every count stay.
+- Fewer calls to Bitcoin Core. A slow database or a hanging read no longer holds up the page or a race.
+
 ## 1.1.0 – 2026-11-28
 
 - Stratum Race: choose from 128 public pools, solo and shared, from 25 countries; up to 20 race at once. Tabs for Racing, All, Solo and Shared, with search and a country filter. Tap a pool's tag to see what solo, shared and routed mean. A new install starts with none ticked; an existing one keeps its pools.

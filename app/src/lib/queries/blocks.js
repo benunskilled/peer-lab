@@ -64,7 +64,10 @@ function blockDetail(raceId = null) {
     })();
   if (!race) return null;
 
-  const eligible = db.instance
+  // Kept with the block (peers_n) since its per-peer rows go after the relay
+  // retention; counted for a block recorded before that.
+  const kept = db.instance.prepare(`SELECT peers_n AS n FROM relay_race WHERE id = ?`).get(race.id);
+  const eligible = kept && kept.n != null ? kept.n : db.instance
     .prepare(`SELECT COUNT(*) AS n FROM relay_observation WHERE race_id = ?`)
     .get(race.id).n;
 
@@ -91,7 +94,7 @@ function stratumForBlock(blockHash) {
     .prepare(
       `SELECT sp.label AS label, sp.host AS host, sp.port AS port,
               sp.is_default AS isDefault,
-              so.latency_ms AS latencyMs, so.rank AS rank
+              so.latency_ms AS latencyMs, so.rank AS rank, so.with_txs AS withTxs
          FROM stratum_observation so
          JOIN stratum_pool sp ON sp.id = so.pool_id
         WHERE so.race_id = ?
@@ -110,6 +113,8 @@ function stratumForBlock(blockHash) {
       // No job inside the race window. Kept as a row rather than dropped: a
       // pool that said nothing is a result too.
       miss: e.latencyMs === null,
+      // Whether its first job carried transactions; null when not recorded.
+      withTxs: e.withTxs == null ? null : e.withTxs === 1,
     }));
 
   return { raceId: found.id, createdAt: found.createdAt, prevhash: found.prevhash, entries };
@@ -159,7 +164,7 @@ function routeMedian(limit = ROUTE_MEDIAN_BLOCKS) {
   // land after the block itself - so the key follows those too, or the
   // newest block stayed out of the median until the next one came.
   const head = db.instance
-    .prepare(`SELECT id, template_ms IS NOT NULL AS t, first_ping_ms IS NOT NULL AS p, recon AS r,
+    .prepare(`SELECT id, (template_ms IS NOT NULL) + 2 * (template_tx IS NOT NULL) AS t, first_ping_ms IS NOT NULL AS p, recon AS r,
                      (SELECT MAX(rowid) FROM stratum_observation) AS obs,
                      -- A block written late (older detected_at, higher id) changes this.
                      (SELECT MAX(id) FROM relay_race) AS maxId
@@ -191,7 +196,9 @@ function routeMedian(limit = ROUTE_MEDIAN_BLOCKS) {
     core.push(c);
     if (r.firstPingMs != null) peer.push(c - r.firstPingMs * hopPings(r.firstHb, r.recon));
     if (r.templateMs != null) template.push(c + r.templateMs);
-    if (r.templateTx != null) tx.push(r.templateTx);
+    // Its size from the same blocks as its time: three in four are read
+    // later and untimed (relay-profiler templateLate).
+    if (r.templateMs != null && r.templateTx != null) tx.push(r.templateTx);
     for (const e of race.entries) {
       if (!e.own || e.latencyMs == null) continue;
       const k = `${e.host}:${e.port}`;
@@ -328,6 +335,23 @@ function attributionHealth() {
   };
 }
 
+// What asking cost (03.12.2026): one more round trip to the peer that sent
+// the block - its ping, median over the asked blocks of the window. The time
+// such blocks came later than the others was mostly not that: asking happens
+// when the mempool is full, and those blocks are slower anyway (194 ms "later"
+// against a 12 ms ping on the node this was checked on). null with fewer than
+// ASKED_PING_MIN asked blocks with a ping.
+const ASKED_PING_MIN = 5;
+function askedPing(n) {
+  const pings = db.instance
+    .prepare(`SELECT first_ping_ms AS p FROM (SELECT recon, first_ping_ms FROM relay_race ORDER BY detected_at DESC, id DESC LIMIT ?)
+               WHERE recon = 'asked' AND first_ping_ms IS NOT NULL`)
+    .all(n).map((r) => r.p).sort((x, y) => x - y);
+  if (pings.length < ASKED_PING_MIN) return null;
+  const m = pings.length >> 1;
+  return Math.round(pings.length % 2 ? pings[m] : (pings[m - 1] + pings[m]) / 2);
+}
+
 // How the last hundred blocks were rebuilt (see lib/reconstruction.js), the
 // window the block card calls "typical" for the route too
 // (ROUTE_MEDIAN_BLOCKS): of those it could be told for, how many came together
@@ -355,7 +379,8 @@ function reconstructionLast(n = ROUTE_MEDIAN_BLOCKS) {
     .get(n);
   const value = r.blocks
     ? { blocks: r.blocks, mempool: r.mempool, asked: r.asked, full: r.full,
-        askedAvgBytes: r.askedAvgBytes == null ? null : Math.round(r.askedAvgBytes) }
+        askedAvgBytes: r.askedAvgBytes == null ? null : Math.round(r.askedAvgBytes),
+        askedPingMs: askedPing(n) }
     : null;
   reconLastCache = { key, value };
   return value;

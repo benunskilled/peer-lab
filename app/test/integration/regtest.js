@@ -491,6 +491,41 @@ async function main() {
     assert.equal(a && a.connection_type, 'block-relay-only', 'and so is the anchor');
   });
 
+  // ---- the template, as the blockmintxfee advice reads it (R-0312-02 9A) --
+  await check('a real template streams through the scanner: its block, every transaction, every fee', async () => {
+    const templateFees = require('../../src/lib/template-fees');
+    // Coinbases to spend: one block at a time, as the checks above mine,
+    // until the first ones are mature (about fifteen more by now). Ten in one
+    // call hung the miner's RPC for fifteen minutes on a CI runner.
+    for (let i = 0; i < 120 && cli(NODES.miner, 'getbalance') < 1; i += 1) {
+      const h = cli(NODES.miner, 'generatetoaddress', '1', minerAddress);
+      const hash = Array.isArray(h) ? h[0] : h;
+      await waitFor('the watched node to follow', () => cli(NODES.watched, 'getbestblockhash') === hash, { timeoutMs: 30000, everyMs: 100 });
+    }
+    assert.ok(cli(NODES.miner, 'getbalance') >= 1, 'the miner has coins to spend');
+    // Three payments at different rates, relayed to the watched node.
+    const to = cli(NODES.miner, 'getnewaddress');
+    for (const rate of [2, 5, 20]) cli(NODES.miner, '-named', 'sendtoaddress', `address=${to}`, 'amount=0.1', `fee_rate=${rate}`);
+    await waitFor('the payments in the watched node\'s mempool', () => cli(NODES.watched, 'getmempoolinfo').size >= 3, { timeoutMs: 30000 });
+    const want = cli(NODES.watched, 'getblocktemplate', JSON.stringify({ rules: ['segwit'] }));
+    // The way the relay profiler asks: the production client, streamed.
+    const scan = templateFees.scanner();
+    const { count } = await rpc.timeCall('getblocktemplate', [{ rules: ['segwit'] }], { timeoutMs: 30000, count: '"txid"', onChunk: scan.feed });
+    assert.equal(scan.prev(), want.previousblockhash, 'the block it builds on');
+    assert.equal(count, want.transactions.length, 'counted every transaction');
+    const txs = scan.txs();
+    assert.equal(txs.length, want.transactions.length, 'read every transaction');
+    assert.deepEqual(txs.map((t) => t.fee), want.transactions.map((t) => t.fee), 'every fee, in order');
+    const rows = relay.feeSummary(txs, count);
+    assert.ok(rows && rows.length, 'a fee summary');
+    const total = want.transactions.reduce((n, t) => n + t.fee, 0);
+    assert.deepEqual(rows[0].slice(1), [want.transactions.length, total], 'the lowest rate keeps the whole template');
+    for (let i = 1; i < rows.length; i += 1) assert.ok(rows[i][1] <= rows[i - 1][1], 'a higher rate never keeps more');
+    // The node's blockmintxfee, BTC/kvB in Core 30 and later.
+    const info = await rpc.getMiningInfo();
+    assert.equal(typeof info.blockmintxfee, 'number', `getmininginfo has blockmintxfee, got ${JSON.stringify(info.blockmintxfee)}`);
+  });
+
   sub.stop();
   // db has no close() of its own; the underlying better-sqlite3 handle does,
   // and leaving it open holds the process past the last assertion.

@@ -56,7 +56,10 @@ jobs:
           platforms: linux/amd64,linux/arm64
           build-args: VERSION=${{ steps.version.outputs.value }}
           push: true
-          tags: ghcr.io/${{ github.repository_owner }}/peer-lab:${{ steps.version.outputs.value }}
+          # A candidate tag first: the version tag is only set once both
+          # architectures ran (below), so nothing that pulls X.Y.Z gets a
+          # build that failed its smoke test (R-0312-02).
+          tags: ghcr.io/${{ github.repository_owner }}/peer-lab:${{ steps.version.outputs.value }}-candidate
       # A signed statement that this digest was built here from this commit:
       #   gh attestation verify oci://ghcr.io/benunskilled/peer-lab:X.Y.Z --owner benunskilled
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
@@ -87,6 +90,54 @@ jobs:
             docker rm -f "$name"
             test "$ready" = 1
           done
+      # The same manifest, tagged: the digest must not change, or the store
+      # would pin something other than what was tested. The tested digest is
+      # printed first, so a red step still says what was tested. A version
+      # tag that already exists (a rerun) is left alone if it is this build
+      # and fails the job if it is another: a release tag is never moved.
+      # The read-back is tried a few times, the registry can lag a moment.
+      - name: Promote the tested digest to the version tag
+        env:
+          REPO: ghcr.io/${{ github.repository_owner }}/peer-lab
+          DIGEST: ${{ steps.image.outputs.digest }}
+          VERSION: ${{ steps.version.outputs.value }}
+        run: |
+          set -euo pipefail
+          echo "Tested: $REPO@$DIGEST"
+          digest_of() {
+            docker buildx imagetools inspect "$1" --format '{{json .Manifest}}' 2>/dev/null \
+              | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>{try{console.log(JSON.parse(s).digest)}catch{}})"
+          }
+          # Only a plain "not found" counts as no tag yet: any other error
+          # (a registry hiccup) stops here rather than writing over a tag.
+          existing=""
+          if out=$(docker buildx imagetools inspect "$REPO:$VERSION" --format '{{json .Manifest}}' 2>&1); then
+            existing=$(printf '%s' "$out" | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>{try{console.log(JSON.parse(s).digest)}catch{}})")
+            if [ -z "$existing" ]; then
+              echo "::error::could not read the digest of $REPO:$VERSION"
+              exit 1
+            fi
+          elif ! printf '%s' "$out" | grep -qi 'not found'; then
+            echo "::error::could not check $REPO:$VERSION: $out"
+            exit 1
+          fi
+          if [ -n "$existing" ] && [ "$existing" != "$DIGEST" ]; then
+            echo "::error::$REPO:$VERSION already points to $existing, not the tested $DIGEST - left as it is"
+            exit 1
+          fi
+          if [ -z "$existing" ]; then
+            docker buildx imagetools create --tag "$REPO:$VERSION" "$REPO@$DIGEST"
+          fi
+          got=""
+          for attempt in 1 2 3 4 5; do
+            got=$(digest_of "$REPO:$VERSION" || true)
+            [ "$got" = "$DIGEST" ] && break
+            sleep 5
+          done
+          if [ "$got" != "$DIGEST" ]; then
+            echo "::error::$REPO:$VERSION points to ${got:-nothing}, the tested build is $DIGEST"
+            exit 1
+          fi
       - name: Print pinned reference for the store
         run: |
           echo "Pin this in every image: line of the store entry:"

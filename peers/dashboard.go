@@ -98,6 +98,9 @@ type reconWindow struct {
 	Asked         int    `json:"asked"`
 	Full          int    `json:"full"`
 	AskedAvgBytes *int64 `json:"asked_avg_bytes,omitempty"`
+	// What asking cost: one round trip to the peer that sent the block, its
+	// ping, median over the asked blocks. Absent with too few of them.
+	AskedPingMs *int64 `json:"asked_ping_ms,omitempty"`
 }
 
 type stratumEntry struct {
@@ -106,6 +109,8 @@ type stratumEntry struct {
 	LatencyMs *float64 `json:"latency_ms"`    // null means it sent nothing in time
 	Rank      *int     `json:"rank"`
 	Miss      bool     `json:"miss,omitempty"`
+	// Whether its first job carried transactions; absent when not recorded.
+	WithTxs *bool `json:"with_txs,omitempty"`
 }
 
 // What the dashboard says about the newest block. Its own fields are the
@@ -303,6 +308,7 @@ func (s *dashboardClient) latest(ctx context.Context, want string) *lastBlock {
 				LatencyMs *float64 `json:"latencyMs"`
 				Rank      *int     `json:"rank"`
 				Miss      bool     `json:"miss"`
+				WithTxs   *bool    `json:"withTxs"`
 			} `json:"entries"`
 		} `json:"stratum"`
 		TemplateMs    *float64 `json:"templateMs"`
@@ -317,6 +323,7 @@ func (s *dashboardClient) latest(ctx context.Context, want string) *lastBlock {
 		ReconLast100  *struct {
 			Blocks, Mempool, Asked, Full int
 			AskedAvgBytes                *int64 `json:"askedAvgBytes"`
+			AskedPingMs                  *int64 `json:"askedPingMs"`
 		} `json:"reconLast100"`
 		RouteMedian *struct {
 			Blocks   int         `json:"blocks"`
@@ -365,7 +372,7 @@ func (s *dashboardClient) latest(ctx context.Context, want string) *lastBlock {
 		}
 		for _, e := range got.Stratum.Entries {
 			race.Entries = append(race.Entries, stratumEntry{
-				Label: e.Label, Own: e.Own, LatencyMs: e.LatencyMs, Rank: e.Rank, Miss: e.Miss,
+				Label: e.Label, Own: e.Own, LatencyMs: e.LatencyMs, Rank: e.Rank, Miss: e.Miss, WithTxs: e.WithTxs,
 			})
 		}
 	}
@@ -373,15 +380,15 @@ func (s *dashboardClient) latest(ctx context.Context, want string) *lastBlock {
 	if m := got.RouteMedian; m != nil && m.Blocks > 0 {
 		med = &routeMedian{Blocks: m.Blocks, Core: m.Core, Peer: m.Peer, Template: m.Template, Own: m.Own, OwnLabel: m.OwnLabel, Tx: m.Tx}
 	}
-	window := func(blocks, mempool, asked, full int, avg *int64) *reconWindow {
+	window := func(blocks, mempool, asked, full int, avg, ping *int64) *reconWindow {
 		if blocks <= 0 {
 			return nil
 		}
-		return &reconWindow{Blocks: blocks, Mempool: mempool, Asked: asked, Full: full, AskedAvgBytes: avg}
+		return &reconWindow{Blocks: blocks, Mempool: mempool, Asked: asked, Full: full, AskedAvgBytes: avg, AskedPingMs: ping}
 	}
 	var reconLast *reconWindow
 	if l := got.ReconLast100; l != nil {
-		reconLast = window(l.Blocks, l.Mempool, l.Asked, l.Full, l.AskedAvgBytes)
+		reconLast = window(l.Blocks, l.Mempool, l.Asked, l.Full, l.AskedAvgBytes, l.AskedPingMs)
 	}
 	recon := ""
 	if got.Recon != nil {

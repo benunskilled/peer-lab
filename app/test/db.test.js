@@ -31,13 +31,8 @@ function openSession(peerId, { direction = 'outbound', connectionType = 'outboun
     .run(peerId, direction, connectionType, Date.now() - 3600000);
 }
 
-test('a fresh install starts with no pool, and opening again adds none', () => {
+test('a fresh install starts with no pool', () => {
   // Since 25.11.2026 the user picks pools from the list (lib/pool-catalog.js).
-  // The flag still guards the first boot, where all four processes race
-  // open(): the losers used to die on a meta primary-key conflict.
-  assert.equal(db.instance.prepare('SELECT COUNT(*) AS n FROM stratum_pool').get().n, 0);
-  assert.ok(db.instance.prepare(`SELECT value FROM meta WHERE key = 'pools_seeded'`).get());
-  db.seedDefaultPools();
   assert.equal(db.instance.prepare('SELECT COUNT(*) AS n FROM stratum_pool').get().n, 0);
   // The tests below rank pools: eight, as an older install has them.
   seedPools(db);

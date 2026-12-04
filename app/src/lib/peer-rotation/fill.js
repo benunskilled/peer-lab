@@ -467,7 +467,7 @@ function noteBook(candidates, nets, now) {
  * MAX_TRIALS on trial at once. `peers` is getpeerinfo from this pass. Returns
  * the addresses put on trial, an empty list for none.
  */
-async function start(ranking, peers, chain, now = Date.now(), { maxTrials = MAX_TRIALS } = {}) {
+async function start(ranking, peers, chain, now = Date.now(), { maxTrials = MAX_TRIALS, networkInfo: given = null } = {}) {
   const started = [];
   // As many on trial as may be: nothing to ask Core, and the page keeps what
   // the last look found (15 s checks while trials run, review 15.11.2026).
@@ -486,9 +486,11 @@ async function start(ranking, peers, chain, now = Date.now(), { maxTrials = MAX_
   const full = trusted.length >= max;
   const room = () => Math.min(maxTrials - trials().length, max - trusted.length);
 
-  let networkInfo;
+  // The pass already asked Core this moment (index.js); asked again only
+  // when it could not.
+  let networkInfo = given;
   try {
-    networkInfo = await rpc.getNetworkInfo();
+    if (!networkInfo) networkInfo = await rpc.getNetworkInfo();
   } catch (err) {
     logger.debug('slot fill: getnetworkinfo failed', { error: err.message });
     return looked('core', {}, started);

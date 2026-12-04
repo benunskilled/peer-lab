@@ -27,6 +27,41 @@ const zmqPort = pick(process.env.BITCOIN_ZMQ_HASHBLOCK_PORT, process.env.APP_BIT
 
 const dataDir = pick(process.env.DATA_DIR, '/data');
 const network = pick(process.env.BITCOIN_NETWORK, process.env.APP_BITCOIN_NETWORK, 'mainnet');
+// The Bitcoin Node app's IPC switch (its exports.sh), off unless set.
+const ipc = /^true$/i.test(pick(process.env.BITCOIN_IPC_ENABLED, process.env.APP_BITCOIN_IPC_ENABLED, 'false'));
+
+/**
+ * Which database file this Bitcoin network uses (R-0312-02 0C, 03.12.2026).
+ * peerlab.db notes the network it was used with (meta 'network', db.js). It
+ * stays that network's: a node that never switches never sees a second file.
+ * Switched to another network, Peer Lab uses peerlab-<network>.db, so testnet
+ * blocks and manual peers do not mix into mainnet's, and switching back finds
+ * the old numbers again. A peerlab.db from before the note counts as the
+ * network the node runs now. Only read here, never written: every process,
+ * the healthcheck too, comes to the same answer.
+ */
+function dbName(net) {
+  return `peerlab-${/^[a-z0-9]{1,16}$/.test(net) ? net : 'other'}.db`;
+}
+let resolvedSqlitePath = null;
+function resolveSqlitePath() {
+  if (process.env.SQLITE_PATH) return process.env.SQLITE_PATH;
+  const base = `${dataDir}/sqlite/peerlab.db`;
+  let noted = null;
+  try {
+    const Database = require('better-sqlite3');
+    const handle = new Database(base, { readonly: true, fileMustExist: true });
+    try {
+      const row = handle.prepare(`SELECT value FROM meta WHERE key = 'network'`).get();
+      noted = row ? row.value : null;
+    } finally {
+      handle.close();
+    }
+  } catch {
+    // No file yet, or no meta table yet: a new database, this network's.
+  }
+  return noted == null || noted === network ? base : `${dataDir}/sqlite/${dbName(network)}`;
+}
 
 module.exports = {
   // The app's own app_proxy container on umbrelOS 1.x
@@ -40,9 +75,15 @@ module.exports = {
     rpcUser: bitcoinRpcUser,
     rpcPass: bitcoinRpcPass,
     network,
+    ipc,
     zmqHashBlockUrl: zmqExplicit || `tcp://${zmqHost.includes(':') && !zmqHost.startsWith('[') ? `[${zmqHost}]` : zmqHost}:${zmqPort}`,
   },
-  sqlitePath: pick(process.env.SQLITE_PATH, `${dataDir}/sqlite/peerlab.db`),
+  // The database of this Bitcoin network (resolveSqlitePath), worked out once.
+  get sqlitePath() {
+    if (resolvedSqlitePath == null) resolvedSqlitePath = resolveSqlitePath();
+    return resolvedSqlitePath;
+  },
+  dbName,
   dashboardPort: Number(pick(process.env.DASHBOARD_PORT, '8788')),
 
   // Manual peer-add: ports tried in order when the user supplies a bare IP,
@@ -169,11 +210,14 @@ module.exports = {
 
   // relay_race/relay_observation IS the long-term peer-ranking data this
   // app exists to build up - First/Eligible/First% is computed across ALL
-  // of it, unfiltered by age, so silently aging it out would erode the
-  // app's own core feature over time. It is never time-pruned. Its growth
-  // is bounded on its own terms anyway: one race per block (~144/day) with
-  // a roughly constant number of eligible-peer rows each - nothing like the
-  // unbounded churn of transient peer connections below.
+  // of it, unfiltered by age. Every block (relay_race) and every First row
+  // are kept for good. A peer's row for a block it did not deliver first goes
+  // after this many days (03.12.2026): one per connected peer per block was
+  // about 1.5 GB a year at 200 peers (R-0312-02 3A). The lifetime counts it
+  // made up stay - the database's delete trigger leaves them alone for a
+  // block older than the retention (db.js) - and so does the block's number
+  // of peers (relay_race.peers_n).
+  relayObservationRetentionDays: Number(pick(process.env.RELAY_OBSERVATION_RETENTION_DAYS, '90')),
 
   // Stratum pool history (win%/avg latency) is the same kind of long-term
   // ranking data for the Stratum Race feature, kept far longer than the

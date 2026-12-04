@@ -21,6 +21,8 @@ const { canonical, encodings } = require('./lib/prevhash');
 const rpc = require('./lib/rpc');
 const live = require('./lib/stratum-live');
 const catalog = require('./lib/pool-catalog');
+const auto = require('./lib/stratum-auto');
+const { umbrelPool } = require('./lib/local-pools');
 
 // Pools change through the dashboard. Since 26.11.2026 a tick in "Choose
 // pools" adds one and an untick deletes it - often, and a pool unticked kept
@@ -74,6 +76,14 @@ const MAX_OPEN_RACES_PER_POOL = 2;
 // interesting for seconds, so a small ring of recently seen ones is enough.
 const RECENT_PREVHASH_LIMIT = 64;
 const recentPrevhashes = new Set();
+// The block each pool's last job was on. A pool's job on the block its last
+// one was on is never news; a job on another block from a pool that was
+// already listening is (R-0312-02 4B). Kept per pool, not in recentPrevhashes:
+// a pool that reconnects just as a block comes sends that block as its first
+// job, and marking it seen for everyone kept the pools that were listening
+// from opening its race - the block went unraced, and the pools test counted
+// it as a miss.
+const lastBlockOf = new Map();
 
 /**
  * The three statements this worker runs, compiled once.
@@ -91,9 +101,9 @@ function statements() {
     stmts = {
       openRace: db.instance.prepare(`INSERT OR IGNORE INTO stratum_race (prevhash, created_at) VALUES (?, ?)`),
       recordReport: db.instance.prepare(
-        `INSERT INTO stratum_observation (race_id, pool_id, latency_ms, rank)
-         VALUES (?, ?, ?, ?)
-         ON CONFLICT(race_id, pool_id) DO UPDATE SET latency_ms = excluded.latency_ms, rank = excluded.rank
+        `INSERT INTO stratum_observation (race_id, pool_id, latency_ms, rank, with_txs)
+         VALUES (?, ?, ?, ?, ?)
+         ON CONFLICT(race_id, pool_id) DO UPDATE SET latency_ms = excluded.latency_ms, rank = excluded.rank, with_txs = excluded.with_txs
          WHERE stratum_observation.latency_ms IS NULL`,
       ),
       recordMiss: db.instance.prepare(
@@ -195,8 +205,8 @@ function syncConnections() {
         idleTimeoutMs: config.stratumIdleTimeoutMs,
         authorizeAddress: config.stratumAuthorizeAddress,
       });
-      conn.on('notify', ({ prevhash, receivedAtHr, receivedAtMs, firstAfterConnect }) =>
-        handleNotify(pool, prevhash, receivedAtHr, receivedAtMs, firstAfterConnect));
+      conn.on('notify', ({ prevhash, receivedAtHr, receivedAtMs, firstAfterConnect, withTxs }) =>
+        handleNotify(pool, prevhash, receivedAtHr, receivedAtMs, firstAfterConnect, withTxs));
       conn.on('socketError', (err) => logger.debug('pool socket error', { label: pool.label, error: err.message }));
       // Every lost connection, at info: who ended it and why, how long it
       // stood. A block that falls into the gap is a race this pool cannot be
@@ -352,7 +362,7 @@ function writeRaceRows(race, { misses }) {
   // Per-row failure costs exactly that row, and never crashes this process.
   for (const r of results) {
     try {
-      s.recordReport.run(id, r.poolId, r.elapsedMs, r.rank);
+      s.recordReport.run(id, r.poolId, r.elapsedMs, r.rank, r.withTxs == null ? null : (r.withTxs ? 1 : 0));
     } catch (err) {
       logger.warn('failed to record pool report', { label: r.label, error: err.message });
     }
@@ -369,6 +379,46 @@ function writeRaceRows(race, { misses }) {
     } catch (err) {
       logger.warn('failed to record a miss for finalized race', { raceId: id, poolId, error: err.message });
     }
+  }
+}
+
+// A finished race, written with its misses: "Find your fastest pool" then
+// moves on (lib/stratum-auto.js), and a pool it swapped is connected or
+// dropped now rather than on the next 30-second pass.
+function recordRace(race) {
+  writeRace(race, { misses: true });
+  try {
+    if (auto.step()) syncConnections();
+  } catch (err) {
+    logger.warn('find your fastest pool could not move on', { error: err.message });
+  }
+}
+
+// The same, without a race: on start and every 30 seconds (R-2911-01). A
+// trial that got its 10th block from a late Core row, a run whose pools all
+// went quiet, a worker that crashed between writing a race and moving on -
+// each would otherwise wait for the next race. With the race switched off
+// the run ends, as the switch on the page does (it may have died between
+// the two).
+// Its writes wait at most a second for a lock, not the 10-second busy
+// timeout, and none while a race is open (R-0312-02 2A): a write here stands
+// the event loop still, and a pool's job arriving then would be stamped when
+// the loop comes back - the first job of a new block too. A tick that meets
+// a lock is simply the next one, 30 seconds later.
+const AUTO_TICK_BUSY_MS = 1000;
+function autoTick() {
+  if (openRaces.size) return;
+  const before = db.instance.pragma('busy_timeout', { simple: true });
+  db.instance.pragma(`busy_timeout = ${AUTO_TICK_BUSY_MS}`);
+  try {
+    if (!toggle.isEnabled()) {
+      if (auto.locked()) auto.stop();
+      return;
+    }
+    auto.markListening(Date.now());
+    if (auto.step()) syncConnections();
+  } finally {
+    db.instance.pragma(`busy_timeout = ${before}`);
   }
 }
 
@@ -459,7 +509,7 @@ async function settleRace(race, attempt = 0) {
     });
     return undefined;
   }
-  if (known === true) return writeRace(race, { misses: true });
+  if (known === true) return recordRace(race);
   // Core has said it does not know this block: if the race is cut short
   // before it is asked again, it is not written (R-2611-05: a made-up hash
   // won a race that way, on switching off).
@@ -483,7 +533,7 @@ async function settleRace(race, attempt = 0) {
   }
   if (known === null && !race.unknownToCore) {
     logger.warn('Core could not be asked about a race\'s block - recorded unchecked', { prevhash: race.prevhash });
-    return writeRace(race, { misses: true });
+    return recordRace(race);
   }
   logger.warn('a pool sent a job for a block Core does not know - race not recorded', {
     prevhash: race.prevhash,
@@ -540,28 +590,32 @@ function finalizeAllRaces() {
  * order, presented as which pool heard about the block first.
  *
  * So a first-after-connect job opens no race and is recorded nowhere. It only
- * marks its prevhash as seen, which is the honest thing to do with it: that
- * hash IS old news, and remembering it keeps the next pool's catch-up job from
- * opening a race for it either. Everything this worker then records is a job
- * that arrived on a connection that was already open and already listening,
- * where the difference between two pools is the pools.
+ * notes, for that pool alone, which block it is on (lastBlockOf): its next job
+ * on the same block is no news either. Everything this worker then records is
+ * a job that arrived on a connection that was already open and already
+ * listening, where the difference between two pools is the pools.
  *
- * What it costs: if a block lands in the same instant a pool is reconnecting,
- * that pool's catch-up job may carry a genuinely new prevhash, and the race
- * for that block is then skipped entirely. That is a race lost, not a race
- * mismeasured, and nobody is charged a miss for it - which is the right way
- * round. The alternative is timing a socket handshake and calling it a pool.
+ * If a block lands in the same instant a pool is reconnecting, that pool's
+ * first job may carry the new block. It is not marked seen for everyone (that
+ * lost the whole race, R-0312-02 4B): the pools that were listening open the
+ * race as usual, and the reconnected pool is excused - neither timed nor
+ * charged a miss.
  */
-function handleNotify(pool, hash, receivedAtHr, receivedAtMs = Date.now(), firstAfterConnect = false) {
+function handleNotify(pool, hash, receivedAtHr, receivedAtMs = Date.now(), firstAfterConnect = false, withTxs = null) {
   if (!hash) return;
   // One key per block, whatever case or word order this pool writes it in -
   // see prevhash.canonical. Everything below, the stored race included, uses it.
   const prevhash = canonical(hash);
 
   let race = openRaces.get(prevhash);
+  const before = lastBlockOf.get(pool.id);
+  lastBlockOf.set(pool.id, prevhash);
+  // The block a pool moved on from is old news for every pool: a lagging
+  // backend's late job on it must not open a race (review). Only the block
+  // left behind, never the new one - that is the 4B case above.
+  if (before && before !== prevhash) rememberPrevhash(before);
 
   if (!race && firstAfterConnect) {
-    rememberPrevhash(prevhash);
     logger.debug('first job after connect is the current one, not news - not racing it', { prevhash, label: pool.label });
     return;
   }
@@ -587,6 +641,9 @@ function handleNotify(pool, hash, receivedAtHr, receivedAtMs = Date.now(), first
       logger.debug('stale prevhash from a lagging pool, ignoring', { prevhash, label: pool.label });
       return;
     }
+    // The block it was already on (its job at connect, or a fresh job on the
+    // same block): not news.
+    if (before === prevhash) return;
 
     // One race per block, and a block every ten minutes against an eight
     // second window - so two open at once is already a coincidence and three
@@ -627,7 +684,9 @@ function handleNotify(pool, hash, receivedAtHr, receivedAtMs = Date.now(), first
       results: [],
       // Pools that turned up mid-race with a job they could not be timed on -
       // see handleNotify's doc comment. No result, and no miss either.
-      excused: new Set(),
+      // Pools already on this block when it opened: they got it as their job
+      // at connect, which cannot be timed - see handleNotify's doc comment.
+      excused: new Set([...lastBlockOf].filter(([id, h]) => h === prevhash && id !== pool.id).map(([id]) => id)),
       timer: setTimeout(() => finalizeRace(prevhash), config.stratumRaceTimeoutMs),
     };
     openRaces.set(prevhash, race);
@@ -641,7 +700,7 @@ function handleNotify(pool, hash, receivedAtHr, receivedAtMs = Date.now(), first
   const elapsedMs = Number(receivedAtHr - race.startHr) / 1e6;
   const rank = race.reported.size;
 
-  race.results.push({ poolId: pool.id, label: pool.label, elapsedMs, rank });
+  race.results.push({ poolId: pool.id, label: pool.label, elapsedMs, rank, withTxs });
   // After the timestamp, and asynchronously: see lib/stratum-live.js.
   publishLive(race);
   logger.info('pool reported job', { label: pool.label, rank, elapsedMs: Number(elapsedMs.toFixed(1)) });
@@ -662,7 +721,13 @@ function publishLive(race, done = false) {
     const a = active.get(poolId);
     return Boolean(a && a.pool && !a.pool.is_default);
   };
-  const entries = race.results.map((r) => ({ label: r.label, own: own(r.poolId), latencyMs: r.elapsedMs, rank: r.rank }));
+  // A pool app of this Umbrel: the relay profiler waits for its job before it
+  // asks Core for the template (relay-profiler poolsHaveJob).
+  const umbrel = (poolId) => {
+    const a = active.get(poolId);
+    return Boolean(a && a.pool && umbrelPool(a.pool, auto.isLocalHost));
+  };
+  const entries = race.results.map((r) => ({ label: r.label, own: own(r.poolId), umbrel: umbrel(r.poolId), latencyMs: r.elapsedMs, rank: r.rank, withTxs: r.withTxs ?? null }));
   if (done) {
     for (const poolId of race.watched || []) {
       if (race.reported.has(poolId) || race.excused.has(poolId)) continue;
@@ -724,6 +789,11 @@ function applyToggle() {
   lastToggleState = enabled;
   if (enabled) {
     logger.info('stratum race switched on');
+    // From here this worker listens (the grace covers connecting): a block
+    // Core announces and nobody raced is then a block the pools on trial
+    // missed; one while the worker was down is no one's (lib/stratum-auto.js).
+    // Before the first step, which may otherwise read the last stretch (review).
+    try { auto.markListening(Date.now(), true); } catch (err) { logger.warn('could not note the race listening', { error: err.message }); }
     recentReady = false;
     const gen = generation;
     rememberRecentBlocks().finally(() => {
@@ -775,6 +845,8 @@ function main() {
   };
   setInterval(guarded(applyToggle), TOGGLE_CHECK_INTERVAL_MS);
   setInterval(guarded(syncConnections), POOL_REFRESH_INTERVAL_MS);
+  guarded(autoTick)();
+  setInterval(guarded(autoTick), POOL_REFRESH_INTERVAL_MS);
   logger.info('started', {
     enabled: toggle.isEnabled(),
     timeoutMs: config.stratumRaceTimeoutMs,

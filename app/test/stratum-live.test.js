@@ -100,3 +100,13 @@ test('an old or broken snapshot shows nothing', () => {
   fs.writeFileSync(live.FILE, '{ not json');
   assert.equal(live.read(), null);
 });
+
+test('whether a pool\'s first job carried transactions reaches the page', () => {
+  const live = require('../src/lib/stratum-live');
+  const page = live.forPage({ prevhash: 'ab'.repeat(32), createdAt: Date.now(), entries: [
+    { label: 'A', latencyMs: 0, rank: 1, withTxs: false },
+    { label: 'B', latencyMs: 5, rank: 2, withTxs: true },
+    { label: 'C', latencyMs: 9, rank: 3 },
+  ] });
+  assert.deepEqual(page.stratum.entries.map((e) => e.with_txs), [false, true, undefined]);
+});

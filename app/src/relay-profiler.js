@@ -26,8 +26,12 @@ const processGuard = require('./lib/process-guard');
 const hashblock = require('./lib/hashblock-subscriber');
 const poolId = require('./lib/pool-id');
 const stratumRace = require('./lib/stratum-race-toggle');
-const { LOCAL_POOLS } = require('./lib/local-pools');
+const { umbrelPool, canUseIpc } = require('./lib/local-pools');
+const { isLocalHost } = require('./lib/stratum-auto');
 const reconstruction = require('./lib/reconstruction');
+const templateFees = require('./lib/template-fees');
+const stratumLive = require('./lib/stratum-live');
+const { encodings } = require('./lib/prevhash');
 const logger = require('./lib/logger').make('relay-profiler');
 
 // A peer counts as "first" if Core recorded a block from it within this
@@ -111,15 +115,17 @@ function nearestLastBlockDeltaMs(peers, detectedAtMs) {
 
 /**
  * The ping of the peer that delivered the block, from the same snapshot that
- * credited it: the lowest round trip Core ever measured to it, which is nearer
- * the line itself than the last one. Null when none was credited, when the
+ * credited it: the last round trip Core measured to it, as the line is now -
+ * the lowest ever was the best case and made a round trip look cheaper than
+ * it is (03.12.2026); the lowest only when Core has no last one yet. Of two
+ * credited peers, the nearer. Null when none was credited, when the
  * block was unclear, or Core reported no ping.
  */
 function firstPeerPingMs(peers, detectedAtMs) {
   let best = null;
   for (const p of peers) {
     if (!isFirstPeer(p, detectedAtMs)) continue;
-    const s = typeof p.minping === 'number' ? p.minping : (typeof p.pingtime === 'number' ? p.pingtime : null);
+    const s = typeof p.pingtime === 'number' ? p.pingtime : (typeof p.minping === 'number' ? p.minping : null);
     if (s == null) continue;
     const ms = s * 1000;
     if (best == null || ms < best) best = ms;
@@ -155,8 +161,8 @@ function recordRace({ blockHash, detectedAtMs, peers, height = null }) {
   const firstHb = firstPeerWasHb(fresh, detectedAtMs);
 
   const insertRace = database.prepare(
-    `INSERT OR IGNORE INTO relay_race (block_hash, block_height, detected_at, first_count, nearest_delta_ms, first_ping_ms, first_hb)
-     VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT OR IGNORE INTO relay_race (block_hash, block_height, detected_at, first_count, nearest_delta_ms, first_ping_ms, first_hb, peers_n)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
   );
   const insertObservation = database.prepare(
     `INSERT OR IGNORE INTO relay_observation (race_id, peer_id, eligible, first) VALUES (?, ?, 1, ?)`,
@@ -180,6 +186,8 @@ function recordRace({ blockHash, detectedAtMs, peers, height = null }) {
       nearestDeltaMs === null ? null : Math.round(nearestDeltaMs),
       unclear ? null : firstPeerPingMs(fresh, detectedAtMs),
       unclear ? null : firstHb,
+      // Kept with the block: its per-peer rows go after the relay retention.
+      peers.length,
     );
     if (info.changes === 0) {
       // Already recorded (duplicate ZMQ delivery / reconnect replay) - skip.
@@ -307,17 +315,68 @@ async function catchUpAttribution() {
  * compares each peer's last_block against the instant of the ZMQ event, both
  * fixed before either call returns.
  */
-function timeTemplate(detectedAtMs) {
-  return rpc
+function timeTemplate(detectedAtMs, late = false, blockHash = null) {
+  // Each transaction's fee and weight, read as the reply goes past: what a
+  // higher blockmintxfee would have left in it (lib/template-fees.js).
+  const scan = templateFees.scanner();
+  // Asked late, once the pool has its job, for the fees only (see
+  // templateLate): no time is stored then, it would not be Core's. No job
+  // from this Umbrel's pools on this block: nothing asked, nothing stored.
+  const start = late ? poolsHaveJob(blockHash) : Promise.resolve(true);
+  return start.then((ok) => (!ok ? null : rpc
     // Signet's own rule too: Core refuses a signet template without it.
-    .timeCall('getblocktemplate', [{ rules: config.bitcoin.network === 'signet' ? ['segwit', 'signet'] : ['segwit'] }], { timeoutMs: 30000, count: '"txid"' })
+    .timeCall('getblocktemplate', [{ rules: config.bitcoin.network === 'signet' ? ['segwit', 'signet'] : ['segwit'] }], { timeoutMs: 30000, count: '"txid"', onChunk: scan.feed })
     // How many transactions went into it: a pool spends time on every one, so
     // this is what makes one block's job slower than the next.
-    .then(({ count }) => ({ ms: Date.now() - detectedAtMs, tx: count }))
+    // The fees a moment later (review): read right away, the scan would
+    // compete for the CPU with Core and the local pool while the pool is
+    // still building the job that is being timed.
+    .then(({ count }) => {
+      const ms = late ? null : Date.now() - detectedAtMs;
+      // Only a template on this very block is kept with it (R-0312-02).
+      return new Promise((resolve) => setTimeout(() => resolve(sameTip(scan.prev(), blockHash) ? { ms, tx: count, fees: feeSummary(scan.txs(), count) } : null), FEES_AFTER_MS));
+    })
     .catch((err) => {
       logger.warn('block template timing failed (non-critical)', { error: err.message });
       return null;
-    });
+    })));
+}
+
+/**
+ * Resolves true once every pool app of this Umbrel in the race has sent its
+ * job on this block, as the race worker's live file says (lib/stratum-live.js),
+ * false if none had by the time the race closed or after jobWaitMs.
+ *
+ * The template asked for then is the one the pool built its job from: Core
+ * hands out the same template on the same tip for five seconds after building
+ * it (rpc/mining.cpp, Core 32.1), and asked any earlier Peer Lab would hold
+ * Core's lock while the pool is still waiting for it (R-0312-03 D). A fixed
+ * five seconds was both: too early for a slow pool, too late to be its
+ * template. A pool on IPC builds its own; asked right after, the mempool is
+ * nearly the one it saw.
+ *
+ * One small file read every jobPollMs, for a few seconds a block.
+ */
+function poolsHaveJob(blockHash) {
+  const want = umbrelPoolsRacing();
+  const end = Date.now() + timing.jobWaitMs;
+  const hash = String(blockHash || '').toLowerCase();
+  return new Promise((resolve) => {
+    const look = () => {
+      const s = stratumLive.read();
+      if (s && (!hash || encodings(s.prevhash).includes(hash))) {
+        const got = s.entries.filter((e) => e && e.umbrel && Number.isFinite(e.latencyMs)).length;
+        if (got > 0 && (got >= want || s.done)) return resolve(true);
+        if (s.done) return resolve(false);
+      }
+      if (Date.now() >= end) return resolve(false);
+      return setTimeout(look, timing.jobPollMs);
+    };
+    look();
+  }).then((ok) => {
+    if (!ok) logger.info('no job from this Umbrel\'s pool on this block - its template is not sampled', { blockHash });
+    return ok;
+  });
 }
 
 /**
@@ -347,26 +406,132 @@ function isCatchingUp(info, header) {
   return Number.isFinite(info.headers) && Number.isFinite(info.blocks) && info.headers > info.blocks;
 }
 
+const FEES_AFTER_MS = 1000;
+
+// The template builds on the block it is stored with: a block that came
+// right after, or a reorg, would give this one the next one's template. No
+// hash to compare with (a test): kept.
+function sameTip(prev, blockHash) {
+  if (!blockHash) return true;
+  if (prev !== String(blockHash).toLowerCase()) {
+    logger.info('template built on another block, not kept with this one', { blockHash, prev });
+    return false;
+  }
+  return true;
+}
+
+// The node's own blockmintxfee in sat/vB, as Core 30 and later report it in
+// getmininginfo (BTC/kvB): the template holds nothing cheaper, so the advice
+// counts only blocks built with today's setting (03.12.2026). Older Core, or a
+// failed call: null, and the block counts as before. Asked five seconds after
+// the block, not with the template: the setting only changes when Core
+// restarts, and by then even a slow node's pool has sent its job.
+// Tests shorten it.
+const timing = { minFeeAfterMs: 5_000, jobWaitMs: 20_000, jobPollMs: 200, earlyEvery: 4, count: 0 };
+function minFee() {
+  return rpc.getMiningInfo()
+    .then((info) => {
+      const btcPerKvb = info && Number(info.blockmintxfee);
+      return Number.isFinite(btcPerKvb) && btcPerKvb >= 0 ? Math.round(btcPerKvb * 1e5 * 1e6) / 1e6 : null;
+    })
+    .catch(() => null);
+}
+
+// The summary only when every transaction was read: one tail missed (a
+// reply shaped differently from Core 32's) would make the template look
+// cheaper than it is. Then nothing, rather than a wrong number.
+function feeSummary(txs, count) {
+  if (!count || txs.length !== count) return null;
+  return templateFees.summarize(txs);
+}
+
 /**
  * Whether to time the template at all: only beside Stratum Race, the one place
- * the number is read, and only with a pool app of this Umbrel in the race (an
- * enabled LOCAL_POOLS host). getblocktemplate builds a whole block in Core: on
- * a node that runs no pool it was CPU spent on every block for nothing, and a
- * remote pool builds its work from its own node, not from this one.
+ * the number is read, and only with a pool app of this Umbrel in the race
+ * (lib/local-pools umbrelPool). getblocktemplate builds a whole block in Core:
+ * on a node that runs no pool it was CPU spent on every block for nothing, and
+ * a remote pool builds its work from its own node, not from this one.
  *
  * Read from the database like every other process reads the switch, after the
  * timestamp has already been taken. A failed read counts as off.
  */
-const LOCAL_HOSTS = LOCAL_POOLS.map((p) => p.host);
+function racingPools() {
+  return db.instance.prepare('SELECT host, port FROM stratum_pool WHERE enabled = 1').all();
+}
+function umbrelPoolsRacing() {
+  try {
+    return racingPools().filter((p) => umbrelPool(p, isLocalHost)).length;
+  } catch (err) {
+    logger.debug('could not read the pools', { error: err.message });
+    return 0;
+  }
+}
 function templateWanted() {
   try {
     if (!stratumRace.isEnabled()) return false;
-    return Boolean(db.instance
-      .prepare(`SELECT 1 FROM stratum_pool WHERE enabled = 1 AND lower(host) IN (${LOCAL_HOSTS.map(() => '?').join(', ')}) LIMIT 1`)
-      .get(...LOCAL_HOSTS));
   } catch (err) {
-    logger.debug('could not read the Stratum Race switch or pools', { error: err.message });
+    logger.debug('could not read the Stratum Race switch', { error: err.message });
     return false;
+  }
+  return umbrelPoolsRacing() > 0;
+}
+
+// With the Bitcoin Node app's IPC switched on and a pool in the race that can
+// use it (Bassin), the template is asked for late (timeTemplate).
+// Whether this block's template is asked for late. Asked at the same moment
+// as the pool, Peer Lab's getblocktemplate holds Core's lock while Core
+// writes out its reply (rpc/mining.cpp, Core 32.1), and a pool asking just
+// after waits for it - longer the bigger the template, which is exactly what
+// the blockmintxfee advice measures (R-0312-02). So only every fourth block is
+// timed at once, for the block view's template time; the others are asked
+// once the pool has its job, and only those count for the advice. A pool on
+// IPC gets its own template, not the one getblocktemplate keeps: asked at
+// once Core would build two, so with one in the race every block is late.
+function templateLate() {
+  const early = timing.count % timing.earlyEvery === 0;
+  timing.count += 1;
+  return !early || ipcPoolRacing();
+}
+
+function ipcPoolRacing() {
+  if (!config.bitcoin.ipc) return false;
+  try {
+    return racingPools().some((p) => canUseIpc(p, isLocalHost));
+  } catch (err) {
+    logger.debug('could not read the pools', { error: err.message });
+    return false;
+  }
+}
+
+/**
+ * The block's write, tried again while the database is locked. Everything it
+ * stores was measured already and sits in memory, so a lock held past the
+ * 10-second busy timeout - the weekly VACUUM after a large prune rewrites the
+ * whole file under one (R-0312-02 3C) - no longer loses the block: it is
+ * written once the lock is gone, up to RECORD_RETRY.tries x waitMs later.
+ * Safe to repeat: a failed transaction left nothing, and the race row is
+ * INSERT OR IGNORE.
+ */
+const RECORD_RETRY = { tries: 30, waitMs: 10_000 };
+// A retry waits for the lock only briefly: each wait stands the event loop
+// still, and a block arriving meanwhile would be stamped late (review).
+const RETRY_BUSY_MS = 200;
+async function recordWithRetry(write, blockHash) {
+  for (let attempt = 1; ; attempt += 1) {
+    let before = null;
+    try {
+      if (attempt > 1 && db.instance) {
+        before = db.instance.pragma('busy_timeout', { simple: true });
+        db.instance.pragma(`busy_timeout = ${RETRY_BUSY_MS}`);
+      }
+      return write();
+    } catch (err) {
+      if (!/^SQLITE_BUSY|^SQLITE_LOCKED/.test(String(err && err.code)) || attempt >= RECORD_RETRY.tries) throw err;
+      logger.warn('database locked - the block is written once it is free', { blockHash, attempt });
+      await new Promise((resolve) => setTimeout(resolve, RECORD_RETRY.waitMs));
+    } finally {
+      if (before != null) db.instance.pragma(`busy_timeout = ${before}`);
+    }
   }
 }
 
@@ -420,7 +585,7 @@ async function handleHashBlock({ blockHash, detectedAtMs, t0 }) {
   const inCatchUp = (lastCatchUpAt != null && detectedAtMs - lastCatchUpAt < CATCHUP_TAIL_MS)
     || (lastHashblockAt != null && detectedAtMs - lastHashblockAt < 5000);
   lastHashblockAt = detectedAtMs;
-  const template = !inCatchUp && templateWanted() ? timeTemplate(detectedAtMs) : Promise.resolve(null);
+  const template = !inCatchUp && templateWanted() ? timeTemplate(detectedAtMs, templateLate(), blockHash) : Promise.resolve(null);
   let peers;
   let chain;
   let header;
@@ -470,7 +635,10 @@ async function handleHashBlock({ blockHash, detectedAtMs, t0 }) {
 
   let raceId;
   try {
-    raceId = recordRace({ blockHash, detectedAtMs, peers, height: header && Number.isInteger(header.height) ? header.height : null });
+    raceId = await recordWithRetry(
+      () => recordRace({ blockHash, detectedAtMs, peers, height: header && Number.isInteger(header.height) ? header.height : null }),
+      blockHash,
+    );
   } catch (err) {
     // A SQLite write failing here (a lock held past busy_timeout, a full
     // disk) must not become an unhandled rejection and end the process - the
@@ -511,10 +679,20 @@ async function handleHashBlock({ blockHash, detectedAtMs, t0 }) {
   template.then((t) => {
     if (t == null) return;
     try {
-      db.instance.prepare(`UPDATE relay_race SET template_ms = ?, template_tx = ? WHERE id = ?`).run(t.ms, t.tx, raceId);
+      db.instance.prepare(`UPDATE relay_race SET template_ms = ?, template_tx = ?, template_fees = ? WHERE id = ?`)
+        .run(t.ms, t.tx, t.fees ? JSON.stringify(t.fees) : null, raceId);
     } catch (err) {
       logger.warn('could not store template time', { error: err.message });
     }
+    if (!t.fees) return;
+    setTimeout(() => minFee().then((minfee) => {
+      if (minfee == null) return;
+      try {
+        db.instance.prepare('UPDATE relay_race SET template_minfee = ? WHERE id = ?').run(minfee, raceId);
+      } catch (err) {
+        logger.warn('could not store blockmintxfee', { error: err.message });
+      }
+    }), timing.minFeeAfterMs).unref?.();
   });
   attributePool(raceId, blockHash).catch((err) =>
     logger.warn('pool attribution failed (non-critical)', { blockHash, error: err.message }),
@@ -570,5 +748,5 @@ function main() {
 if (require.main === module) main();
 
 module.exports = {
-  recordRace, handleHashBlock, main, reconstructionOf, takeStartSnapshot, attributePool, isCatchingUp, nearestLastBlockDeltaMs, firstPeerPingMs, firstPeerWasHb, FIRST_WINDOW_MS,
+  recordRace, handleHashBlock, poolsHaveJob, recordWithRetry, RECORD_RETRY, main, reconstructionOf, feeSummary, timing, takeStartSnapshot, attributePool, isCatchingUp, nearestLastBlockDeltaMs, firstPeerPingMs, firstPeerWasHb, FIRST_WINDOW_MS,
 };

@@ -185,7 +185,7 @@ func TestNoAgentAbout(t *testing.T) {
 			"Introduced itself without a name; nothing it did tells what it is"},
 	}
 	for _, c := range cases {
-		if got := noAgentAbout(c.recv, c.conn, now); got != c.want {
+		if got := noAgentAbout(c.recv, nil, c.conn, now); got != c.want {
 			t.Errorf("%s: got %q", c.name, got)
 		}
 	}
@@ -310,8 +310,8 @@ func TestSessionLinesHaveShortForms(t *testing.T) {
 			t.Errorf("short form %q", m[1])
 		}
 	}
-	if n != 11 {
-		t.Errorf("found %d short forms, want 11 - did a line lose its short form?", n)
+	if n != 13 {
+		t.Errorf("found %d short forms, want 13 - did a line lose its short form?", n)
 	}
 }
 

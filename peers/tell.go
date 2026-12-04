@@ -133,7 +133,9 @@ func shortReason(r, claimed string) string {
 // line under its pill. Only what a real node does not do, or what says it
 // acts like one: where real nodes do the same (headers and no transactions,
 // addresses only, transactions fetched and none announced) it is "", and the
-// line keeps what Core saw. TestEveryBehaviourHasATell reads those two
+// line keeps what Core saw. Blocks without headers has two readings and still
+// its few words: real nodes do it in 0.018% of sessions, under the 0.1% a
+// sign may reach (02.12.2026). TestEveryBehaviourHasATell reads those two
 // functions.
 func behaviourTell(about string) string {
 	for _, t := range []struct{ in, tell string }{
@@ -145,6 +147,8 @@ func behaviourTell(about string) string {
 		{"Pushes transactions without announcing them", "sends tx unannounced"},
 		{"Asks for headers and addresses, like a full node", "headers + addresses"},
 		{"Asks for headers and compact blocks, like a full node", "headers + compact blocks"},
+		{"Asks for compact block filters", "asks for block filters"},
+		{"Downloads blocks without asking for headers", "blocks, no headers"},
 	} {
 		if strings.Contains(about, t.in) {
 			return t.tell
