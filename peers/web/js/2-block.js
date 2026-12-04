@@ -787,7 +787,7 @@
           const c = document.createElement("span");
           c.className = "miss";
           c.textContent = "empty job first";
-          c.title = "Its first job had no transactions; the full one came later. The time is the empty first job's.";
+          c.title = "Its first job had no transactions; one with transactions came later. The time is the empty first job's.";
           label.append(" ", c);
         }
         const delta = document.createElement("td");

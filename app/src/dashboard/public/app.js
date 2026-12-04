@@ -1810,7 +1810,7 @@ let autoStatus = null; // the last answer of /api/pools/auto
 // a final - and while it runs - its pools by the final's numbers, five in view
 // and the rest one click away.
 // A pool whose first job for a block has only the coinbase (04.12.2026).
-const EMPTY_TAG = ' <span class="off-tag" title="Its first job had no transactions; the full one came later. The time is the empty first job&#39;s.">empty job first</span>';
+const EMPTY_TAG = ' <span class="off-tag" title="Its first job had no transactions; one with transactions came later. The time is the empty first job&#39;s.">empty job first</span>';
 
 function poolList(pools, isFinal) {
   if (!pools.length) return '';
