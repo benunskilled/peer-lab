@@ -1809,6 +1809,9 @@ let autoStatus = null; // the last answer of /api/pools/auto
 // server to copy; one line per pool on a wide card, stacked on a phone. After
 // a final - and while it runs - its pools by the final's numbers, five in view
 // and the rest one click away.
+// A pool whose first job for a block has only the coinbase (04.12.2026).
+const EMPTY_TAG = ' <span class="off-tag" title="Its first job had no transactions; the full one came later. The time is the empty first job&#39;s.">empty job first</span>';
+
 function poolList(pools, isFinal) {
   if (!pools.length) return '';
   // On a phone only the time stays, beside the name (03.12.2026).
@@ -1824,7 +1827,7 @@ function poolList(pools, isFinal) {
   // address as it is.
   const shownUrl = (p) => `stratum+tcp://<wbr><span class="u-host">${escapeHtml(p.host).replace(/-/g, '\u2011').replace(/\./g, '.<wbr>')}:${escapeHtml(String(p.port))}</span>`;
   const connect = (p) => (p.host && p.port ? `<span class="auto-connect"><code>${shownUrl(p)}</code><button type="button" class="secondary" data-action="copy-text" data-text="${escapeHtml(url(p))}">Copy</button></span>` : '');
-  const items = pools.map((p, i) => `<li${isFinal && i >= 5 ? ' class="at-more"' : ''}><div class="at-row"><span class="at-name">${pickFlag(p.country)} ${escapeHtml(p.name)}</span>${behind(p)}${connect(p)}</div></li>`).join('');
+  const items = pools.map((p, i) => `<li${isFinal && i >= 5 ? ' class="at-more"' : ''}><div class="at-row"><span class="at-name">${pickFlag(p.country)} ${escapeHtml(p.name)}${p.emptyFirst ? EMPTY_TAG : ''}</span>${behind(p)}${connect(p)}</div></li>`).join('');
   const toggle = isFinal && pools.length > 5
     ? `<button type="button" class="link" data-action="final-all">${autoFinalOpen ? 'Show top 5 only' : `Show all ${pools.length} in the final`}</button>` : '';
   return `<ol class="auto-top${autoFinalOpen ? ' at-all' : ''}">${items}</ol>${toggle}`;
@@ -1937,7 +1940,7 @@ function renderAuto(s) {
       || (a.firstMs == null) - (b.firstMs == null) || (a.firstMs ?? 0) - (b.firstMs ?? 0) || (b.firsts ?? 0) - (a.firsts ?? 0));
     const rows = byGroup.map((p, i) => `<tr${p.fewReports ? ' class="pool-off"' : ''}>
         <td>${p.fewReports ? '' : i + 1}</td>
-        <td>${pickFlag(p.country)} ${escapeHtml(p.name)}${p.fewReports ? ' <span class="off-tag">few answers</span>' : ''}</td>
+        <td>${pickFlag(p.country)} ${escapeHtml(p.name)}${p.emptyFirst ? EMPTY_TAG : ''}${p.fewReports ? ' <span class="off-tag">few answers</span>' : ''}</td>
         <td>${fmtMs(p.firstMs)}</td>
         <td>${p.firsts ?? 0}</td>
         <td>${p.reports ?? 0} of ${p.blocks ?? 0}</td>
@@ -2090,7 +2093,7 @@ function renderPools(pools) {
     const trial = r && r.status === 'probe';
     return `
     <tr data-key="pool:${p.id}"${run ? '' : ' tabindex="0"'} class="${run ? '' : 'can-act'}${p.enabled ? '' : ' pool-off'}${more(p, i) ? ' pool-more' : ''}">
-      <td><b${localPool(p.host) ? ' class="local-pool"' : ''}>${escapeHtml(p.label)}</b>${localPool(p.host) ? ' <span class="off-tag local-tag">local</span>' : ''}${p.wonLastRace ? ' <span class="trophy" title="Won the most recent race">🏆</span>' : ''}${p.enabled ? '' : ' <span class="off-tag">Off</span>'}</td>
+      <td><b${localPool(p.host) ? ' class="local-pool"' : ''}>${escapeHtml(p.label)}</b>${localPool(p.host) ? ' <span class="off-tag local-tag">local</span>' : ''}${p.emptyFirst ? EMPTY_TAG : ''}${p.wonLastRace ? ' <span class="trophy" title="Won the most recent race">🏆</span>' : ''}${p.enabled ? '' : ' <span class="off-tag">Off</span>'}</td>
       <td class="client">${escapeHtml(`${p.host}:${p.port}`)}</td>
       <td class="auto-col">${localPool(p.host) ? (run && run.own && run.own.id === p.id ? '0 ms' : '-') : signedMs(r?.vsOwnMs)}</td>
       <td class="pool-wins"><b>${!run ? p.wins : trial ? r.firsts ?? 0 : run.own && run.own.id === p.id ? run.ownFirsts ?? 0 : '-'}</b></td>

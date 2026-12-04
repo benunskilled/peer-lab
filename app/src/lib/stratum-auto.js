@@ -720,6 +720,10 @@ function statusNow() {
   // coreSilent cannot see.
   const lastCounted = Math.max(races.length ? races[races.length - 1].at : 0, s.finalAt || 0, s.startedAt || 0);
   const stalledMin = running && Date.now() - lastCounted > STALL_MS ? Math.floor((Date.now() - lastCounted) / 60_000) : null;
+  // Pools whose first job was coinbase-only on most blocks they answered.
+  const emptyFirst = new Set(db.instance.prepare(`SELECT pool_id AS id FROM stratum_observation GROUP BY pool_id
+      HAVING SUM(CASE WHEN with_txs = 0 AND latency_ms IS NOT NULL THEN 1 ELSE 0 END) * 2
+        > SUM(CASE WHEN with_txs IS NOT NULL AND latency_ms IS NOT NULL THEN 1 ELSE 0 END)`).all().map((r) => r.id));
   const pools = [];
   const left = [];
   let queued = 0;
@@ -760,6 +764,7 @@ function statusNow() {
       port: e.port,
       country: entry ? entry.country : null,
       continent: entry ? continentOf(entry.country) : null,
+      emptyFirst: e.pool_id != null && emptyFirst.has(e.pool_id),
       status: e.status === 'done' ? 'done' : e.status === 'final' ? 'final' : 'probe',
       ...st,
       ...fin,

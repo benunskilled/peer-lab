@@ -786,8 +786,8 @@
         if (e.with_txs === false) {
           const c = document.createElement("span");
           c.className = "miss";
-          c.textContent = "coinbase only";
-          c.title = "This pool's first job for the block carried no transactions yet.";
+          c.textContent = "empty job first";
+          c.title = "Its first job had no transactions; the full one came later. The time is the empty first job's.";
           label.append(" ", c);
         }
         const delta = document.createElement("td");

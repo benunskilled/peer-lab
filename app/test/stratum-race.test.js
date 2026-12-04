@@ -768,3 +768,21 @@ test('a lagging pool\'s late job on the block everyone left opens no race (revie
   assert.equal(race.openRaces.size, 0);
   assert.equal(observationsFor(prevhash(190)).length, 0);
 });
+
+test('a pool whose first jobs are coinbase-only is marked in the pool table (04.12.2026)', async () => {
+  const queries = require('../src/lib/queries');
+  db.instance.prepare('DELETE FROM stratum_observation').run();
+  db.instance.prepare('DELETE FROM stratum_race').run();
+  db.instance.prepare('DELETE FROM stratum_pool').run();
+  const add = db.instance.prepare('INSERT INTO stratum_pool (label, host, port, enabled, is_default, created_at) VALUES (?, ?, 3333, 1, 1, 0)');
+  const a = Number(add.run('Empty', 'a.example.net').lastInsertRowid);
+  const b = Number(add.run('Full', 'b.example.net').lastInsertRowid);
+  for (let i = 0; i < 3; i += 1) {
+    const r = db.instance.prepare('INSERT INTO stratum_race (prevhash, created_at) VALUES (?, ?)').run(`e${i}`, Date.now() + i).lastInsertRowid;
+    db.instance.prepare('INSERT INTO stratum_observation (race_id, pool_id, latency_ms, rank, with_txs) VALUES (?, ?, 0, 1, 0)').run(r, a);
+    db.instance.prepare('INSERT INTO stratum_observation (race_id, pool_id, latency_ms, rank, with_txs) VALUES (?, ?, 5, 2, 1)').run(r, b);
+  }
+  const rows = queries.stratumRanking('all');
+  assert.equal(rows.find((p) => p.id === a).emptyFirst, true);
+  assert.equal(rows.find((p) => p.id === b).emptyFirst, false);
+});
