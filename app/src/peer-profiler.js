@@ -16,6 +16,7 @@ const logger = require('./lib/logger').make('peer-profiler');
 const { syncTrustedToAddnode, adoptExternalManualPeers } = require('./lib/peer-sync');
 const queries = require('./lib/queries');
 const traffic = require('./lib/traffic');
+const txSupply = require('./lib/tx-supply');
 const peerRotation = require('./lib/peer-rotation');
 const peersService = require('./lib/peers-service');
 
@@ -349,6 +350,12 @@ async function pollOnce() {
     logger.error('failed to record peer snapshot', { error: err.stack || err.message });
     return true;
   }
+  // Counted in memory, written every few minutes (tx-supply.js).
+  try {
+    txSupply.note(peers, atMs);
+  } catch (err) {
+    logger.debug('tx supply count failed', { error: err.message });
+  }
   logger.debug('poll complete', { peers: peers.length });
   return true;
 }
@@ -442,15 +449,26 @@ function flushTraffic() {
   }
 }
 
+const TX_SUPPLY_FLUSH_MS = 5 * 60 * 1000;
+function flushTxSupply() {
+  try {
+    txSupply.flush();
+  } catch (err) {
+    logger.warn('could not write who brings transactions', { error: err.message });
+  }
+}
+
 async function main() {
   let stopPolling = null;
   processGuard.install(logger, {
     onShutdown: () => {
       if (stopPolling) stopPolling();
       flushTraffic();
+      flushTxSupply();
     },
   });
   setInterval(flushTraffic, config.trafficFlushMs).unref?.();
+  setInterval(flushTxSupply, TX_SUPPLY_FLUSH_MS).unref?.();
 
   db.open();
   logger.info('starting', { intervalMs: config.peerPollIntervalMs });

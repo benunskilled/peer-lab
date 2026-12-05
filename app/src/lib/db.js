@@ -496,6 +496,13 @@ function addLaterColumns() {
   addColumn('stratum_auto_pool', 'final_firsts', 'INTEGER');
   addColumn('stratum_auto_pool', 'final_blocks', 'INTEGER');
   addColumn('stratum_auto_pool', 'final_reports', 'INTEGER');
+  // Who brings transactions (tx-supply.js, 05.12.2026): in how many polls of
+  // the session Core's last_transaction moved, out of how many, the last one
+  // (unix seconds) and the bytes of tx, inv and getdata the peer sent.
+  // Recorded, not shown yet.
+  for (const c of ['tx_polls', 'tx_new_polls', 'last_tx_at', 'rx_tx_bytes', 'rx_inv_bytes', 'rx_getdata_bytes']) {
+    addColumn('peer_session', c, 'INTEGER');
+  }
   // The blockmintxfee advice reads the latest blocks with fees (fee-advice.js):
   // without this, every block of a long history before them is walked first.
   db.exec(`CREATE INDEX IF NOT EXISTS idx_relay_race_fees ON relay_race(id) WHERE template_fees IS NOT NULL`);
