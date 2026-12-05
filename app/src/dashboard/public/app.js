@@ -1842,6 +1842,8 @@ const KIND_WORD = { all: '', solo: 'solo ', shared: 'shared ' };
 
 // "2 days 9 h", "5 h": the run is long, minutes would be noise.
 function fmtLong(ms) {
+  // Under an hour in minutes: "about 1 h left" with ten to go misled (review).
+  if (ms < 3_570_000) return `${Math.max(1, Math.round(ms / 60000))} min`;
   const h = Math.max(1, Math.round(ms / 3600000));
   const d = Math.floor(h / 24);
   const r = h % 24;
@@ -1880,6 +1882,17 @@ async function copyText(text, button) {
     // "Copied" for it and leave it there (review).
     if (!button.dataset.label) button.dataset.label = button.textContent;
     button.textContent = ok ? 'Copied' : 'Select and copy';
+    // Nothing copied: the address beside it is selected, as it is, for the
+    // reader to copy by hand (review). Shown with no-break hyphens; plain here.
+    const shown = !ok && button.parentElement && button.parentElement.querySelector('code');
+    if (shown) {
+      shown.textContent = text;
+      const range = document.createRange();
+      range.selectNodeContents(shown);
+      const sel = window.getSelection();
+      sel.removeAllRanges();
+      sel.addRange(range);
+    }
     clearTimeout(button.copyTimer);
     button.copyTimer = setTimeout(() => { button.textContent = button.dataset.label; }, 1500);
   }

@@ -163,6 +163,7 @@
       g.dataset.key = b.key;
       g.setAttribute("tabindex", "0");
       g.setAttribute("role", "button");
+      g.setAttribute("aria-pressed", String(Boolean(selected)));
       g.setAttribute("aria-label", `${b.title}${b.sub ? ", " + b.sub : ""}: ${GROUPS.filter((k) => !mapHidden.has(k) || b[k]).map((k) => b[k] + " " + LABEL[k].toLowerCase()).join(", ")}`);
 
       // A light, not a pie: the colour is the place's leading group - manual
@@ -228,7 +229,13 @@
       g.addEventListener("blur", hideTip);
       g.addEventListener("click", (e) => { e.stopPropagation(); togglePlace(nearestPlace(e, b)); });
       g.addEventListener("keydown", (e) => {
-        if (e.key === "Enter" || e.key === " ") { e.preventDefault(); togglePlace(b); }
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          togglePlace(b);
+          // The markers were drawn anew: the keyboard stays on this place.
+          const again = [...$("markers").children].find((m) => m.dataset.key === b.key);
+          if (again) again.focus();
+        }
       });
       layer.appendChild(g);
     }
