@@ -37,7 +37,7 @@ test.after(() => {
 
 async function api(pathname, body, method = 'POST') {
   const res = await fetch(`${baseUrl}${pathname}`, body === undefined ? {} : {
-    method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+    method, headers: { 'Content-Type': 'application/json', 'Sec-Fetch-Site': 'same-origin' }, body: JSON.stringify(body),
   });
   return { status: res.status, body: await res.json().catch(() => null) };
 }

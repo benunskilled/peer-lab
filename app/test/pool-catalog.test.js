@@ -34,7 +34,7 @@ test.after(() => {
 
 async function api(pathname, body) {
   const res = await fetch(`${baseUrl}${pathname}`, body === undefined ? {} : {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+    method: 'POST', headers: { 'Content-Type': 'application/json', 'Sec-Fetch-Site': 'same-origin' }, body: JSON.stringify(body),
   });
   return { status: res.status, body: await res.json().catch(() => null) };
 }
@@ -88,7 +88,7 @@ test('a tick adds the pool under the list\'s name, an untick takes it out but ke
   assert.equal((await api('/api/pools/catalog')).body.racing, 0);
   // The table's switch cannot bring it back past the list.
   const id = row().id;
-  r = await fetch(`${baseUrl}/api/pools/${id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ enabled: true }) });
+  r = await fetch(`${baseUrl}/api/pools/${id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json', 'Sec-Fetch-Site': 'same-origin' }, body: JSON.stringify({ enabled: true }) });
   assert.equal(r.status, 404);
   r = await api('/api/pools/catalog', { host: p.host.toUpperCase(), port: p.port, enabled: true });
   assert.deepEqual([row().chosen, row().enabled], [1, 1], 'ticked again: back, with its numbers');
@@ -101,7 +101,7 @@ test('a tick adds the pool under the list\'s name, an untick takes it out but ke
 test('paused by the table\'s switch: still ticked, marked paused; an untick takes it out', async () => {
   const p = list.pools.find((x) => x.host === 'jp-btc.solofury.com');
   const id = db.instance.prepare('SELECT id FROM stratum_pool WHERE host = ?').get(p.host).id;
-  let r = await fetch(`${baseUrl}/api/pools/${id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ enabled: false }) });
+  let r = await fetch(`${baseUrl}/api/pools/${id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json', 'Sec-Fetch-Site': 'same-origin' }, body: JSON.stringify({ enabled: false }) });
   assert.equal(r.status, 200);
   let shown = (await api('/api/pools/catalog')).body.pools.find((x) => x.host === p.host);
   assert.deepEqual([shown.enabled, shown.paused, shown.id], [true, true, id]);
@@ -117,7 +117,7 @@ test('paused, then unticked and ticked again: back running, under the list\'s na
   const p = list.pools.find((x) => x.host === 'jp-btc.solofury.com');
   const row = () => db.instance.prepare('SELECT * FROM stratum_pool WHERE host = ?').get(p.host);
   await api('/api/pools/catalog', { host: p.host, port: p.port, enabled: true });
-  await fetch(`${baseUrl}/api/pools/${row().id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ enabled: false }) });
+  await fetch(`${baseUrl}/api/pools/${row().id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json', 'Sec-Fetch-Site': 'same-origin' }, body: JSON.stringify({ enabled: false }) });
   await api('/api/pools/catalog', { host: p.host, port: p.port, enabled: false });
   db.instance.prepare('UPDATE stratum_pool SET label = ? WHERE host = ?').run('An old name', p.host);
   await api('/api/pools/catalog', { host: p.host, port: p.port, enabled: true });
@@ -129,10 +129,10 @@ test('paused, then unticked and ticked again: back running, under the list\'s na
   assert.deepEqual([row().chosen, row().enabled, row().label, row().is_default], [1, 1, 'Mine', 1], 'a pool on the list stays a list pool');
   // Removed in the table: out, numbers kept, a tick in the list brings it back.
   const id = row().id;
-  let d = await fetch(`${baseUrl}/api/pools/${id}`, { method: 'DELETE', headers: { 'Content-Type': 'application/json' } });
+  let d = await fetch(`${baseUrl}/api/pools/${id}`, { method: 'DELETE', headers: { 'Content-Type': 'application/json', 'Sec-Fetch-Site': 'same-origin' } });
   assert.equal(d.status, 200);
   assert.deepEqual([row().chosen, row().enabled, row().id], [0, 0, id]);
-  d = await fetch(`${baseUrl}/api/pools/${id}`, { method: 'DELETE', headers: { 'Content-Type': 'application/json' } });
+  d = await fetch(`${baseUrl}/api/pools/${id}`, { method: 'DELETE', headers: { 'Content-Type': 'application/json', 'Sec-Fetch-Site': 'same-origin' } });
   assert.equal(d.status, 404, 'already out');
   await api('/api/pools/catalog', { host: p.host, port: p.port, enabled: true });
   assert.equal(row().chosen, 1);
@@ -167,15 +167,15 @@ test('at most twenty race at once; paused ones do not count', async () => {
   assert.equal(r.status, 409);
   // Paused by the table's switch: it no longer counts, and one more can race.
   const on = (await api('/api/pools/catalog')).body.pools.find((p) => p.enabled);
-  await fetch(`${baseUrl}/api/pools/${on.id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ enabled: false }) });
+  await fetch(`${baseUrl}/api/pools/${on.id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json', 'Sec-Fetch-Site': 'same-origin' }, body: JSON.stringify({ enabled: false }) });
   r = await api('/api/pools/catalog', { host: off.host, port: off.port, enabled: true });
   assert.equal(r.status, 200, 'one paused, one more can race');
   // The table's own switch keeps to the same limit.
-  r = await fetch(`${baseUrl}/api/pools/${on.id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ enabled: true }) });
+  r = await fetch(`${baseUrl}/api/pools/${on.id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json', 'Sec-Fetch-Site': 'same-origin' }, body: JSON.stringify({ enabled: true }) });
   assert.equal(r.status, 409);
   // An untick frees a place too.
   const other = (await api('/api/pools/catalog')).body.pools.find((p) => p.enabled && !p.paused);
   await api('/api/pools/catalog', { host: other.host, port: other.port, enabled: false });
-  r = await fetch(`${baseUrl}/api/pools/${on.id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ enabled: true }) });
+  r = await fetch(`${baseUrl}/api/pools/${on.id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json', 'Sec-Fetch-Site': 'same-origin' }, body: JSON.stringify({ enabled: true }) });
   assert.equal(r.status, 200);
 });

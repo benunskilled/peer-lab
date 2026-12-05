@@ -265,8 +265,12 @@ function readBody(req) {
  *     the Origin must name the host the request was addressed to - or, behind
  *     Umbrel's app proxy, the host it was forwarded for.
  *
- * A request with neither header is let through: that is curl or a script on
- * the node, not a browser carrying somebody's cookie.
+ * A request with neither header is refused: every browser sends one of them
+ * on a write, so that is curl or a script on the node. Umbrel's proxy says
+ * nothing to the app about who logged in, and the address a write comes from
+ * also lets the host's own processes through (writeAllowedFrom), so this is
+ * what turns away a plain script there. One that sets the headers itself
+ * still gets in; that needs a proof per request from Umbrel's gateway.
  *
  * Returns null when the write may proceed, otherwise [status, message].
  */
@@ -283,7 +287,7 @@ function refuseWrite(req) {
     return site === 'same-origin' || site === 'none' ? null : [403, 'cross-site requests are not accepted'];
   }
   const origin = req.headers.origin;
-  if (!origin) return null;
+  if (!origin) return [403, 'writes are only accepted from the app\'s own page'];
   let originHost;
   try {
     originHost = new URL(origin).host;

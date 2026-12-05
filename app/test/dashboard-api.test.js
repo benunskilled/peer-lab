@@ -44,7 +44,7 @@ test.after(() => {
 async function api(pathname, options = {}) {
   const res = await fetch(`${baseUrl}${pathname}`, {
     ...options,
-    headers: { 'Content-Type': 'application/json', ...(options.headers || {}) },
+    headers: { 'Content-Type': 'application/json', 'Sec-Fetch-Site': 'same-origin', ...(options.headers || {}) },
   });
   const body = await res.json().catch(() => null);
   return { status: res.status, body };
@@ -106,7 +106,7 @@ test('POST /api/pools answers 409 only for a duplicate, 500 for any other databa
 });
 
 test('POST /api/pools refuses a host name that does not exist', async () => {
-  const res = await fetch(`${baseUrl}/api/pools`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ label: 'Typo', host: 'pool.typo.invalid', port: 3333 }) });
+  const res = await fetch(`${baseUrl}/api/pools`, { method: 'POST', headers: { 'content-type': 'application/json', 'sec-fetch-site': 'same-origin' }, body: JSON.stringify({ label: 'Typo', host: 'pool.typo.invalid', port: 3333 }) });
   assert.equal(res.status, 400);
   assert.match((await res.json()).error, /not a name that exists/);
 });
@@ -300,7 +300,7 @@ test('POST /api/peers/probe calls an impossible IP or an unknown name invalid, n
 test('a malformed body is the callers mistake, not a 500', async () => {
   const res = await fetch(`${baseUrl}/api/peers/untrust`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', 'Sec-Fetch-Site': 'same-origin' },
     body: '{not json',
   });
   assert.equal(res.status, 400, 'answering 500 sends whoever is debugging this to the wrong place');
@@ -817,7 +817,7 @@ test('a request body over 1 MB gets a 413 answer, not a dropped connection', asy
   const { port } = new URL(baseUrl);
   const status = await new Promise((resolve, reject) => {
     let answered = false;
-    const req = http.request({ host: '127.0.0.1', port, path: '/api/peers/probe', method: 'POST', headers: { 'Content-Type': 'application/json' } }, (res) => {
+    const req = http.request({ host: '127.0.0.1', port, path: '/api/peers/probe', method: 'POST', headers: { 'Content-Type': 'application/json', 'Sec-Fetch-Site': 'same-origin' } }, (res) => {
       answered = true;
       let body = '';
       res.on('data', (c) => { body += c; });

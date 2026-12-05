@@ -76,9 +76,16 @@ test('reads stay open to other containers', async () => {
   assert.equal(res.status, 200);
 });
 
-test('a write through Umbrel\'s proxy (the gateway) goes through', async () => {
+test('a script on the node, which comes from the gateway too, is refused without a browser\'s headers (R-0512-01)', async () => {
   from = '10.21.0.1';
   const res = await addPool();
+  assert.equal(res.status, 403);
+  assert.equal(pools(), 0);
+});
+
+test('a write through Umbrel\'s proxy (the gateway) goes through', async () => {
+  from = '10.21.0.1';
+  const res = await addPool({ 'Content-Type': 'application/json', 'Sec-Fetch-Site': 'same-origin' });
   assert.equal(res.status, 200);
   assert.equal(pools(), 1);
 });
