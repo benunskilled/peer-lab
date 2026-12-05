@@ -100,7 +100,7 @@
       else {
         const place = entries.indexOf(entries.find((e) => e === own)) + 1;
         const best = entries[0], next = entries.find((e) => e !== own);
-        const ms = (x) => Math.max(0, Math.round(x)) + "\u00a0ms";
+        const ms = (x) => window.peerLab.fmtMs(Math.max(0, x));
         v.append(span("b-place", ordinal(place)),
           place === 1
             ? (next ? ` \u00b7 ${ms(next.latency_ms - own.latency_ms)} ahead of ${next.label.replace(/ /g, "\u00a0")}` : "")
@@ -282,7 +282,7 @@
     if (last && last.asked != null) {
       tip.append("Core had to ask for missing transactions (getblocktxn) on ", strong(`${last.asked.toLocaleString("en-US")} of the last ${last.blocks.toLocaleString("en-US")} blocks`));
       // The ping and a little more: Core still checks what came back.
-      if (ping != null) tip.append(": each time one more round trip to the peer, a ping of about ", strong(`${ping.toLocaleString("en-US")} ms`), " here plus checking the missing transactions");
+      if (ping != null) tip.append(": each time one more round trip to the peer, a ping of about ", strong(window.peerLab.fmtMs(ping)), " here plus checking the missing transactions");
       tip.append(". ");
     }
     tip.append("Bitcoin Core keeps only 100 rejected or replaced transactions for rebuilding blocks by default (blockreconstructionextratxn). A larger value, e.g. 10000, can help: Bitcoin Node app \u2192 Settings \u2192 Advanced, add ");
@@ -397,7 +397,7 @@
   const firstJobWords = (win, stops) => {
     const core = stops.find((st) => st.kind === "core");
     const d = core ? Math.round(core.t - win.t) : 0;
-    return d === 0 ? "same moment as your node" : Math.abs(d) + " ms " + (d > 0 ? "before" : "after") + " your node";
+    return d === 0 ? "same moment as your node" : window.peerLab.fmtMs(Math.abs(d)) + " " + (d > 0 ? "before" : "after") + " your node";
   };
 
   // Which route the card shows: this block, or the typical one. Remembered
@@ -537,7 +537,7 @@
   // Core had to ask for missing transactions; "at least" then, because the
   // round trip is only the floor.
   function stretch(a, z) {
-    const ms = Math.round(z.t - a.t).toLocaleString("en-US") + "\u00a0ms";
+    const ms = window.peerLab.fmtMs(z.t - a.t);
     if (a.kind === "peer" && z.kind === "core") {
       const kind = a.hb === 1 ? "⚡" : a.hb === 0 ? "announced" : "";
       const what = kind && a.asked ? kind + " + asked" : kind || (a.asked ? "asked" : "ping");
@@ -794,7 +794,7 @@
         delta.className = "num" + (e.miss ? " miss" : "");
         delta.textContent = e.miss
           ? "no job"
-          : e.latency_ms === 0 ? "first" : "+" + Math.round(e.latency_ms) + " ms";
+          : e.latency_ms === 0 ? "first" : "+" + window.peerLab.fmtMs(e.latency_ms);
         tr.append(rank, label, delta);
         t.appendChild(tr);
       }

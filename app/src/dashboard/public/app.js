@@ -51,39 +51,54 @@ async function api(path, options) {
   return data;
 }
 
+// One way to write each kind of number across the page (review R-0412-03):
+// a missing value is NONE, a count has thousands commas, a time below a
+// second is in ms and above it in s, a size steps B, kB, MB, GB.
+const NONE = '\u2013';
+const num = (n) => Number(n).toLocaleString('en-US');
+
 function fmtMs(ms) {
-  if (ms == null) return '-';
-  if (ms < 1000) return `${ms.toFixed(0)} ms`;
-  return `${(ms / 1000).toFixed(2)} s`;
+  if (ms == null) return NONE;
+  const n = Math.round(ms);
+  if (Math.abs(n) < 1000) return `${n}\u00a0ms`;
+  return `${(ms / 1000).toFixed(2)}\u00a0s`;
 }
 
 // The peer list writes its durations and pings with these two as well.
 function fmtDuration(ms) {
-  if (ms == null) return '-';
+  if (ms == null) return NONE;
   // A clock a moment ahead of Core's is not a negative age.
   const s = Math.max(0, Math.floor(ms / 1000));
   const d = Math.floor(s / 86400);
   const h = Math.floor((s % 86400) / 3600);
   const m = Math.floor((s % 3600) / 60);
-  if (d > 0) return `${d}d ${h}h`;
-  if (h > 0) return `${h}h ${m}m`;
+  // "3d", not "3d 0h".
+  if (d > 0) return h ? `${d}d ${h}h` : `${d}d`;
+  if (h > 0) return m ? `${h}h ${m}m` : `${h}h`;
   // Seconds below a minute, as the peer list writes it: "41s", not "0m".
   if (m === 0) return `${s}s`;
   return `${m}m`;
 }
 
+// Whole percent; a share that rounds to nothing is not 0%.
 function fmtPct(p) {
-  return p == null ? '-' : `${p.toFixed(1)}%`;
+  if (p == null) return NONE;
+  if (p > 0 && p < 0.5) return 'under 1%';
+  return `${Math.round(p)}%`;
 }
 
-// Disk used by the measurement data, and traffic. One decimal below a
-// gigabyte and two above it, so the number stays readable as the file grows
-// past the point where anyone would care about the megabytes. Steps of 1000,
-// as the peer list counts them, and the number never apart from its unit.
+// Disk used by the measurement data, traffic, and a peer's bytes: steps of
+// 1000, as the peer list counts them, whole numbers up to a gigabyte and one
+// decimal above it, and the number never apart from its unit.
 function fmtBytes(bytes) {
-  const mb = bytes / 1e6;
-  if (mb < 1000) return `${mb.toFixed(1)}\u00a0MB`;
-  return `${(mb / 1000).toFixed(2)}\u00a0GB`;
+  if (bytes == null) return NONE;
+  const steps = [['B', 1], ['kB', 1e3], ['MB', 1e6], ['GB', 1e9]];
+  let i = 0;
+  // Step up where rounding would write 1000 of the smaller unit.
+  while (i < 3 && Math.round(bytes / steps[i][1]) >= 1000) i += 1;
+  const [unit, size] = steps[i];
+  const v = unit === 'GB' ? (bytes / size).toFixed(1) : num(Math.round(bytes / size));
+  return `${v}\u00a0${unit}`;
 }
 
 // Software that does not pass blocks on at all. These peers are connected,
@@ -685,6 +700,7 @@ window.peerLab = {
   flagOf: (cc) => flagOf(cc),
   fmtDuration: (ms) => fmtDuration(ms),
   fmtMs: (ms) => fmtMs(ms),
+  fmtBytes: (bytes) => fmtBytes(bytes),
   countryName: (cc) => countryName(cc),
   folding: () => folding > 0,
   // Called when the last fold under way is over.
@@ -1012,7 +1028,7 @@ async function refreshRotation() {
 // check (the server's status, written by the pass itself). Times move on
 // between two fetches of it, so the line is drawn again every half minute.
 let lastSlotStatus = null;
-const minutes = (ms) => (ms < 90 * 1000 ? '1 min' : ms < 90 * 60 * 1000 ? `${Math.round(ms / 60000)} min` : `${Math.round(ms / 3600000)} h`);
+const minutes = (ms) => fmtLong(Math.max(60000, ms));
 // Why the candidate before went again (st.lastTry, fill.js), as a sentence
 // added to the top row while Slot Fill is testing or looking.
 const LAST_TRY_WHY = {
@@ -1235,7 +1251,7 @@ function rotationEntryRow(entry, extra = '') {
       <td class="hint" title="${escapeHtml(new Date(entry.at).toLocaleString())}">${when}</td>
       <td>${pill}</td>
       ${address}
-      <td class="hint"${entry.replacedAddress ? ` title="In for ${escapeHtml(entry.replacedAddress)}"` : ''}>${escapeHtml(entry.note || '-')}${extra}</td>
+      <td class="hint"${entry.replacedAddress ? ` title="In for ${escapeHtml(entry.replacedAddress)}"` : ''}>${escapeHtml(entry.note || NONE)}${extra}</td>
       <td class="log-card" data-label=""><div class="lc-top"><span class="lc-place">${logPlace(entry)}</span>${pill}</div><div class="lc-sub"><span class="lc-what">${addr}</span><span class="lc-when">${when}</span></div>${op}${why}${extra}</td>
     </tr>`;
 }
@@ -1816,8 +1832,8 @@ function poolList(pools, isFinal) {
   if (!pools.length) return '';
   // On a phone only the time stays, beside the name (03.12.2026).
   const behind = (p) => (isFinal
-    ? `<span class="at-behind hint">${fmtMs(p.finalMs)}<span class="at-words"> behind the first</span></span><span class="at-firsts hint">first on ${p.finalFirsts ?? 0} of ${p.finalBlocks ?? 0}</span>`
-    : `<span class="at-behind hint">${fmtMs(p.firstMs)}<span class="at-words"> behind the first</span></span><span class="at-firsts hint">first on ${p.firsts ?? 0} of ${p.blocks ?? 0}</span>`);
+    ? `<span class="at-behind hint">${fmtMs(p.finalMs)}<span class="at-words"> behind the first</span></span><span class="at-firsts hint">first on ${num(p.finalFirsts ?? 0)} of ${num(p.finalBlocks ?? 0)}</span>`
+    : `<span class="at-behind hint">${fmtMs(p.firstMs)}<span class="at-words"> behind the first</span></span><span class="at-firsts hint">first on ${num(p.firsts ?? 0)} of ${num(p.blocks ?? 0)}</span>`);
   // The address a miner connects to (02.12.2026); on a phone it breaks after
   // "//" and before the port, never inside a word.
   const url = (p) => `stratum+tcp://${p.host}:${p.port}`;
@@ -1840,21 +1856,31 @@ let autoKind = 'all';
 let autoKinds = null; // what each would take, from the last answer
 const KIND_WORD = { all: '', solo: 'solo ', shared: 'shared ' };
 
-// "2 days 9 h", "5 h": the run is long, minutes would be noise.
+// How long something takes or has left, in the page's one form for
+// durations: "10m", "1h 30m", "2d 9h". An estimate, so under a day the
+// minutes go in tens and past it only the hours.
 function fmtLong(ms) {
   // Under an hour in minutes: "about 1 h left" with ten to go misled (review).
-  if (ms < 3_570_000) return `${Math.max(1, Math.round(ms / 60000))} min`;
-  const h = Math.max(1, Math.round(ms / 3600000));
+  if (ms < 3_570_000) return `${Math.max(1, Math.round(ms / 60000))}m`;
+  if (ms < 86_100_000) {
+    const tens = Math.round(ms / 600000);
+    const h = Math.floor(tens / 6);
+    const m = (tens % 6) * 10;
+    return m ? `${h}h ${m}m` : `${h}h`;
+  }
+  const h = Math.round(ms / 3600000);
   const d = Math.floor(h / 24);
   const r = h % 24;
-  if (!d) return `${h} h`;
-  return `${d} ${d === 1 ? 'day' : 'days'}${r ? ` ${r} h` : ''}`;
+  return r ? `${d}d ${r}h` : `${d}d`;
 }
 
+// A difference: − sooner, + later, and 0 ms with no sign where it rounds to
+// nothing ("+0 ms" read as a delay).
 function signedMs(ms) {
-  if (ms == null) return '-';
+  if (ms == null) return NONE;
   const n = Math.round(ms);
-  return `${n < 0 ? '−' : '+'}${Math.abs(n).toLocaleString('en-US')} ms`;
+  if (n === 0) return '0\u00a0ms';
+  return `${n < 0 ? '\u2212' : '+'}${fmtMs(Math.abs(n))}`;
 }
 
 // The page runs on plain http on the LAN, where navigator.clipboard is not
@@ -2108,14 +2134,14 @@ function renderPools(pools) {
     <tr data-key="pool:${p.id}"${run ? '' : ' tabindex="0"'} class="${run ? '' : 'can-act'}${p.enabled ? '' : ' pool-off'}${more(p, i) ? ' pool-more' : ''}">
       <td><b${localPool(p.host) ? ' class="local-pool"' : ''}>${escapeHtml(p.label)}</b>${localPool(p.host) ? ' <span class="off-tag local-tag">local</span>' : ''}${p.emptyFirst ? EMPTY_TAG : ''}${p.wonLastRace ? ' <span class="trophy" title="Won the most recent race">🏆</span>' : ''}${p.enabled ? '' : ' <span class="off-tag">Off</span>'}</td>
       <td class="client">${escapeHtml(`${p.host}:${p.port}`)}</td>
-      <td class="auto-col">${localPool(p.host) ? (run && run.own && run.own.id === p.id ? '0 ms' : '-') : signedMs(r?.vsOwnMs)}</td>
-      <td class="pool-wins"><b>${!run ? p.wins : trial ? r.firsts ?? 0 : run.own && run.own.id === p.id ? run.ownFirsts ?? 0 : '-'}</b></td>
+      <td class="auto-col">${localPool(p.host) ? (run && run.own && run.own.id === p.id ? signedMs(0) : NONE) : signedMs(r?.vsOwnMs)}</td>
+      <td class="pool-wins"><b>${!run ? num(p.wins) : trial ? num(r.firsts ?? 0) : run.own && run.own.id === p.id ? num(run.ownFirsts ?? 0) : NONE}</b></td>
       <td class="pool-winpct">${fmtPct(p.winPct)}</td>
-      <td class="auto-blocks">${trial ? `${r.blocks || 0} of ${run.screenBlocks}` : run && localPool(p.host) ? (run.runBlocks ?? '-') : '-'}</td>
+      <td class="auto-blocks">${trial ? `${num(r.blocks || 0)} of ${num(run.screenBlocks)}` : run && localPool(p.host) ? (run.runBlocks == null ? NONE : num(run.runBlocks)) : NONE}</td>
       <td class="pool-last">${fmtMs(p.lastMs)}</td>
       <td>${fmtMs(p.avgMs)}</td>
-      <td>${p.seen}</td>
-      <td>${p.misses}</td>
+      <td>${num(p.seen)}</td>
+      <td>${num(p.misses)}</td>
       <td class="pool-enabled pool-act">
         <label class="switch-label"><input type="checkbox" data-action="toggle-pool" data-id="${p.id}" ${p.enabled ? 'checked' : ''} /><span class="sr-only">Enabled</span></label>
       </td>
@@ -2185,7 +2211,7 @@ function trafficChartSvg(days, W, slots = days.length) {
   const left = 10 + 6.5 * Math.max(...[0, step, top_].map((v) => axisBytes(v, unit).length));
   const slot = (W - left) / Math.max(slots, days.length);
   // A date label every 5 days, or every 10 where 5 would run into each other.
-  const every = slot * 5 >= 44 ? 5 : 10;
+  const every = slot * 5 >= LABEL_W + 11 ? 5 : 10;
   const bw = slot * 0.64;
   let g = '<defs><linearGradient id="traffic-sent" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffb04a"/><stop offset="1" stop-color="#c26a06"/></linearGradient></defs>';
   for (let v = 0; v <= top_ + 1; v += step) {
@@ -2195,23 +2221,23 @@ function trafficChartSvg(days, W, slots = days.length) {
   // The newest date sits under its bar, or ends at the right edge when the
   // frame is full; the others keep clear of it.
   const lastCx = left + (days.length - 1) * slot + slot / 2;
-  const lastAtEdge = lastCx + 33 / 2 > W;
-  const lastStart = lastAtEdge ? W - 33 : lastCx - 33 / 2;
+  const lastAtEdge = lastCx + LABEL_W / 2 > W;
+  const lastStart = lastAtEdge ? W - LABEL_W : lastCx - LABEL_W / 2;
   days.forEach((d, i) => {
     const x = left + i * slot + (slot - bw) / 2;
     if (d.sent != null) {
-      const tip = `<title>${escapeHtml(`${d.day}: ↑ ${fmtBytes(d.sent)} · ↓ ${fmtBytes(d.recv)}`)}</title>`;
+      const tip = `<title>${escapeHtml(`${utcDay(d.day, true)}: ↑ ${fmtBytes(d.sent)} · ↓ ${fmtBytes(d.recv)}`)}</title>`;
       g += `<rect class="sent" x="${x}" y="${y(d.sent)}" width="${bw}" height="${base - y(d.sent)}" rx="3">${tip}</rect>`;
       g += `<rect class="recv" x="${x}" y="${y(d.recv)}" width="${bw}" height="${base - y(d.recv)}" rx="2">${tip}</rect>`;
     }
     const last = i === days.length - 1;
     // A date stands only where it keeps clear of the newest one: counted in
-    // days, "11-09" ran into "11-13" on a phone. A label is five characters
-    // of 11px, about 33px wide.
+    // days, "11-09" ran into "11-13" on a phone. A label is up to six
+    // characters of 11px ("30 Dec"), about 38px wide.
     const cx = left + i * slot + slot / 2;
-    if ((i % every === 0 && cx + 33 / 2 + 6 <= lastStart) || last) {
+    if ((i % every === 0 && cx + LABEL_W / 2 + 6 <= lastStart) || last) {
       const edge = last && lastAtEdge;
-      g += `<text class="axis" x="${edge ? W : cx}" y="${H - 4}" text-anchor="${edge ? 'end' : 'middle'}">${escapeHtml(d.day.slice(5))}</text>`;
+      g += `<text class="axis" x="${edge ? W : cx}" y="${H - 4}" text-anchor="${edge ? 'end' : 'middle'}">${escapeHtml(utcDay(d.day))}</text>`;
     }
   });
   return `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" xmlns="http://www.w3.org/2000/svg">${g}</svg>`;
@@ -2220,13 +2246,21 @@ function trafficChartSvg(days, W, slots = days.length) {
 // The periods as far as there is data: with eight days recorded, "Last 30
 // days" said the same as "Last 7 days" (21.11.2026). A period longer than
 // the record is named by its start instead, and only once.
+// A traffic day is a UTC day: "4 Dec" under a bar, "4 Dec 2026" in its tip.
+const LABEL_W = 38;
+function utcDay(day, year = false) {
+  const d = new Date(`${day}T00:00:00Z`);
+  const s = `${d.getUTCDate()} ${d.toLocaleString('en-US', { month: 'short', timeZone: 'UTC' })}`;
+  return year ? `${s} ${d.getUTCFullYear()}` : s;
+}
+
 function trafficPeriods(t) {
   const since = new Date(`${t.since}T00:00:00Z`);
   const recorded = Math.floor((Date.now() - since.getTime()) / 86400000) + 1;
-  const sinceLabel = `Since ${since.getUTCDate()} ${since.toLocaleString('en-US', { month: 'short', timeZone: 'UTC' })}`;
-  if (recorded < 7) return [['Today', t.today], [sinceLabel, t.month]];
-  if (recorded < 30) return [['Today', t.today], ['Last 7 days', t.week], [sinceLabel, t.month]];
-  return [['Today', t.today], ['Last 7 days', t.week], ['Last 30 days', t.month]];
+  const sinceLabel = `Since ${utcDay(t.since)}`;
+  if (recorded < 7) return [['Today (UTC)', t.today], [sinceLabel, t.month]];
+  if (recorded < 30) return [['Today (UTC)', t.today], ['Last 7 days', t.week], [sinceLabel, t.month]];
+  return [['Today (UTC)', t.today], ['Last 7 days', t.week], ['Last 30 days', t.month]];
 }
 
 async function refreshTraffic() {
@@ -2947,10 +2981,10 @@ async function refreshHealth() {
     const seconds = attribution.skewMs == null ? null : Math.abs(attribution.skewMs) / 1000;
     banner.hidden = false;
     banner.textContent = attribution.reason === 'clock'
-      ? `No peer has been credited with any of the last ${attribution.blocks} blocks. `
+      ? `No peer has been credited with any of the last ${num(attribution.blocks)} blocks. `
         + `Bitcoin Core's clock looks about ${seconds.toFixed(1)} seconds `
         + `${attribution.skewMs < 0 ? 'behind' : 'ahead of'} this app's.`
-      : `No peer has been credited with any of the last ${attribution.blocks} blocks, `
+      : `No peer has been credited with any of the last ${num(attribution.blocks)} blocks, `
         + 'so First/Blocks cannot fill up. Check the relay profiler\'s logs.';
     return;
   }

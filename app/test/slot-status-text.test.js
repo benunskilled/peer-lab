@@ -14,8 +14,11 @@ function slotStatusText(extra = '') {
   const fnStart = src.indexOf('function slotStatusText', start);
   assert.ok(start > 0 && fnStart > 0, 'app.js must still define minutes and slotStatusText');
   const end = src.indexOf('\n}', fnStart) + 2;
+  // minutes() writes its time with the page's one duration form.
+  const longStart = src.indexOf('function fmtLong');
+  const fmtLong = src.slice(longStart, src.indexOf('\n}', longStart) + 2);
   const prelude = "const MAX_MANUAL_PEERS = 8; const escapeHtml = (s) => String(s).replace(/[&<>\\x22']/g, (c) => `&#${c.charCodeAt(0)};`); const countryName = (cc) => ({ VE: 'Venezuela', PE: 'Peru' })[cc] || cc;";
-  return vm.runInNewContext(`${prelude}\n${extra}\n${src.slice(start, end)}\nslotStatusText;`);
+  return vm.runInNewContext(`${prelude}\n${fmtLong}\n${extra}\n${src.slice(start, end)}\nslotStatusText;`);
 }
 
 // The page draws the line again every half minute from the status the last
@@ -24,8 +27,8 @@ test('the time until an offline peer frees its slot counts down between passes',
   const text = slotStatusText();
   const at = 1_000_000_000_000;
   const st = { at, state: 'full', slots: { used: 8, max: 8, offline: [{ where: 'Europe', freesInMs: 30 * 60 * 1000 }] } };
-  assert.match(text(st, at).rest, /about 30 min/);
-  assert.match(text(st, at + 10 * 60 * 1000).rest, /about 20 min/, 'ten minutes later, ten minutes less');
+  assert.match(text(st, at).rest, /about 30m\b/);
+  assert.match(text(st, at + 10 * 60 * 1000).rest, /about 20m\b/, 'ten minutes later, ten minutes less');
 });
 
 // The top row says what Slot Fill does now and, under it, why the candidate

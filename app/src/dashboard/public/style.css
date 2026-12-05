@@ -1048,7 +1048,7 @@ details.card.panel > *:not(summary) { margin-top: 14px; }
 /* Field and buttons in one row, one height. */
 .panel :is(#manual-add-form, #pool-add-form) { align-items: stretch; }
 /* On a phone the field takes its own line, so both buttons stay together
-   below it instead of "Add & Keep" wrapping alone. */
+   below it instead of "Add & keep" wrapping alone. */
 @media (max-width: 480px) {
   .panel #manual-add-form input { flex: 1 1 100%; }
 }
@@ -1125,12 +1125,21 @@ details.card.panel > *:not(summary) { margin-top: 14px; }
 .panel .panel-note p { margin: 0; }
 .panel .panel-note .how { margin-top: 0; }
 .panel :is(.how, .rot-log) > summary { display: inline-flex; align-items: center; gap: 6px; padding: 6px 0; cursor: pointer; list-style: none; color: var(--text); }
-.panel :is(.how, .rot-log) > summary::-webkit-details-marker { display: none; }
-.panel :is(.how, .rot-log) > summary::after { content: ""; width: 5px; height: 5px; border: solid var(--muted); border-width: 0 1.5px 1.5px 0; transform: translateY(-2px) rotate(45deg); transition: transform .15s ease; }
-.panel :is(.how, .rot-log)[open] > summary::after { transform: translateY(1px) rotate(-135deg); }
+/* Every fold inside a card has the cards' own chevron, on the left, pointing
+   right when shut and down when open (review R-0412-03: three kinds before). */
+:is(.panel :is(.how, .rot-log), .slot-tries, .fee-numbers, .auto-all) > summary { list-style: none; }
+:is(.slot-tries, .fee-numbers, .auto-all) > summary { display: flex; align-items: center; gap: 6px; }
+:is(.panel :is(.how, .rot-log), .slot-tries, .fee-numbers, .auto-all) > summary::-webkit-details-marker { display: none; }
+:is(.panel :is(.how, .rot-log), .slot-tries, .fee-numbers, .auto-all) > summary::before {
+  content: ""; flex: none; align-self: center; width: 5px; height: 5px; margin: 0 2px 0 1px;
+  border-right: 2px solid var(--muted); border-bottom: 2px solid var(--muted);
+  transform: rotate(-45deg); transition: transform .15s ease;
+}
+:is(.panel :is(.how, .rot-log), .slot-tries, .fee-numbers, .auto-all) > summary:hover::before { border-color: var(--text); }
+:is(.panel :is(.how, .rot-log), .slot-tries, .fee-numbers, .auto-all)[open] > summary::before { transform: translateY(-2px) rotate(45deg); }
 .panel .how[open] > :not(summary) { animation: fade-in .18s ease-out; }
 @media (prefers-reduced-motion: reduce) {
-  .panel :is(.how, .rot-log) > summary::after { transition: none; }
+  :is(.panel :is(.how, .rot-log), .slot-tries, .fee-numbers, .auto-all) > summary::before { transition: none; }
   .panel .how[open] > :not(summary) { animation: none; }
 }
 .panel .rotation-log-table .col-time { width: 14%; }
@@ -1606,8 +1615,6 @@ details.card.panel summary::before { margin: 0 2px 0 1px; width: 6px; height: 6p
 .pool-pick > summary .pick-sum { font-weight: 400; font-size: 13px; color: var(--muted); }
 /* The fold's arrow right after "Choose pools", the counts behind it: at the
    end of a wrapped line it read as part of the counts (04.12.2026). */
-.pool-pick > summary::after { align-self: center; order: 1; }
-.pool-pick > summary .pick-sum { order: 2; }
 .pool-pick .pick-kind { margin: 10px 0 0; flex-wrap: wrap; border-radius: 16px; }
 /* The count beside the name, as on Slot Fill's region pills. */
 .pool-pick .pick-kind button { white-space: nowrap; }
