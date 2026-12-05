@@ -73,16 +73,19 @@ function flush() {
   }
   let written = 0;
   db.instance.transaction(() => {
-    for (const [key, e] of open) {
+    for (const e of open.values()) {
       if (e.polls || e.newPolls || e.rx.tx != null) {
         stmt.run(e.polls, e.newPolls, e.lastTx, e.lastTx, e.rx.tx, e.rx.inv, e.rx.getdata, e.addr, e.startedAt);
         written += 1;
       }
-      e.polls = 0;
-      e.newPolls = 0;
-      if (e.gone) open.delete(key);
     }
   }).immediate();
+  // Only once it is written: a failed write keeps the counts for the next try.
+  for (const [key, e] of open) {
+    e.polls = 0;
+    e.newPolls = 0;
+    if (e.gone) open.delete(key);
+  }
   return written;
 }
 
