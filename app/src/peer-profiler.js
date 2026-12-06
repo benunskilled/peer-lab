@@ -435,6 +435,12 @@ function runMaintenance() {
     logger.warn('relay retention prune failed', { error: err.message });
   }
   try {
+    const triedDeleted = peerRotation.pruneTried();
+    if (triedDeleted) logger.info('removed Slot Fill tries older than a month', { triedDeleted });
+  } catch (err) {
+    logger.warn('Slot Fill tries prune failed', { error: err.message });
+  }
+  try {
     if (db.maybeVacuum()) logger.info('vacuumed sqlite database to reclaim pruned space');
   } catch (err) {
     logger.warn('vacuum failed', { error: err.message });

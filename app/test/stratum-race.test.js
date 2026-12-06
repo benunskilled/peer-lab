@@ -786,3 +786,12 @@ test('a pool whose first jobs are coinbase-only is marked in the pool table (04.
   assert.equal(rows.find((p) => p.id === a).emptyFirst, true);
   assert.equal(rows.find((p) => p.id === b).emptyFirst, false);
 });
+
+test('a pool sending nonsense fast gets one warning a minute, saying how many were left out (R-0512-04)', () => {
+  const { poolWarn } = require('../src/stratum-race');
+  const t0 = 1_800_000_000_000;
+  assert.equal(poolWarn('test warning', {}, 'Pool A', t0), true);
+  for (let i = 1; i <= 50; i += 1) assert.equal(poolWarn('test warning', {}, 'Pool A', t0 + i * 100), false);
+  assert.equal(poolWarn('test warning', {}, 'Pool B', t0 + 200), true, 'another pool has its own minute');
+  assert.equal(poolWarn('test warning', {}, 'Pool A', t0 + 60_000), true, 'a minute on');
+});

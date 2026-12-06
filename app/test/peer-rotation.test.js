@@ -2263,3 +2263,15 @@ test('a pass starts from the poll\'s fresh peer list, never from one older than 
   assert.equal(rpc.getPeerInfo.mock.callCount(), 0, 'the poll\'s list, read after it: not asked again');
   peerRotation.setEnabled(false);
 });
+
+test('tries older than a month go in the daily maintenance too, with Slot Fill off (R-0512-04)', () => {
+  const now = Date.now();
+  const day = 24 * 60 * 60 * 1000;
+  db.instance.exec('DELETE FROM slot_fill_tried');
+  const ins = db.instance.prepare('INSERT INTO slot_fill_tried (address, tried_at, ok) VALUES (?, ?, 0)');
+  ins.run('203.0.113.120:8333', now - 31 * day);
+  ins.run('203.0.113.121:8333', now - 29 * day);
+  assert.equal(peerRotation.pruneTried(now), 1);
+  assert.deepEqual(db.instance.prepare('SELECT address FROM slot_fill_tried').all().map((r) => r.address), ['203.0.113.121:8333']);
+  db.instance.exec('DELETE FROM slot_fill_tried');
+});

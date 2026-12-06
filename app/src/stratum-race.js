@@ -24,6 +24,22 @@ const catalog = require('./lib/pool-catalog');
 const auto = require('./lib/stratum-auto');
 const { umbrelPool } = require('./lib/local-pools');
 
+// A pool can send nonsense as fast as it likes. Each kind of warning comes at
+// most once a minute per pool, saying how many were left out since (R-0512-04).
+const POOL_WARN_EVERY_MS = 60_000;
+const poolWarned = new Map(); // `${message}|${pool}` -> { at, skipped }
+function poolWarn(message, fields, pool = null, now = Date.now()) {
+  const key = `${message}|${pool ?? ''}`;
+  const last = poolWarned.get(key);
+  if (last && now - last.at < POOL_WARN_EVERY_MS) {
+    last.skipped += 1;
+    return false;
+  }
+  logger.warn(message, last && last.skipped ? { ...fields, leftOut: last.skipped } : fields);
+  poolWarned.set(key, { at: now, skipped: 0 });
+  return true;
+}
+
 // Pools change through the dashboard. Since 26.11.2026 a tick in "Choose
 // pools" adds one and an untick deletes it - often, and a pool unticked kept
 // its socket and could still open a race for up to five minutes (R-2611-05).
@@ -204,6 +220,8 @@ function syncConnections() {
         label: pool.label,
         idleTimeoutMs: config.stratumIdleTimeoutMs,
         authorizeAddress: config.stratumAuthorizeAddress,
+        // From the public list: never to an address on this network (R-0512-04).
+        publicOnly: Boolean(catalog.find(pool.host, pool.port)),
       });
       conn.on('notify', ({ prevhash, receivedAtHr, receivedAtMs, firstAfterConnect, withTxs }) =>
         handleNotify(pool, prevhash, receivedAtHr, receivedAtMs, firstAfterConnect, withTxs));
@@ -221,7 +239,7 @@ function syncConnections() {
           nextTryMs: info.nextTryMs,
         });
       });
-      conn.on('protocolError', (info) => logger.warn('pool sent something unusable', { label: pool.label, ...info }));
+      conn.on('protocolError', (info) => poolWarn('pool sent something unusable', { label: pool.label, ...info }, pool.label));
       conn.on('authorizeResult', ({ ok, error }) => {
         if (ok) return;
         // A pool on the list known to refuse the login and send jobs anyway
@@ -503,10 +521,10 @@ async function settleRace(race, attempt = 0) {
     return undefined;
   }
   if (known === 'old') {
-    logger.warn('a pool sent a job on an old block - race not recorded', {
+    poolWarn('a pool sent a job on an old block - race not recorded', {
       prevhash: race.prevhash,
       first: race.results.length ? race.results[0].label : null,
-    });
+    }, race.results.length ? race.results[0].label : null);
     return undefined;
   }
   if (known === true) return recordRace(race);
@@ -516,7 +534,7 @@ async function settleRace(race, attempt = 0) {
   if (known === false) race.unknownToCore = true;
   if (attempt < VERIFY_RETRY_MS.length) {
     if (attempt === 0 && pendingRaces.size >= MAX_PENDING_RACES) {
-      logger.warn('too many races waiting for Core, dropping this one', {
+      poolWarn('too many races waiting for Core, dropping this one', {
         prevhash: race.prevhash,
         first: race.results.length ? race.results[0].label : null,
       });
@@ -535,10 +553,10 @@ async function settleRace(race, attempt = 0) {
     logger.warn('Core could not be asked about a race\'s block - recorded unchecked', { prevhash: race.prevhash });
     return recordRace(race);
   }
-  logger.warn('a pool sent a job for a block Core does not know - race not recorded', {
+  poolWarn('a pool sent a job for a block Core does not know - race not recorded', {
     prevhash: race.prevhash,
     first: race.results.length ? race.results[0].label : null,
-  });
+  }, race.results.length ? race.results[0].label : null);
   return undefined;
 }
 
@@ -656,11 +674,11 @@ function handleNotify(pool, hash, receivedAtHr, receivedAtMs = Date.now(), first
     let mine = 0;
     for (const r of openRaces.values()) if (r.openedBy === pool.id) mine += 1;
     if (mine >= MAX_OPEN_RACES_PER_POOL) {
-      logger.warn('pool opened too many races at once, ignoring this prevhash', { open: mine, label: pool.label });
+      poolWarn('pool opened too many races at once, ignoring this prevhash', { open: mine, label: pool.label }, pool.label);
       return;
     }
     if (openRaces.size >= MAX_OPEN_RACES) {
-      logger.warn('too many races open at once, ignoring this prevhash', {
+      poolWarn('too many races open at once, ignoring this prevhash', {
         open: openRaces.size,
         label: pool.label,
       });
@@ -878,4 +896,5 @@ module.exports = {
   setVerifier: (fn) => { verify = fn || blockKnown; },
   VERIFY_RETRY_MS,
   MAX_PENDING_RACES,
+  poolWarn,
 };

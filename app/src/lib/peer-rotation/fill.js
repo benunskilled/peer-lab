@@ -137,8 +137,15 @@ function markTried(address, ok, now, { reason = null, startedAt = null } = {}) {
     .run(address, now, ok ? 1 : 0, reason, startedAt, net === 'Tor' ? 'tor' : net === 'I2P' ? 'i2p' : 'clearnet');
 }
 
+// Tries older than a month, gone. Also from the daily maintenance: with Slot
+// Fill off no pass comes here, and the list kept its addresses for good
+// (R-0512-04).
+function pruneTried(now = Date.now()) {
+  return db.instance.prepare('DELETE FROM slot_fill_tried WHERE tried_at < ?').run(now - TRIED_KEEP_MS).changes;
+}
+
 function recentlyFailed(now) {
-  db.instance.prepare('DELETE FROM slot_fill_tried WHERE tried_at < ?').run(now - TRIED_KEEP_MS);
+  pruneTried(now);
   return new Set(db.instance
     .prepare(`SELECT address FROM slot_fill_tried WHERE ok = 0
               AND tried_at >= CASE WHEN reason = 'no_connection' THEN ? ELSE ? END`)
@@ -696,4 +703,4 @@ async function abandon(address, now = Date.now()) {
   logger.info('slot fill: candidate taken out, switched off while adding', { address, at: now });
 }
 
-module.exports = { MAX_RESTARTS, WATCH_ADDED_MS, dropUnmasked, recentlyAdded, MAX_TRIALS, NO_CONNECT_MS, settle, trials, start, restart, abandon, markTried, currentTrial, works, withoutSession, trialView, lastTry, lastLook: () => lastLook, lastBook: () => lastBook, lastPicks: () => lastPicks, recentlyFailedForTest: recentlyFailed };
+module.exports = { MAX_RESTARTS, WATCH_ADDED_MS, dropUnmasked, recentlyAdded, MAX_TRIALS, NO_CONNECT_MS, settle, trials, start, restart, abandon, markTried, pruneTried, currentTrial, works, withoutSession, trialView, lastTry, lastLook: () => lastLook, lastBook: () => lastBook, lastPicks: () => lastPicks, recentlyFailedForTest: recentlyFailed };

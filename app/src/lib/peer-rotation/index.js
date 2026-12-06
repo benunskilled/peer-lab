@@ -436,4 +436,5 @@ module.exports = {
   freedByHand,
   wantsPass,
   notePeers,
+  pruneTried: (now) => fill.pruneTried(now),
 };

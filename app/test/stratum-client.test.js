@@ -320,3 +320,30 @@ test('a notify says whether the job carries transactions beyond the coinbase', (
   send('');
   assert.deepEqual(seen, [false, true, null]);
 });
+
+test('a pool from the public list never reaches an address on this network (R-0512-04)', async () => {
+  const { isPublicAddress } = require('../src/lib/stratum-client');
+  for (const ip of ['10.1.2.3', '127.0.0.1', '192.168.1.5', '172.20.0.4', '100.64.1.1', '169.254.1.1', '::1', 'fd00::1', 'fe80::1', '::ffff:192.168.1.5', '0.0.0.0']) {
+    assert.equal(isPublicAddress(ip), false, ip);
+  }
+  for (const ip of ['8.8.8.8', '2606:4700::1111', '::ffff:8.8.4.4']) assert.equal(isPublicAddress(ip), true, ip);
+
+  // A real listener on this machine, reached by name: a typed-in pool gets
+  // there, one from the list is stopped before it connects.
+  const net = require('net');
+  const server = net.createServer((s) => s.end());
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const { port } = server.address();
+  const attempt = (publicOnly) => new Promise((resolve) => {
+    const conn = new StratumPoolConnection({ host: 'localhost', port, label: 'test', publicOnly });
+    conn.on('connect', () => { conn.stop(); resolve('connected'); });
+    conn.on('socketError', (err) => { conn.stop(); resolve(err.code); });
+    conn.start();
+  });
+  try {
+    assert.equal(await attempt(true), 'ENOTPUBLIC');
+    assert.equal(await attempt(false), 'connected');
+  } finally {
+    server.close();
+  }
+});

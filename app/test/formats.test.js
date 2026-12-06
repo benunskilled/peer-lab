@@ -67,5 +67,7 @@ test('percent whole, a small share as under 1%', () => {
   assert.equal(f.fmtPct(33.33), '33%');
   assert.equal(f.fmtPct(0.2), 'under 1%');
   assert.equal(f.fmtPct(0), '0%');
+  assert.equal(f.fmtPct(99.7), '99%', 'not all is not 100%');
+  assert.equal(f.fmtPct(100), '100%');
   assert.equal(f.fmtPct(null), '–');
 });

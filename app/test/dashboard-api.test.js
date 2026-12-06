@@ -169,7 +169,7 @@ test('GET /api/events streams the current block immediately', async () => {
   const received = await new Promise((resolve, reject) => {
     const req = http.get(`${baseUrl}/api/events`, (res) => {
       assert.match(res.headers['content-type'], /text\/event-stream/);
-      assert.equal(res.headers['cache-control'], 'no-cache, no-transform');
+      assert.equal(res.headers['cache-control'], 'no-store, no-transform');
       let buffer = '';
       res.setEncoding('utf8');
       res.on('data', (chunk) => {
@@ -375,7 +375,7 @@ test('serveStatic refuses to walk out of the public directory', async () => {
 // for one and not the other is a rule nobody can reason about.
 
 const EXPECTED_CSP =
-  "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; connect-src 'self'; frame-ancestors 'self'; base-uri 'none'; form-action 'none'";
+  "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; connect-src 'self'; frame-ancestors 'self'; base-uri 'none'; form-action 'none'; object-src 'none'";
 
 test('the CSP is the peers service\'s, character for character', () => {
   const mainGo = process.env.PEERS_DIR
@@ -394,6 +394,10 @@ function assertSecured(res, what) {
   // and adding CORS here would hand back exactly what the CSP above refuses.
   assert.equal(res.headers.get('access-control-allow-origin'), null, `${what} must not be CORS-open`);
 }
+
+test('API answers are kept by no cache (R-0512-04)', async () => {
+  assert.equal((await fetch(`${baseUrl}/api/status`)).headers.get('cache-control'), 'no-store');
+});
 
 test('every response carries the security headers, page and API alike', async () => {
   assertSecured(await fetch(`${baseUrl}/`), 'the page');
@@ -444,15 +448,18 @@ test('a peer disconnected by hand is in the rotation log, with its recent record
   const rpc = require('../src/lib/rpc');
   const { mock } = require('node:test');
   const disconnect = mock.method(rpc, 'disconnectNode', async () => {});
+  const live = mock.method(rpc, 'getPeerInfo', async () => [{ id: 41, addr: '203.0.113.88:8333', network: 'ipv4' }]);
   try {
     const { status } = await api('/api/peers/disconnect', { method: 'POST', body: JSON.stringify({ address: '203.0.113.88:8333' }) });
     assert.equal(status, 200);
     assert.equal(disconnect.mock.callCount(), 1);
+    assert.deepEqual(disconnect.mock.calls[0].arguments, [41], 'by Core\'s id for that very session');
     const row = db.instance.prepare("SELECT * FROM rotation_log WHERE action = 'disconnect' AND address = ?").get('203.0.113.88:8333');
     assert.ok(row, 'logged');
     assert.equal(row.note, null, 'no session, no direction; "by hand" is in the action\'s name');
   } finally {
     disconnect.mock.restore();
+    live.mock.restore();
     db.instance.prepare("DELETE FROM rotation_log WHERE action = 'disconnect'").run();
   }
 });
@@ -461,6 +468,8 @@ test('a peer disconnected by hand says whether it had dialled in or was dialled'
   const rpc = require('../src/lib/rpc');
   const { mock } = require('node:test');
   const disconnect = mock.method(rpc, 'disconnectNode', async () => {});
+  const live = mock.method(rpc, 'getPeerInfo', async () => [
+    { id: 1, addr: '203.0.113.89:50123', network: 'ipv4' }, { id: 2, addr: '203.0.113.90:8333', network: 'ipv4' }]);
   try {
     for (const [address, direction] of [['203.0.113.89:50123', 'inbound'], ['203.0.113.90:8333', 'outbound']]) {
       const peer = db.getOrCreatePeer(address);
@@ -474,6 +483,7 @@ test('a peer disconnected by hand says whether it had dialled in or was dialled'
     }
   } finally {
     disconnect.mock.restore();
+    live.mock.restore();
     db.instance.prepare("DELETE FROM rotation_log WHERE action = 'disconnect'").run();
   }
 });
@@ -532,6 +542,37 @@ test('a real trusted peer is still removable, and a missing address still says s
 
   const missing = await api('/api/peers/untrust', { method: 'POST', body: JSON.stringify({}) });
   assert.equal(missing.status, 400, 'left out is still 400 - a different mistake from sent wrong');
+});
+
+test('Disconnect and Remove ask Core first: no session, another app here, or no manual peer is refused (R-0512-04)', async () => {
+  const rpc = require('../src/lib/rpc');
+  const config = require('../src/lib/config');
+  const { mock } = require('node:test');
+  const local = `${config.umbrelInternalNetworkCidr.split('/')[0].replace(/\.0$/, '.9')}:50000`;
+  const disconnect = mock.method(rpc, 'disconnectNode', async () => {});
+  const addnode = mock.method(rpc, 'addNode', async () => {});
+  const live = mock.method(rpc, 'getPeerInfo', async () => [
+    { id: 7, addr: local, network: 'ipv4', connection_type: 'inbound' },
+    { id: 8, addr: '203.0.113.95:8333', network: 'ipv4', connection_type: 'manual' },
+  ]);
+  const added = mock.method(rpc, 'getAddedNodeInfo', async () => [{ addednode: '203.0.113.96:8333' }]);
+  const post = (route, address) => api(route, { method: 'POST', body: JSON.stringify({ address }) }).then((r) => r.status);
+  try {
+    assert.equal(await post('/api/peers/disconnect', '203.0.113.94:8333'), 404, 'not connected');
+    assert.equal(await post('/api/peers/disconnect', local), 422, 'another app on this Umbrel');
+    assert.equal(disconnect.mock.callCount(), 0);
+
+    assert.equal(await post('/api/peers/untrust', '203.0.113.94:8333'), 404, 'never manual anywhere');
+    assert.equal(addnode.mock.callCount(), 0, 'Core was not told to remove anything');
+    assert.equal(await post('/api/peers/untrust', '203.0.113.95:8333'), 200, 'a live manual connection');
+    assert.equal(await post('/api/peers/untrust', '203.0.113.96:8333'), 200, 'in Core\'s addnode list, not adopted');
+  } finally {
+    disconnect.mock.restore();
+    addnode.mock.restore();
+    live.mock.restore();
+    added.mock.restore();
+    db.instance.prepare("DELETE FROM rotation_log WHERE action IN ('disconnect', 'unmanual')").run();
+  }
 });
 
 // --- the range on /api/pools ------------------------------------------------

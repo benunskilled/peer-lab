@@ -15,7 +15,10 @@
  * syncConnections in stratum-race.js).
  */
 
+// A number, or digits as text: Number() alone also took true as port 1 and
+// [3333] as 3333 from a JSON body (R-0512-04).
 function isValidPort(value) {
+  if (typeof value === 'string' ? !/^\d{1,5}$/.test(value.trim()) : typeof value !== 'number') return false;
   const port = Number(value);
   return Number.isInteger(port) && port >= 1 && port <= 65535;
 }

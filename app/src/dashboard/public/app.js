@@ -80,10 +80,12 @@ function fmtDuration(ms) {
   return `${m}m`;
 }
 
-// Whole percent; a share that rounds to nothing is not 0%.
+// Whole percent; a share that rounds to nothing is not 0%, and one short of
+// all is not 100%.
 function fmtPct(p) {
   if (p == null) return NONE;
   if (p > 0 && p < 0.5) return 'under 1%';
+  if (p < 100 && p >= 99.5) return '99%';
   return `${Math.round(p)}%`;
 }
 

@@ -428,7 +428,7 @@ func newHandler(src *source, dash *dashboardClient) http.Handler {
 		// relative URL on the page, and an injected form could post off-site.
 		// The page has no <base>, and its two forms send by fetch, so both are
 		// 'none'. The dashboard sends the same policy with the page itself.
-		h.Set("Content-Security-Policy", "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; connect-src 'self'; frame-ancestors 'self'; base-uri 'none'; form-action 'none'")
+		h.Set("Content-Security-Policy", "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; connect-src 'self'; frame-ancestors 'self'; base-uri 'none'; form-action 'none'; object-src 'none'")
 		gzipped(mux).ServeHTTP(w, r)
 	})
 }

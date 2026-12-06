@@ -33,6 +33,13 @@ test('rejects every port value that makes net.connect throw synchronously', () =
   }
 });
 
+test('a port from a JSON body is a number or digits, nothing Number() merely turns into one (R-0512-04)', () => {
+  for (const port of [true, [3333], ['3333'], '0x0d05', '3333e0', '+3333', { valueOf: () => 3333 }]) {
+    assert.equal(isValidPort(port), false, `${JSON.stringify(port)} must be rejected`);
+  }
+  assert.equal(isValidPort(' 3333 '), true);
+});
+
 test('accepts hostnames and IP literals, rejects URLs and junk', () => {
   for (const host of ['solo.ckpool.org', 'pool.solomining.de', '10.21.0.1', '[2001:db8::1]', 'parasite.wtf']) {
     assert.equal(isValidHost(host), true, `${host} should be valid`);
