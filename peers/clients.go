@@ -78,6 +78,13 @@ var clients = []client{
 	{re: regexp.MustCompile(`^/Satoshi[0-9X]+:`), kind: "Disguised"},
 	{re: regexp.MustCompile(`^Satoshi:`), kind: "Disguised"},
 	{re: regexp.MustCompile(`^/Satoshi:[^/]*$`), kind: "Disguised"},
+	// Core's name with no version at all, "/Satoshi/", or with no number in
+	// it, "/Satoshi:../": Core always writes its version as digits. On the
+	// node this was written for, 17 and 5 of about 74,000 "/Satoshi" sessions,
+	// 05.-06.12.2026, all inbound. b10c saw "/Satoshi/" among peers sending
+	// malformed tx messages (bnoc.xyz/t/216/4, 23.11.2026).
+	{re: regexp.MustCompile(`^/Satoshi/`), kind: "Disguised"},
+	{re: regexp.MustCompile(`^/Satoshi:[^0-9]`), kind: "Disguised"},
 	// Mining pool software speaking the p2p protocol, or a node whose operator
 	// says in the comment part of the agent - the bit in brackets - that it
 	// belongs to a pool, e.g. "/Satoshi:29.1.0(PyBLOCK-POOL)/Knots:20250903/".

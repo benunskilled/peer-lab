@@ -52,18 +52,21 @@ const (
 	spelledSuffix  = "Core calls itself /Satoshi:"
 	spelledSlashes = "Core writes its name between slashes"
 	spelledOpenEnd = "Core always ends its name with"
+	spelledNoVer   = "Core always adds its version number"
 )
 
-var misspellings = []string{spelledZero, spelledSuffix, spelledSlashes, spelledOpenEnd}
+var misspellings = []string{spelledZero, spelledSuffix, spelledSlashes, spelledOpenEnd, spelledNoVer}
 
 // misspeltCore says how a name imitating Core's differs from it, for the
-// four spellings the Disguised rule catches, or "".
+// spellings the Disguised rule catches, or "".
 func misspeltCore(subver string) string {
 	switch {
 	case strings.HasPrefix(subver, "/Sat0shi:"):
 		return spelledZero
 	case coreNameWithSuffix.MatchString(subver):
 		return spelledSuffix + ", this one /" + coreNameWithSuffix.FindStringSubmatch(subver)[1] + ":"
+	case strings.HasPrefix(subver, "/Satoshi/") || coreNameNoNumber.MatchString(subver):
+		return spelledNoVer + ", this one has none"
 	case strings.HasPrefix(subver, "Satoshi:"):
 		return spelledSlashes + ": /" + strings.Trim(subver, "/") + "/"
 	case strings.HasPrefix(subver, "/Satoshi:") && !strings.Contains(subver[1:], "/"):
@@ -72,7 +75,9 @@ func misspeltCore(subver string) string {
 	return ""
 }
 
-var coreVersion = regexp.MustCompile(`[Ss]at[o0]shi[0-9X]*:([0-9.]+)`)
+var coreNameNoNumber = regexp.MustCompile(`^/Satoshi:[^0-9]`)
+
+var coreVersion = regexp.MustCompile(`[Ss]at[o0]shi[0-9X]*:([0-9][0-9.]*)`)
 
 var claimedCore = regexp.MustCompile(`^/Satoshi:([0-9]+)\.([0-9]+)`)
 

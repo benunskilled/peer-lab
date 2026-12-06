@@ -34,6 +34,20 @@
       "relays": true
     },
     {
+      "kind": "Disguised",
+      "pattern": "^/Satoshi/",
+      "flags": "",
+      "reads": "whole",
+      "relays": true
+    },
+    {
+      "kind": "Disguised",
+      "pattern": "^/Satoshi:[^0-9]",
+      "flags": "",
+      "reads": "whole",
+      "relays": true
+    },
+    {
       "kind": "Pool node",
       "pattern": "ckpool",
       "flags": "i",
