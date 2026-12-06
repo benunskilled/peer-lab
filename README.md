@@ -95,9 +95,9 @@ For every new block, the first pool to send fresh work sets the reference time a
 
 ## Quiet and local
 
-No peer address goes to any outside service: the map, the locations and the operators are built into the app. Peer Lab talks to Core through RPC and ZMQ and changes only live connections and the `addnode` list. It never touches `bitcoin.conf`, wallets, keys or block files. More in [SECURITY.md](SECURITY.md).
+No peer address goes to any outside service: the map, the locations and the operators are built into the app. Stratum Race reaches pools directly, not over Tor: each pool sees your public IP address, even if Bitcoin Core runs over Tor only. Peer Lab talks to Core through RPC and ZMQ and changes only live connections and the `addnode` list. It never touches `bitcoin.conf`, wallets, keys or block files. More in [SECURITY.md](SECURITY.md).
 
-On my node, with about 400 peers, Peer Lab uses about 230 MB of RAM across its five services and almost no CPU, and its database grows by about 5 MB a day for the first 90 days, then holds steady.
+On my node, with about 400 peers and everything switched on, Peer Lab uses about 300 MB of RAM across its five services and almost no CPU, and its database grew by about 4 MB a day in its first three weeks.
 
 ## Install
 
