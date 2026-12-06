@@ -111,7 +111,7 @@ in `src/lib/config.js` and is not an environment variable.
 
 ## Set by the store
 
-`PEERS_URL` and `PEERS_HEALTH_URL` say where the peers service is; the store sets them. `SSE_MAX_AGE_MS` and `WRITE_SOURCE_DEBUG` are for development only.
+`PEERS_URL` and `PEERS_HEALTH_URL` say where the peers service is; the store sets them. `PEERS_TOKEN` (the store sets it from Umbrel's `APP_SEED`) must be the same for the peers service, the dashboard and the profiler; with it set, the peers service hands peer data only to them. `SSE_MAX_AGE_MS` and `WRITE_SOURCE_DEBUG` are for development only.
 
 ## Who may change Core's peers
 
