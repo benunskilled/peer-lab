@@ -542,7 +542,7 @@ func main() {
 
 	srv := &http.Server{
 		Addr:              ":" + cfg.port,
-		Handler:           newHandler(src, newDashboardClient()),
+		Handler:           withToken(os.Getenv("PEERS_TOKEN"), newHandler(src, newDashboardClient())),
 		ReadHeaderTimeout: 10 * time.Second,
 		WriteTimeout:      60 * time.Second,
 		IdleTimeout:       120 * time.Second,

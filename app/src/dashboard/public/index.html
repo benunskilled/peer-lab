@@ -255,7 +255,8 @@
       <!-- While it is off: the race is not for miners alone, and which pool
            app needs setting up first (Umbrel's notes for each app). -->
       <p class="hint" id="pool-no-miner" hidden>No miner needed, and no pool app either: switch it on and "Find your fastest pool" tests the public pools against each other.<br>
-        With a pool app on this Umbrel you also see where your own pool stands. Every pool app works right away, except DATUM: it needs a Bitcoin address first.</p>
+        With a pool app on this Umbrel you also see where your own pool stands. Every pool app works right away, except DATUM: it needs a Bitcoin address first.<br>
+        Pools are reached directly, not over Tor: each pool sees your public IP address, even if Bitcoin Core runs over Tor only.</p>
       <div id="stratum-body">
       <div class="pick-own">
       <div class="inline-form" id="pool-templates">

@@ -1,6 +1,7 @@
 'use strict';
 
 const http = require('node:http');
+const { tokenHeaders } = require('./peers-service');
 
 // The peers service is internal and read-only: the page loads its script,
 // its map and its peer list from it under /peers/. Never forward cookies,
@@ -32,7 +33,8 @@ function proxyPeers(req, res, url, target = process.env.PEERS_URL || 'http://pee
   // Assign the path, do not resolve it as a URL: //evil must never change host.
   upstream.pathname = url.pathname.slice('/peers'.length);
   upstream.search = url.search;
-  const headers = {};
+  // The app's token, set here and never taken from the browser.
+  const headers = tokenHeaders();
   for (const name of ['accept', 'accept-encoding', 'if-none-match', 'if-modified-since', 'range']) {
     if (req.headers[name]) headers[name] = req.headers[name];
   }

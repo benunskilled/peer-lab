@@ -46,3 +46,23 @@ test('the peers service stays same-origin, read-only, and never receives credent
   await new Promise(r => upstream.close(r));
   assert.equal((await fetch(base + '/peers/api/peers')).status, 502);
 });
+
+test('the proxy sends the app\'s token to the peers service, never the browser\'s (R-0512-04)', async () => {
+  const http = require('node:http');
+  const { proxyPeers } = require('../src/lib/peers-proxy');
+  let seen;
+  const upstream = http.createServer((req, res) => { seen = req.headers['x-peer-lab-token']; res.end('{}'); });
+  await new Promise((r) => upstream.listen(0, '127.0.0.1', r));
+  const front = http.createServer((req, res) => proxyPeers(req, res, new URL(req.url, 'http://x'), `http://127.0.0.1:${upstream.address().port}`));
+  await new Promise((r) => front.listen(0, '127.0.0.1', r));
+  const before = process.env.PEERS_TOKEN;
+  try {
+    process.env.PEERS_TOKEN = 'app-token';
+    await fetch(`http://127.0.0.1:${front.address().port}/peers/api/peers`, { headers: { 'X-Peer-Lab-Token': 'from-browser' } });
+    assert.equal(seen, 'app-token');
+  } finally {
+    if (before === undefined) delete process.env.PEERS_TOKEN; else process.env.PEERS_TOKEN = before;
+    front.close();
+    upstream.close();
+  }
+});
