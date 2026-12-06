@@ -847,7 +847,8 @@ function handleProcessShutdown() {
 
 function main() {
   processGuard.install(logger, { onShutdown: handleProcessShutdown });
-  db.open();
+  // Writes a race and reads a few rows: a small page cache does.
+  db.open({ cacheKiB: 4096 });
   // The heartbeat runs whether or not the race does. A worker that is switched
   // off is healthy, not wedged, and its healthcheck has to be able to tell the
   // two apart.

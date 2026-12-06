@@ -370,13 +370,13 @@ END;`;
  * seeding), so the whole setup is simply run
  * again on a fresh connection a moment later, up to about half a minute.
  */
-function open() {
+function open({ cacheKiB } = {}) {
   if (db) return db;
   const dir = path.dirname(config.sqlitePath);
   fs.mkdirSync(dir, { recursive: true });
   for (let attempt = 1; ; attempt++) {
     try {
-      return openOnce();
+      return openOnce(cacheKiB);
     } catch (err) {
       try {
         if (db) db.close();
@@ -391,7 +391,7 @@ function open() {
   }
 }
 
-function openOnce() {
+function openOnce(cacheKiB) {
   db = new Database(config.sqlitePath);
   // First, before anything that takes a lock. On a fresh install all four
   // processes open this file at the same moment, and switching it to WAL is
@@ -402,6 +402,10 @@ function openOnce() {
   db.pragma('journal_mode = WAL');
   db.pragma('synchronous = NORMAL');
   db.pragma('foreign_keys = ON');
+  // Each process has its own page cache, up to 16 MB by better-sqlite3's
+  // default. One that reads little gets less (R-0612-02): the pages it does
+  // miss still come from the system's file cache.
+  if (cacheKiB) db.pragma(`cache_size = -${Math.floor(cacheKiB)}`);
   // Four separate processes (dashboard, peer-profiler, relay-profiler,
   // stratum-race) each hold their OWN connection to this same file. WAL
   // mode lets them read concurrently, but a writer can still briefly block

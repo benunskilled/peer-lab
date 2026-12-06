@@ -1421,7 +1421,8 @@ function main() {
     },
   });
 
-  db.open();
+  // Half the default page cache (R-0612-02); measured in the test app.
+  db.open({ cacheKiB: 8192 });
   health.start(db, 'dashboard', logger, () => ({ sseClients: sseClients.size }));
 
   subscription = hashblock.start({
