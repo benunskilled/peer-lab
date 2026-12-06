@@ -499,8 +499,11 @@ function addLaterColumns() {
   // Who brings transactions (tx-supply.js, 05.12.2026): in how many polls of
   // the session Core's last_transaction moved, out of how many, the last one
   // (unix seconds) and the bytes of tx, inv and getdata the peer sent.
-  // Recorded, not shown yet.
-  for (const c of ['tx_polls', 'tx_new_polls', 'last_tx_at', 'rx_tx_bytes', 'rx_inv_bytes', 'rx_getdata_bytes']) {
+  // Recorded, not shown yet. Since 06.12. (R-0612-01) also the seconds those
+  // polls spanned, and the inv and getdata bytes this node sent the peer:
+  // its getdata asks us, ours asks it.
+  for (const c of ['tx_polls', 'tx_new_polls', 'last_tx_at', 'rx_tx_bytes', 'rx_inv_bytes', 'rx_getdata_bytes',
+    'tx_observed_s', 'sent_inv_bytes', 'sent_getdata_bytes']) {
     addColumn('peer_session', c, 'INTEGER');
   }
   // The blockmintxfee advice reads the latest blocks with fees (fee-advice.js):
