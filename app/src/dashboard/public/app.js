@@ -1930,6 +1930,26 @@ async function copyText(text, button) {
   }
 }
 
+// Every address box of the final's list as wide as the longest, so the Copy
+// buttons line up (07.12.2026). Measured on one line in a hidden copy, folded
+// rows too; set from here, as the page's rules block style attributes in the
+// HTML. In a folded card nothing has a width: left as it is, and measured
+// again when the card opens.
+function alignFinalAddrs() {
+  for (const ol of document.querySelectorAll('#auto-card .auto-top')) {
+    const codes = [...ol.querySelectorAll('.auto-connect code')];
+    if (!codes.length) continue;
+    const probe = document.createElement('span');
+    probe.className = 'auto-connect at-probe';
+    const code = probe.appendChild(document.createElement('code'));
+    ol.appendChild(probe);
+    let widest = 0;
+    for (const c of codes) { code.innerHTML = c.innerHTML; widest = Math.max(widest, code.getBoundingClientRect().width); }
+    probe.remove();
+    if (widest > 0) ol.style.setProperty('--at-addr', `${Math.ceil(widest)}px`);
+  }
+}
+
 function renderAuto(s) {
   if (!s) return;
   autoStatus = s;
@@ -2019,25 +2039,11 @@ function renderAuto(s) {
       ${finalists ? `<p class="auto-sub">Final · the fastest ${finalists} head to head on the same ${s.finalBlocks} blocks</p>` : '<p class="auto-sub">Fastest for your node</p>'}
       ${list}
       ${all}
-      <div class="auto-btns"><button type="button" data-action="auto-use">Use the top ${topN}</button><button type="button" class="secondary" data-action="auto-again">Run again</button></div>
-      <p class="hint">Replaces the pools you raced before.${own ? ' Your own pool stays.' : ''}</p>`;
+      <div class="auto-btns">${topN ? `<button type="button" data-action="auto-use">Use the top ${topN}</button>` : ''}<button type="button" class="secondary" data-action="auto-again">Run again</button></div>
+      ${topN ? `<p class="hint">Replaces the pools you raced before.${own ? ' Your own pool stays.' : ''}</p>` : ''}`;
   }
   setHtml('auto-card', html);
-  // Every address box as wide as the longest, so the Copy buttons line up
-  // (07.12.2026). Measured on one line in a hidden copy, folded rows too; set
-  // here, as the page's rules block style attributes in the HTML.
-  for (const ol of document.querySelectorAll('#auto-card .auto-top')) {
-    const codes = [...ol.querySelectorAll('.auto-connect code')];
-    if (!codes.length) continue;
-    const probe = document.createElement('span');
-    probe.className = 'auto-connect at-probe';
-    const code = probe.appendChild(document.createElement('code'));
-    ol.appendChild(probe);
-    let widest = 0;
-    for (const c of codes) { code.innerHTML = c.innerHTML; widest = Math.max(widest, code.getBoundingClientRect().width); }
-    probe.remove();
-    ol.style.setProperty('--at-addr', `${Math.ceil(widest)}px`);
-  }
+  alignFinalAddrs();
 }
 
 // Switching it on asks first, with how long the run takes: after that one
@@ -2483,6 +2489,8 @@ for (const card of document.querySelectorAll('main > section.panel')) {
     onShow: foldSums,
     // The traffic chart measures its width.
     onOpening: () => window.dispatchEvent(new Event('resize')),
+    // So do the final's address boxes, once the card is open.
+    onOpened: alignFinalAddrs,
   });
 }
 {
