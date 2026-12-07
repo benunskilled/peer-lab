@@ -1713,7 +1713,7 @@ details.card.panel summary::before { margin: 0 2px 0 1px; width: 6px; height: 6p
    columns there too (07.12.2026). */
 .fee-numbers { container: fee-numbers / inline-size; }
 .fee-table .fee-x { display: none; }
-@container fee-numbers (min-width: 520px) {
+@container fee-numbers (min-width: 580px) {
   .fee-table .fee-x { display: table-cell; }
   .fee-table th, .fee-table td { padding-left: 26px; }
   /* The Sooner column says it: not again under the table. */
