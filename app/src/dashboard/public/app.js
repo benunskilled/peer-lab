@@ -1829,6 +1829,16 @@ let autoStatus = null; // the last answer of /api/pools/auto
 // and the rest one click away.
 // A pool whose first job for a block has only the coinbase (04.12.2026).
 const EMPTY_TAG = ' <span class="off-tag" title="Its first job had no transactions; one with transactions came later. The time is the empty job&#39;s.">empty job first</span>';
+const EMPTY_SHORT = EMPTY_TAG.replace('>empty job first<', '>empty<');
+
+// The address a miner connects to (02.12.2026); on a phone it breaks after
+// "//" and before the port, never inside a word. Shown only: when it does
+// not fit, "stratum+tcp://" on one line and the server whole on the next (one
+// box); only a server longer than the line breaks, after a dot. Hyphens do
+// not break (U+2011). Copy takes the address as it is.
+const stratumUrl = (p) => `stratum+tcp://${p.host}:${p.port}`;
+const shownUrl = (p) => `stratum+tcp://<wbr><span class="u-host">${escapeHtml(p.host).replace(/-/g, '\u2011').replace(/\./g, '.<wbr>')}:${escapeHtml(String(p.port))}</span>`;
+const connectBox = (p) => (p.host && p.port ? `<span class="auto-connect"><code>${shownUrl(p)}</code><button type="button" class="secondary" data-action="copy-text" data-text="${escapeHtml(stratumUrl(p))}">Copy</button></span>` : '');
 
 function poolList(pools, isFinal) {
   if (!pools.length) return '';
@@ -1836,21 +1846,15 @@ function poolList(pools, isFinal) {
   const behind = (p) => (isFinal
     ? `<span class="at-behind hint">${fmtMs(p.finalMs)}<span class="at-words"> behind the first</span></span><span class="at-firsts hint">first on ${num(p.finalFirsts ?? 0)} of ${num(p.finalBlocks ?? 0)}</span>`
     : `<span class="at-behind hint">${fmtMs(p.firstMs)}<span class="at-words"> behind the first</span></span><span class="at-firsts hint">first on ${num(p.firsts ?? 0)} of ${num(p.blocks ?? 0)}</span>`);
-  // The address a miner connects to (02.12.2026); on a phone it breaks after
-  // "//" and before the port, never inside a word.
-  const url = (p) => `stratum+tcp://${p.host}:${p.port}`;
-  // Shown only: when it does not fit, "stratum+tcp://" on one line and the
-  // server whole on the next (one box); only a server longer than the line
-  // breaks, after a dot. Hyphens do not break (U+2011). Copy takes the
-  // address as it is.
-  const shownUrl = (p) => `stratum+tcp://<wbr><span class="u-host">${escapeHtml(p.host).replace(/-/g, '\u2011').replace(/\./g, '.<wbr>')}:${escapeHtml(String(p.port))}</span>`;
-  const connect = (p) => (p.host && p.port ? `<span class="auto-connect"><code>${shownUrl(p)}</code><button type="button" class="secondary" data-action="copy-text" data-text="${escapeHtml(url(p))}">Copy</button></span>` : '');
-  const items = pools.map((p, i) => `<li${isFinal && i >= 5 ? ' class="at-more"' : ''}><div class="at-row"><span class="at-name">${pickFlag(p.country)} ${escapeHtml(p.name)}${p.emptyFirst ? EMPTY_TAG : ''}</span>${behind(p)}${connect(p)}</div></li>`).join('');
+  const items = pools.map((p, i) => `<li${isFinal && i >= 5 ? ' class="at-more"' : ''}><div class="at-row"><span class="at-name">${pickFlag(p.country)} ${escapeHtml(p.name)}${p.emptyFirst ? EMPTY_SHORT : ''}</span>${behind(p)}${connectBox(p)}</div></li>`).join('');
   const toggle = isFinal && pools.length > 5
     ? `<button type="button" class="link" data-action="final-all">${autoFinalOpen ? 'Show top 5 only' : `Show all ${pools.length} in the final`}</button>` : '';
   return `<ol class="auto-top${autoFinalOpen ? ' at-all' : ''}">${items}</ol>${toggle}`;
 }
 let autoAllOpen = false;
+// Rows of the whole ranking opened with a tap, by address: they stay open
+// when the card is drawn anew (07.12.2026).
+const autoRowsOpen = new Set();
 // The final's whole list, folded the same way (03.12.2026).
 let autoFinalOpen = false;
 // Which pools the next run tests: all, solo or shared. Starts on all each time.
@@ -1931,7 +1935,7 @@ function renderAuto(s) {
   autoStatus = s;
   foldSums();
   // The whole ranking starts folded for each finished run.
-  if (s.state !== 'done') autoAllOpen = false;
+  if (s.state !== 'done') { autoAllOpen = false; autoRowsOpen.clear(); }
   // The final's list stays as the reader left it, from the standing to the result.
   if (s.state === 'off' || (s.state === 'running' && !s.final)) autoFinalOpen = false;
   const on = s.state !== 'off';
@@ -1981,17 +1985,33 @@ function renderAuto(s) {
     // In the group order, the numbers it shows: the final has its own list.
     const byGroup = (s.ranking || []).slice().sort((a, b) => a.fewReports - b.fewReports
       || (a.firstMs == null) - (b.firstMs == null) || (a.firstMs ?? 0) - (b.firstMs ?? 0) || (b.firsts ?? 0) - (a.firsts ?? 0));
-    const rows = byGroup.map((p, i) => `<tr${p.fewReports ? ' class="pool-off"' : ''}>
-        <td>${p.fewReports ? '' : i + 1}</td>
-        <td>${pickFlag(p.country)} ${escapeHtml(p.name)}${p.emptyFirst ? EMPTY_TAG : ''}${p.fewReports ? ' <span class="off-tag">few answers</span>' : ''}</td>
-        <td>${fmtMs(p.firstMs)}</td>
-        <td>${p.firsts ?? 0}</td>
-        <td>${p.reports ?? 0} of ${p.blocks ?? 0}</td>
-        ${own ? `<td>${signedMs(p.vsOwnMs)}</td>` : ''}
-      </tr>`).join('');
+    // One row per pool, the whole name always (07.12.2026: nothing cut off),
+    // a long one going on under the name, not under the flag. A tap opens the
+    // rest: on a phone the numbers that have no column there, then "empty job
+    // first" in words and the address to copy. On a wide card the address
+    // has a column of its own and only "empty" opens.
+    const cols = own ? 8 : 7;
+    const rows = byGroup.map((p, i) => {
+      const key = `${p.host}:${p.port}`;
+      const open = autoRowsOpen.has(key);
+      const name = escapeHtml(p.name).replace(/\.(?=\S)/g, '.<wbr>');
+      const narrow = `<p class="ar-narrow">${own ? `vs yours: ${signedMs(p.vsOwnMs)} · ` : ''}Wins: ${num(p.firsts ?? 0)} · Answered: ${num(p.reports ?? 0)} of ${num(p.blocks ?? 0)}</p>`;
+      const empty = p.emptyFirst ? '<p>Empty job first: its first job for the block had no transactions; one with transactions came later. The time is the empty job’s.</p>' : '';
+      return `<tr class="ar-row${p.fewReports ? ' pool-off' : ''}${p.emptyFirst ? ' ar-more' : ''}${open ? ' ar-open' : ''}" data-key="${escapeHtml(key)}">
+        <td class="c-rank">${p.fewReports ? '' : i + 1}</td>
+        <td class="c-name"><span class="ar-pool"><span class="ar-flag">${pickFlag(p.country)}</span><span class="ar-text">${name}${p.emptyFirst ? ' <span class="off-tag">empty</span>' : ''}${p.fewReports ? ' <span class="off-tag">few answers</span>' : ''}</span></span></td>
+        <td class="c-addr">${p.host && p.port ? `<span class="ar-copy"><code>${escapeHtml(stratumUrl(p))}</code><button type="button" class="secondary" data-action="copy-text" data-text="${escapeHtml(stratumUrl(p))}">Copy</button></span>` : ''}</td>
+        <td class="c-ms">${fmtMs(p.firstMs)}</td>
+        <td class="c-wins">${p.firsts ?? 0}</td>
+        <td class="c-ans">${p.reports ?? 0} of ${p.blocks ?? 0}</td>
+        ${own ? `<td class="c-vs">${signedMs(p.vsOwnMs)}</td>` : ''}
+        <td class="c-chev" aria-hidden="true"><span>›</span></td>
+      </tr>
+      <tr class="ar-detail"${open ? '' : ' hidden'} data-key="${escapeHtml(key)}"><td colspan="${cols}">${narrow}${empty}<div class="ar-addr">${connectBox(p)}</div></td></tr>`;
+    }).join('');
     const all = rows ? `<details class="auto-all"${autoAllOpen ? ' open' : ''}><summary>All ${s.ranking.length} pools</summary>
       <p class="hint">“Behind first”: how far behind the first job for the same block, on average over its ${s.screenBlocks} blocks. ${s.fewReports ? `Answered fewer than ${s.minReports} of their ${s.screenBlocks} blocks: listed last, not among the fastest. ` : ''}${own ? `“vs yours”: sooner (−) or later (+) than ${own}, on the same blocks.` : ''}</p>
-      <div class="auto-rank-wrap"><table class="auto-rank"><thead><tr><th>#</th><th>Pool</th><th>Behind first</th><th>Wins</th><th>Answered</th>${own ? '<th>vs yours</th>' : ''}</tr></thead>
+      <div class="auto-rank-wrap"><table class="auto-rank"><thead><tr><th class="c-rank">#</th><th class="c-name">Pool</th><th class="c-addr"></th><th class="c-ms">Behind first</th><th class="c-wins">Wins</th><th class="c-ans">Answered</th>${own ? '<th class="c-vs">vs yours</th>' : ''}<th class="c-chev"></th></tr></thead>
       <tbody>${rows}</tbody></table></div></details>` : '';
     html = `<div class="auto-head"><b>Done · ${s.total} ${KIND_WORD[s.kind] || ''}pools tested${took}</b>${s.finishedAt ? `<span class="hint">finished ${fmtDuration(Date.now() - s.finishedAt)} ago</span>` : ''}</div>
       ${head}
@@ -2084,6 +2104,20 @@ document.getElementById('auto-no').addEventListener('click', () => { document.ge
 document.getElementById('auto-card').addEventListener('click', (e) => {
   const sum = e.target.closest('.auto-all > summary');
   if (sum) autoAllOpen = !sum.parentElement.open;
+  // A row opens with a tap and closes with one on it or on what it opened -
+  // but not when that tap was on Copy.
+  const row = !e.target.closest('button, code') && e.target.closest('.auto-rank tr[data-key]');
+  // On a wide card the address has its column: only "empty" has more to show.
+  const wide = row && row.closest('table').querySelector('td.c-addr')?.offsetParent != null;
+  const head = row && (row.classList.contains('ar-detail') ? row.previousElementSibling : row);
+  if (row && (!wide || head.classList.contains('ar-more') || head.classList.contains('ar-open'))) {
+    const key = row.dataset.key;
+    const tr = row.classList.contains('ar-detail') ? row.previousElementSibling : row;
+    const open = !autoRowsOpen.has(key);
+    if (open) autoRowsOpen.add(key); else autoRowsOpen.delete(key);
+    tr.classList.toggle('ar-open', open);
+    tr.nextElementSibling.hidden = !open;
+  }
   const fin = e.target.closest('button[data-action="final-all"]');
   if (fin) {
     autoFinalOpen = !autoFinalOpen;
