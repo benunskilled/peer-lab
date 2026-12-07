@@ -164,7 +164,7 @@ test('timed after Core: comparable across groups; a block Core never announced d
   assert.ok(later.score_ms > done.score_ms);
 });
 
-test('the run ends when every listed pool had its 10: only the local pool races, "Use these" adds the five fastest', () => {
+test('the run ends when every listed pool had its 10: only the local pool races, "Use the top 5" adds the five fastest', () => {
   reset();
   const own = addPool('GoBrrr', 'gobrrr', 3333);
   auto.start(0, () => 0.5);
@@ -249,7 +249,7 @@ test('a run of solo or shared pools tests only those; many local pools leave few
   toggle.setEnabled(false);
 });
 
-test('review: no Core announcements, ranking behind the first job, "Use these" within twenty', async () => {
+test('review: no Core announcements, ranking behind the first job, "Use the top 5" within twenty', async () => {
   reset();
   db.instance.prepare('DELETE FROM relay_race').run();
   addPool('GoBrrr', 'gobrrr', 3333);
@@ -345,7 +345,7 @@ test('R-2911-01: a run whose pools all went quiet still moves on Core\'s blocks'
   auto.stop();
 });
 
-test('R-2911-01: in a run only the local pools and those on trial race; a stale "Use these" ends nothing', async () => {
+test('R-2911-01: in a run only the local pools and those on trial race; a stale "Use the top 5" ends nothing', async () => {
   reset();
   const own = addPool('GoBrrr', 'gobrrr', 3333);
   auto.start(0, () => 0.5);
@@ -546,12 +546,12 @@ test('the final: the fastest fifteen race again on the same blocks, and that dec
   const ghostName = db.instance.prepare('SELECT label FROM stratum_pool WHERE id = ?').get(ghost).label;
   assert.ok(!s.fastest.some((p) => p.name === ghostName), 'gone for nine of ten blocks: not among the five');
   assert.deepEqual(racing().map((p) => p.id), [own], 'only the local pool after the final');
-  // "Use these" takes the final's five.
+  // "Use the top 5" takes the final's five.
   auto.stop({ use: true });
   assert.ok(racing().some((p) => p.id === star));
 });
 
-test('stopped without "Use these", the choice from before the run comes back', () => {
+test('stopped without "Use the top 5", the choice from before the run comes back', () => {
   // R-0312-03: a favourite added by hand stayed switched off, the pools
   // tested stayed in the race.
   reset();

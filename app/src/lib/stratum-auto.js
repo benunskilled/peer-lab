@@ -8,7 +8,7 @@
  * time, none sooner out and none kept longer. The owner's local pools race
  * all the way through. While it runs the owner only watches. When every pool
  * has had its 10 the race keeps only the local pools, and the page shows the
- * ranking; "Use these" adds the five fastest (29.11.2026).
+ * ranking; "Use the top 5" adds the five fastest (29.11.2026).
  *
  * The yardstick is the block itself (02.12.2026): how far behind the first
  * job for that block a pool's job came. Core and the local pool were the
@@ -435,7 +435,7 @@ function start(now = Date.now(), random = Math.random, kind = 'all') {
     }
     db.instance.prepare('DELETE FROM stratum_auto_pool').run();
     // The owner's choice as it was: back when the run is stopped without
-    // "Use these" (R-0312-03: it stayed replaced, a favourite added by hand
+    // "Use the top 5" (R-0312-03: it stayed replaced, a favourite added by hand
     // switched off for good).
     const before = db.instance.prepare('SELECT id, chosen, enabled FROM stratum_pool').all();
     const ins = db.instance.prepare(`INSERT INTO stratum_auto_pool
@@ -543,7 +543,7 @@ function stop({ use = false } = {}) {
         added += 1;
       }
     }
-    // Stopped or closed without "Use these": the choice from before the run.
+    // Stopped or closed without "Use the top 5": the choice from before the run.
     if (!use && Array.isArray(s.before)) {
       const was = new Map(s.before.map((r) => [r.id, r]));
       const set = db.instance.prepare('UPDATE stratum_pool SET chosen = ?, enabled = ? WHERE id = ?');

@@ -1973,6 +1973,8 @@ function renderAuto(s) {
     const inFinal = (s.ranking || []).filter((p) => p.finalMs != null);
     const finalists = inFinal.length;
     const list = poolList(finalists ? inFinal : s.fastest, finalists > 0);
+    // What the button adds: the five fastest, or fewer when fewer were measured.
+    const topN = Math.min(5, (finalists ? inFinal : s.fastest || []).length);
     // Every pool tested, in the same order (R-2911-01): behind the first job,
     // how often first, how many of its 10 blocks it answered and, with a
     // local pool, against yours.
@@ -1997,7 +1999,8 @@ function renderAuto(s) {
       ${finalists ? `<p class="auto-sub">Final · the fastest ${finalists} head to head on the same ${s.finalBlocks} blocks</p>` : '<p class="auto-sub">Fastest for your node</p>'}
       ${list}
       ${all}
-      <div class="auto-btns"><button type="button" data-action="auto-use">Use these</button><button type="button" class="secondary" data-action="auto-again">Run again</button></div>`;
+      <div class="auto-btns"><button type="button" data-action="auto-use">Use the top ${topN}</button><button type="button" class="secondary" data-action="auto-again">Run again</button></div>
+      <p class="hint">Replaces the pools you raced before.${own ? ' Your own pool stays.' : ''}</p>`;
   }
   setHtml('auto-card', html);
 }
