@@ -1711,10 +1711,13 @@ details.card.panel summary::before { margin: 0 2px 0 1px; width: 6px; height: 6p
 .fee-table td.fee-minus { color: color-mix(in srgb, var(--bad) 75%, var(--text)); }
 /* How the gain comes about, only where there is room; more air between the
    columns there too (07.12.2026). */
+.fee-numbers { container: fee-numbers / inline-size; }
 .fee-table .fee-x { display: none; }
-@container (min-width: 520px) {
+@container fee-numbers (min-width: 520px) {
   .fee-table .fee-x { display: table-cell; }
   .fee-table th, .fee-table td { padding-left: 26px; }
+  /* The Sooner column says it: not again under the table. */
+  .fee-numbers .fee-sooner { display: none; }
 }
 .panel .fee-table tr:hover td { background: none; }
 /* Fees run to seven digits on a real node (03.12.2026): on the
