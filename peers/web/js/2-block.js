@@ -276,13 +276,14 @@
     // How often, as a count: "45 of the last 100", not only a share (02.12.2026).
     // What asking cost here: one round trip to the peer that sent the block,
     // its ping (03.12.2026) - not how much later such blocks came, which is
-    // mostly how full they are. This node's own numbers stand out.
+    // mostly how full they are. This node's own numbers stand out, in the
+    // text's colour like in every grey sentence (07.12.2026).
     const ping = last && last.asked_ping_ms;
-    const strong = (t) => { const b = document.createElement("b"); b.textContent = t; return b; };
+    const hl = (t) => { const b = document.createElement("span"); b.className = "hl"; b.textContent = t; return b; };
     if (last && last.asked != null) {
-      tip.append("Core had to ask for missing transactions (getblocktxn) on ", strong(`${last.asked.toLocaleString("en-US")} of the last ${last.blocks.toLocaleString("en-US")} blocks`));
+      tip.append("Core had to ask for missing transactions (getblocktxn) on ", hl(last.asked.toLocaleString("en-US")), " of the last ", hl(last.blocks.toLocaleString("en-US")), " blocks");
       // The ping and a little more: Core still checks what came back.
-      if (ping != null) tip.append(": each time one more round trip to the peer, a ping of about ", strong(window.peerLab.fmtMs(ping)), " here plus checking the missing transactions");
+      if (ping != null) tip.append(": each time one more round trip to the peer, a ping of about ", hl(window.peerLab.fmtMs(ping)), " here plus checking the missing transactions");
       tip.append(". ");
     }
     tip.append("Bitcoin Core keeps only 100 rejected or replaced transactions for rebuilding blocks by default (blockreconstructionextratxn). A larger value, e.g. 10000, can help: Bitcoin Node app \u2192 Settings \u2192 Advanced, add ");

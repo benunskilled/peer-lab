@@ -129,6 +129,9 @@ const ESCAPE_MAP = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'":
 function escapeHtml(str) {
   return String(str).replace(/[&<>"']/g, (c) => ESCAPE_MAP[c]);
 }
+// A number from this node inside a grey sentence, in the text's own colour so
+// it stands out (07.12.2026). Fixed numbers of the explanation stay grey.
+const hl = (x) => `<span class="hl">${x}</span>`;
 
 
 
@@ -1468,15 +1471,15 @@ function feeNumbersHtml(a, more = '') {
   const ms = has ? a.table.slice(1).map((r) => r.savedMs) : [];
   const lo = Math.min(...ms);
   const hi = Math.max(...ms);
-  const sooner = !ms.length ? '' : lo === hi ? `${n(lo)} ms` : `${n(lo)}–${n(hi)} ms`;
+  const sooner = !ms.length ? '' : hl(lo === hi ? `${n(lo)} ms` : `${n(lo)}–${n(hi)} ms`);
   return `<details class="fee-numbers" data-pool="${escapeHtml(String(a.id))}"${feeNumbersOpen.has(String(a.id)) ? ' open' : ''}><summary>Show the numbers</summary>
     ${more}
     ${has ? `<div class="fee-table"><table>
       <thead><tr><th>Min fee<br><span class="unit">sat/vB</span></th><th>Tx</th><th>Fees<br><span class="unit">sat</span></th><th>Avg. gain<br><span class="unit">sat</span></th></tr></thead>
       <tbody>${rows}</tbody>
     </table></div>
-    <p class="hint">Per block found, on average over the last ${n(a.blocks)} blocks. The job comes ${sooner} sooner at every rate above now. Avg. gain: what the better chance at a block is worth over many blocks, less the fees left out. A single block you find just earns the fees in the Fees column. The times are estimated from the template sizes seen here (${n(a.smallest)} to ${n(a.largest)} transactions).</p>
-    <p class="hint">Each second your miner works on an old block costs on average about ${n(a.secondSats)} sat (1/600 of the block reward plus fees).</p>` : ''}
+    <p class="hint">Per block found, on average over the last ${hl(n(a.blocks))} blocks. The job comes ${sooner} sooner at every rate above now. Avg. gain: what the better chance at a block is worth over many blocks, less the fees left out. A single block you find just earns the fees in the Fees column. The times are estimated from the template sizes seen here (${hl(n(a.smallest))} to ${hl(n(a.largest))} transactions).</p>
+    <p class="hint">Each second your miner works on an old block costs on average about ${hl(`${n(a.secondSats)} sat`)} (1/600 of the block reward plus fees).</p>` : ''}
   </details>`;
 }
 // Under every state: a node whose own setting is already high never sees the
@@ -1484,7 +1487,7 @@ function feeNumbersHtml(a, more = '') {
 // 0.1 sat/vB is Core's relay floor; at or under it nothing is missed.
 function feeAdviceHtml(a) {
   const lower = Number(a.minfee) > 0.1
-    ? `<p class="hint">Your blockmintxfee is ${satVb(a.minfee)} sat/vB. Cheaper transactions never reach your template, so this can't tell whether a lower one would pay. Lower it, and after about ${Number(a.need).toLocaleString('en-US')} blocks the advice shows which rate pays best.</p>`
+    ? `<p class="hint">Your blockmintxfee is ${hl(`${satVb(a.minfee)} sat/vB`)}. Cheaper transactions never reach your template, so this can't tell whether a lower one would pay. Lower it, and after about ${Number(a.need).toLocaleString('en-US')} blocks the advice shows which rate pays best.</p>`
     : '';
   // Above the fold, where it is read.
   const body = feeAdviceBody(a);
@@ -1507,16 +1510,16 @@ function feeAdviceBody(a) {
         <div class="fee-tile fee-cost"><span class="fee-tile-label">Cost</span><span class="fee-tile-value">~${round(a.lostSats)} sat</span><span class="fee-tile-sub">fees per block</span></div>
         <div class="fee-tile fee-gain"><span class="fee-tile-label">Sooner</span><span class="fee-tile-value">~${round(a.savedMs)} ms</span><span class="fee-tile-sub">worth ~${round(a.worthSats)} sat</span></div>
       </div>
-      <p class="hint">${breakEven ? `Pays off if ${name} really gets new work at least ~${round(breakEven)} ms sooner. ` : ''}The ~${round(a.savedMs)} ms is an estimate, not measured yet. Your call.</p>
-      ${feeNumbersHtml(a, `<p class="hint">It leaves out about ${n(a.tx - a.bestTx)} cheap transactions (under ${satVb(a.best)} sat/vB). The time saved is estimated from the template sizes of the last ${n(a.blocks)} blocks.</p>
-      <p class="hint">Set it in the Bitcoin Node app: Settings → Optimization → blockmintxfee enter ${satVb(a.best)}. Saving restarts Bitcoin Core.</p>`)}`;
+      <p class="hint">${breakEven ? `Pays off if ${name} really gets new work at least ${hl(`~${round(breakEven)} ms`)} sooner. ` : ''}The ${hl(`~${round(a.savedMs)} ms`)} is an estimate, not measured yet. Your call.</p>
+      ${feeNumbersHtml(a, `<p class="hint">It leaves out about ${hl(n(a.tx - a.bestTx))} cheap transactions (under ${hl(`${satVb(a.best)} sat/vB`)}). The time saved is estimated from the template sizes of the last ${hl(n(a.blocks))} blocks.</p>
+      <p class="hint">Set it in the Bitcoin Node app: Settings → Optimization → blockmintxfee enter ${hl(satVb(a.best))}. Saving restarts Bitcoin Core.</p>`)}`;
   }
   if (a.state === 'keep') return `<p><b>Minimum fee for ${name} (blockmintxfee):</b> a higher one would not help now. ${a.why === 'small' ? 'It would save too little time to be worth restarting Bitcoin Core.' : 'The time it saves is worth less than the fees it leaves out.'}</p>
-    <p class="hint">From the last ${n(a.blocks)} blocks.</p>
+    <p class="hint">From the last ${hl(n(a.blocks))} blocks.</p>
     ${feeNumbersHtml(a)}`;
-  if (a.state === 'sizes') return `<p class="hint">No blockmintxfee advice for ${name} yet: the templates of the last ${n(a.blocks)} blocks were all about the same size, so it cannot tell yet what fewer transactions would save.</p>`;
+  if (a.state === 'sizes') return `<p class="hint">No blockmintxfee advice for ${name} yet: the templates of the last ${hl(n(a.blocks))} blocks were all about the same size, so it cannot tell yet what fewer transactions would save.</p>`;
   // A block every ten minutes or so: what is left, roughly.
-  return `<p class="hint">blockmintxfee advice for ${name}: collecting data, ${n(a.blocks)} of ${n(a.need)} blocks (about ${fmtLong(Math.max(1, a.need - a.blocks) * 600000)} left).</p>`;
+  return `<p class="hint">blockmintxfee advice for ${name}: collecting data, ${hl(n(a.blocks))} of ${n(a.need)} blocks (about ${hl(fmtLong(Math.max(1, a.need - a.blocks) * 600000))} left).</p>`;
 }
 
 // The pool the finished test's card shows the advice for: under the table it
@@ -1976,7 +1979,7 @@ function renderAuto(s) {
   let html;
   if (s.state === 'running') {
     const lead = s.fastest[0];
-    const where = own && s.of > 1 ? ` So far ${own} is <b>#${s.rank}</b> of ${s.of}.`
+    const where = own && s.of > 1 ? ` So far ${own} is <b>${hl(`#${s.rank}`)}</b> of ${hl(s.of)}.`
       : !own && lead ? ` Fastest so far: <b>${escapeHtml(lead.name)}</b>.` : '';
     // The final (03.12.2026): the fastest race once more, on the same blocks.
     const title = s.final
@@ -1987,13 +1990,13 @@ function renderAuto(s) {
       <p class="hint">Watching only: the pools change by themselves.${where}</p>
       ${s.final ? `<p class="auto-sub">Standing so far</p>${poolList(s.ranking.filter((p) => p.status === 'final'), true)}` : ''}
       ${s.coreSilent ? '<p class="hint"><b>Waiting for Core:</b> the last blocks have no announcement from your node\'s Core (ZMQ) on record, and the test is timed on it.</p>' : ''}
-      ${s.stalledMin != null ? `<p class="hint"><b>No new block for ${s.stalledMin.toLocaleString('en-US')} min.</b> The test goes on with the next one; the time left counts from then.</p>` : ''}`;
+      ${s.stalledMin != null ? `<p class="hint"><b>No new block for ${hl(`${s.stalledMin.toLocaleString('en-US')} min`)}.</b> The test goes on with the next one; the time left counts from then.</p>` : ''}`;
   } else {
     const took = s.finishedAt && s.startedAt ? ` in ${fmtLong(s.finishedAt - s.startedAt)}` : '';
     const head = own
       ? `<p class="auto-big">${own} is #${s.rank} of ${s.of}</p>
-        <p class="hint">${s.faster} ${s.faster === 1 ? 'pool was' : 'pools were'} faster than yours, ${s.even} about even, ${s.slower} slower${s.silent ? `, ${s.silent} never sent work` : ''}.</p>`
-      : `<p class="hint">No local pool to compare with: ranked by how far behind the first job for each block each pool's job came.${s.silent ? ` ${s.silent} pools never sent work.` : ''}</p>`;
+        <p class="hint">${hl(s.faster)} ${s.faster === 1 ? 'pool was' : 'pools were'} faster than yours, ${hl(s.even)} about even, ${hl(s.slower)} slower${s.silent ? `, ${hl(s.silent)} never sent work` : ''}.</p>`
+      : `<p class="hint">No local pool to compare with: ranked by how far behind the first job for each block each pool's job came.${s.silent ? ` ${hl(s.silent)} pools never sent work.` : ''}</p>`;
     const inFinal = (s.ranking || []).filter((p) => p.finalMs != null);
     const finalists = inFinal.length;
     const list = poolList(finalists ? inFinal : s.fastest, finalists > 0);
