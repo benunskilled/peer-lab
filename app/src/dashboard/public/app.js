@@ -1466,8 +1466,12 @@ function feeNumbersHtml(a, more = '') {
   const signed = (x) => (x > 0 ? `+${n(x)}` : x < 0 ? `−${n(-x)}` : '0');
   // Four columns fit any phone (03.12.2026); how much sooner is about the
   // same at every rate, so it is said once under the table.
+  // On a wide card three more columns show how the gain comes about: how
+  // much sooner, the fees left out and what sooner is worth; the gain is the
+  // one less the other. Gain green, loss red, softly (07.12.2026).
+  const now = has ? a.table[0] : null;
   const rows = !has ? '' : a.table.map((r, i) => `<tr${r.rate === a.best && a.state === 'ok' ? ' class="fee-best"' : ''}>
-      <td>${i ? satVb(r.rate) : 'now'}</td><td>${n(r.tx)}</td><td>${n(r.fees)}</td><td>${i ? signed(r.net) : '–'}</td></tr>`).join('');
+      <td>${i ? satVb(r.rate) : 'now'}</td><td>${n(r.tx)}</td><td>${n(r.fees)}</td><td class="fee-x">${i ? n(r.savedMs) : '–'}</td><td class="fee-x">${i ? signed(r.fees - now.fees) : '–'}</td><td class="fee-x">${i ? signed(r.net + now.fees - r.fees) : '–'}</td><td${i && r.net ? ` class="${r.net > 0 ? 'fee-plus' : 'fee-minus'}"` : ''}>${i ? signed(r.net) : '–'}</td></tr>`).join('');
   const ms = has ? a.table.slice(1).map((r) => r.savedMs) : [];
   const lo = Math.min(...ms);
   const hi = Math.max(...ms);
@@ -1475,7 +1479,7 @@ function feeNumbersHtml(a, more = '') {
   return `<details class="fee-numbers" data-pool="${escapeHtml(String(a.id))}"${feeNumbersOpen.has(String(a.id)) ? ' open' : ''}><summary>Show the numbers</summary>
     ${more}
     ${has ? `<div class="fee-table"><table>
-      <thead><tr><th>Min fee<br><span class="unit">sat/vB</span></th><th>Tx</th><th>Fees<br><span class="unit">sat</span></th><th>Avg. gain<br><span class="unit">sat</span></th></tr></thead>
+      <thead><tr><th>Min fee<br><span class="unit">sat/vB</span></th><th>Tx</th><th>Fees<br><span class="unit">sat</span></th><th class="fee-x">Sooner<br><span class="unit">ms</span></th><th class="fee-x">Left out<br><span class="unit">sat</span></th><th class="fee-x">Worth<br><span class="unit">sat</span></th><th>Avg. gain<br><span class="unit">sat</span></th></tr></thead>
       <tbody>${rows}</tbody>
     </table></div>
     <p class="hint">Per block found, on average over the last ${hl(n(a.blocks))} blocks. The job comes ${sooner} sooner at every rate above now. Avg. gain: what the better chance at a block is worth over many blocks, less the fees left out. A single block you find just earns the fees in the Fees column. The times are estimated from the template sizes seen here (${hl(n(a.smallest))} to ${hl(n(a.largest))} transactions).</p>

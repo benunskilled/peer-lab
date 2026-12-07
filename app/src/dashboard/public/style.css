@@ -1706,6 +1706,16 @@ details.card.panel summary::before { margin: 0 2px 0 1px; width: 6px; height: 6p
 .fee-table th .unit { text-transform: none; letter-spacing: 0; }
 .fee-table th:first-child, .fee-table td:first-child { padding-left: 0; }
 .fee-table tr.fee-best td { font-weight: 600; }
+/* Gain and loss, softly (07.12.2026). */
+.fee-table td.fee-plus { color: color-mix(in srgb, var(--good) 75%, var(--text)); }
+.fee-table td.fee-minus { color: color-mix(in srgb, var(--bad) 75%, var(--text)); }
+/* How the gain comes about, only where there is room; more air between the
+   columns there too (07.12.2026). */
+.fee-table .fee-x { display: none; }
+@container (min-width: 520px) {
+  .fee-table .fee-x { display: table-cell; }
+  .fee-table th, .fee-table td { padding-left: 26px; }
+}
 .panel .fee-table tr:hover td { background: none; }
 /* Fees run to seven digits on a real node (03.12.2026): on the
    narrowest phones the table gets smaller, never a sideways scroll. */
