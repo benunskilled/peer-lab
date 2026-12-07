@@ -15,6 +15,7 @@ const net = require('net');
  * cannot affect what the profiler measures.
  */
 
+const crypto = require('crypto');
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
@@ -277,6 +278,17 @@ function readBody(req) {
  * Returns null when the write may proceed, otherwise [status, message].
  */
 const WRITE_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
+
+// The app's own services carry PEERS_TOKEN (the peers service asks for the
+// block card with it). Compared in constant time; no token set, no pass.
+function hasAppToken(req) {
+  const want = process.env.PEERS_TOKEN;
+  const got = req.headers['x-peer-lab-token'];
+  if (!want || typeof got !== 'string') return false;
+  const a = Buffer.from(got);
+  const b = Buffer.from(want);
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
 
 function refuseWrite(req) {
   if (!WRITE_METHODS.has(req.method)) return null;
@@ -1364,6 +1376,18 @@ const server = http.createServer(async (req, res) => {
   const { pathname } = url;
 
   try {
+    // Peer data - the list, who brought each block, the log - only to
+    // Umbrel's proxy and the app's own services (R-0712-06). Another app on
+    // the Docker network could read it here as the peers service's token
+    // keeps it from there. The page's files, the health check and Umbrel's
+    // widget (traffic totals, fetched by umbreld) stay open.
+    if (!WRITE_METHODS.has(req.method) && (pathname.startsWith('/api/') || pathname.startsWith('/peers/'))
+      && pathname !== '/api/health' && !pathname.startsWith('/api/widget/')
+      && !hasAppToken(req) && !(await writeAllowedFrom(req.socket.remoteAddress))) {
+      logger.warn('refused a read from outside the app', { path: pathname, ...writeAllowedFrom.describe(req.socket.remoteAddress) });
+      sendJson(res, 403, { error: 'only through the app\'s own page' });
+      return;
+    }
     if (proxyPeers(req, res, url)) return;
     if (pathname.startsWith('/api/')) {
       // Another app on the node's Docker network sends no browser headers, so
