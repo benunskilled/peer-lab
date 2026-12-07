@@ -286,7 +286,7 @@
       if (ping != null) tip.append(": each time one more round trip to the peer, a ping of about ", hl(window.peerLab.fmtMs(ping)), " here plus checking the missing transactions");
       tip.append(". ");
     }
-    tip.append("Bitcoin Core keeps only 100 rejected or replaced transactions for rebuilding blocks by default (blockreconstructionextratxn). A larger value, e.g. 10000, can help: Bitcoin Node app \u2192 Settings \u2192 Advanced, add ");
+    tip.append("Bitcoin Core keeps only 100 rejected or replaced transactions for rebuilding blocks by default (blockreconstructionextratxn). A larger value, e.g. 10000, can save some of these requests if your node had the missing transactions earlier, and uses a little more memory: Bitcoin Node app \u2192 Settings \u2192 Advanced, add ");
     const code = document.createElement("code");
     code.textContent = "blockreconstructionextratxn=10000";
     tip.append(code, ". Saving restarts Bitcoin Core.");
