@@ -281,6 +281,8 @@ const WRITE_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 
 // The app's own services carry PEERS_TOKEN (the peers service asks for the
 // block card with it). Compared in constant time; no token set, no pass.
+let lastRefusedReadLogAt = 0;
+
 function hasAppToken(req) {
   const want = process.env.PEERS_TOKEN;
   const got = req.headers['x-peer-lab-token'];
@@ -1384,7 +1386,11 @@ const server = http.createServer(async (req, res) => {
     if (!WRITE_METHODS.has(req.method) && (pathname.startsWith('/api/') || pathname.startsWith('/peers/'))
       && pathname !== '/api/health' && !pathname.startsWith('/api/widget/')
       && !hasAppToken(req) && !(await writeAllowedFrom(req.socket.remoteAddress))) {
-      logger.warn('refused a read from outside the app', { path: pathname, ...writeAllowedFrom.describe(req.socket.remoteAddress) });
+      // Once a minute at most: an app that keeps asking would fill the log.
+      if (Date.now() - lastRefusedReadLogAt > 60_000) {
+        lastRefusedReadLogAt = Date.now();
+        logger.warn('refused a read from outside the app', { path: pathname, ...writeAllowedFrom.describe(req.socket.remoteAddress) });
+      }
       sendJson(res, 403, { error: 'only through the app\'s own page' });
       return;
     }

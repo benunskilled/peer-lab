@@ -28,6 +28,9 @@ services:
       TRUSTED_PROXY_HOST: peerlab_app_proxy_1
       PEERS_HEALTH_URL: http://peers:8789/api/health
       PEERS_URL: http://peers:8789
+      # As the store does from APP_SEED: the peers service and the dashboard
+      # hand peer data only to callers with it (R-0712-06).
+      PEERS_TOKEN: ${PEERS_TOKEN:-dev-token}
     healthcheck:
       test:
       - CMD
@@ -70,6 +73,7 @@ services:
       APP_BITCOIN_RPC_USER: $APP_BITCOIN_RPC_USER
       APP_BITCOIN_RPC_PASS: $APP_BITCOIN_RPC_PASS
       APP_BITCOIN_ZMQ_HASHBLOCK_PORT: ${APP_BITCOIN_ZMQ_HASHBLOCK_PORT:-28334}
+      PEERS_TOKEN: ${PEERS_TOKEN:-dev-token}
       APP_BITCOIN_NETWORK: $APP_BITCOIN_NETWORK
       DATA_DIR: /data
       PEERS_URL: http://peers:8789
@@ -177,6 +181,7 @@ services:
       APP_BITCOIN_I2P_DAEMON_IP: $APP_BITCOIN_I2P_DAEMON_IP
       PEERS_PORT: '8789'
       DASHBOARD_HEALTH_URL: http://dashboard:8788/api/health
+      PEERS_TOKEN: ${PEERS_TOKEN:-dev-token}
     healthcheck:
       test:
       - CMD

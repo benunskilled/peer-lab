@@ -304,20 +304,30 @@ function resetAt() {
 const WRITE_RETRY_MS = 5000;
 const WRITE_TRIES = 4;
 
+// A try again waits for the lock only briefly: each wait stands the event
+// loop still, and a race open meanwhile would stamp its jobs late (as in
+// autoTick and the relay profiler).
+const RETRY_BUSY_MS = 200;
+
 function writeRace(race, opts, tries = 1) {
   if (race.written || (tries === 1 && race.writeQueued)) return;
   // One short IMMEDIATE transaction from the reset check to the last miss: a
   // reset or an untick in the dashboard's process lands wholly before or
   // wholly after it, never between the check and the insert (R-2711-10).
   // Nothing in it waits for Core.
+  let before = null;
   try {
+    if (tries > 1) {
+      before = db.instance.pragma('busy_timeout', { simple: true });
+      db.instance.pragma(`busy_timeout = ${RETRY_BUSY_MS}`);
+    }
     db.instance.transaction(() => writeRaceRows(race, opts)).immediate();
     race.written = true;
   } catch (err) {
     // Locked longer than the busy timeout (a VACUUM after a large prune): the
     // race is tried again a few times rather than lost (R-0712-06). Its
     // numbers were taken at close and do not change meanwhile.
-    if (err.code === 'SQLITE_BUSY' && tries < WRITE_TRIES) {
+    if (/^SQLITE_BUSY|^SQLITE_LOCKED/.test(String(err && err.code)) && tries < WRITE_TRIES) {
       race.writeQueued = true;
       logger.warn('database busy, race to be recorded again', { prevhash: race.prevhash, tries });
       setTimeout(() => writeRace(race, opts, tries + 1), WRITE_RETRY_MS).unref();
@@ -325,7 +335,13 @@ function writeRace(race, opts, tries = 1) {
     }
     race.written = true;
     logger.warn('failed to record race', { prevhash: race.prevhash, error: err.message });
+    return;
+  } finally {
+    if (before != null) db.instance.pragma(`busy_timeout = ${before}`);
   }
+  // Written on a later try: "Find your fastest pool" moves on now, as it
+  // would have right after the race.
+  if (tries > 1 && opts.misses) stepAuto();
 }
 
 function writeRaceRows(race, { misses }) {
@@ -418,6 +434,10 @@ function writeRaceRows(race, { misses }) {
 // dropped now rather than on the next 30-second pass.
 function recordRace(race) {
   writeRace(race, { misses: true });
+  stepAuto();
+}
+
+function stepAuto() {
   try {
     if (auto.step()) syncConnections();
   } catch (err) {
