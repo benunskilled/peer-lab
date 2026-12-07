@@ -87,7 +87,7 @@ The padlock keeps a peer even when it goes offline, once Core has connected to i
 
 Switch on Stratum Race and add your own pool. If GoBrrr, Bassin, Public Pool, DATUM or Pogolo runs on your Umbrel, Peer Lab offers to add it for you. Public pools, solo and shared, from around the world race alongside, up to 20 at once. No miner needed.
 
-Don't know which pool to pick? “Find your fastest pool” tries nearly 200 Stratum endpoints in 34 countries from your own connection, 15 at a time for 10 blocks each. The fastest 15 then race 10 more blocks head to head. A full run takes about a day.
+Don't know which pool to pick? “Find your fastest pool” tries 200 Stratum endpoints in 34 countries from your own connection, 15 at a time for 10 blocks each. The fastest 15 then race 10 more blocks head to head. A full run takes about a day.
 
 For every new block, the first pool to send fresh work sets the reference time and the others are timed against it. You see who wins, how far behind the rest are, and whether your own pool gets faster as you tune your setup. Peer Lab connects like a miner but never submits shares.
 
