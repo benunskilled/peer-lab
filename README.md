@@ -89,13 +89,13 @@ Switch on Stratum Race and add your own pool. If GoBrrr, Bassin, Public Pool, DA
 
 Don't know which pool to pick? “Find your fastest pool” tries 200 Stratum endpoints in 34 countries from your own connection, 15 at a time for 10 blocks each. The fastest 15 then race 10 more blocks head to head. A full run takes about a day.
 
-For every new block, the first pool to send fresh work sets the reference time and the others are timed against it. You see who wins, how far behind the rest are, and whether your own pool gets faster as you tune your setup. Peer Lab connects like a miner but never submits shares.
+For every new block, the first pool to send fresh work sets the reference time and the others are timed against it. You see who wins, how far behind the rest are, and whether your own pool gets faster as you tune your setup. Peer Lab connects like a miner but never submits shares. After a full test, Peer Lab also says whether a higher `blockmintxfee` would pay off for your own pool, worked out from your node's own blocks: fewer transactions reach your miner sooner, but leave fees out.
 
 ![Stratum Race over the last ten blocks: public pools from around the world, with the local pool apps above](docs/images/stratum.png)
 
 ## Quiet and local
 
-No peer address goes to any outside service: the map, the locations and the operators are built into the app. Peer Lab talks to Core through RPC and ZMQ and changes only live connections and the `addnode` list. It never touches `bitcoin.conf`, wallets, keys or block files. More in [SECURITY.md](SECURITY.md).
+No peer address goes to any outside service: the map, the locations and the operators are built into the app. Stratum Race is the exception: pools are reached directly, not over Tor, so each pool it connects to sees your public IP address. Peer Lab talks to Core through RPC and ZMQ and changes only live connections and the `addnode` list. It never touches `bitcoin.conf`, wallets, keys or block files. More in [SECURITY.md](SECURITY.md).
 
 On my node, with about 400 peers, Peer Lab uses about 230 MB of RAM across its five services and almost no CPU, and its database grows by about 5 MB a day for the first 90 days, then holds steady.
 
