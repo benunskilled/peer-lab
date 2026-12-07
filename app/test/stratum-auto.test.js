@@ -567,6 +567,17 @@ test('stopped without "Use the top 5", the choice from before the run comes back
   assert.deepEqual([p.chosen, p.enabled], [1, 0], 'a paused pick stays picked and paused');
 });
 
+test('"Run again" and then stopped: the choice from before the first run comes back (R-0712-06)', () => {
+  reset();
+  const own = addPool('GoBrrr', 'gobrrr', 3333);
+  const fav = addPool('Mine', 'pool.example.org', 3333);
+  auto.start(0, () => 0.5);
+  blocks(1, 3, () => 0);
+  auto.start(1, () => 0.5);
+  auto.stop();
+  assert.deepEqual(racing().map((p) => p.id).sort((a, b) => a - b), [own, fav].sort((a, b) => a - b), 'the favourite is back after the second run');
+});
+
 test('no block counted for over an hour: the status says for how long', () => {
   reset();
   addPool('GoBrrr', 'gobrrr', 3333);

@@ -437,7 +437,11 @@ function start(now = Date.now(), random = Math.random, kind = 'all') {
     // The owner's choice as it was: back when the run is stopped without
     // "Use the top 5" (R-0312-03: it stayed replaced, a favourite added by hand
     // switched off for good).
-    const before = db.instance.prepare('SELECT id, chosen, enabled FROM stratum_pool').all();
+    // "Run again" after a run: its choice is already the run's, so the one
+    // from before that run is kept (R-0712-06: a favourite was lost).
+    const prev = readState();
+    const before = prev.state !== 'off' && Array.isArray(prev.before) ? prev.before
+      : db.instance.prepare('SELECT id, chosen, enabled FROM stratum_pool').all();
     const ins = db.instance.prepare(`INSERT INTO stratum_auto_pool
       (host, port, pool_id, status, pos, joined_at, ended_at, blocks, misses, reports, score_ms, vs_own_ms, paired, first_ms, firsts)
       VALUES (@host, @port, @pool_id, @status, @pos, @joined_at, @ended_at, @blocks, @misses, @reports, @score_ms, @vs_own_ms, @paired, @first_ms, @firsts)`);
