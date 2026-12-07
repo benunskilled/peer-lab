@@ -1853,7 +1853,14 @@ details.card.panel summary::before { margin: 0 2px 0 1px; width: 6px; height: 6p
   .auto-top .at-firsts { display: block; }
   .auto-top .at-name { overflow-wrap: anywhere; }
   .auto-top .auto-connect { grid-column: auto; margin: 0; }
-  .auto-top .auto-connect code { flex: 0 1 auto; }
+  .auto-top .auto-connect code { flex: 0 1 auto; width: var(--at-addr, auto); box-sizing: border-box; }
+}
+.auto-top .at-probe { position: absolute; visibility: hidden; display: block; }
+.auto-top .at-probe code { white-space: nowrap; width: auto; }
+/* Not yet room for the address beside the numbers: it goes on the line
+   below, the boxes still as wide as the longest (07.12.2026). */
+@container (min-width: 720px) and (max-width: 919px) {
+  .auto-top .auto-connect { grid-column: 1 / -1; margin: 2px 0 4px; }
 }
 
 /* Past the first five, the pool table's rows wait behind "Show all". */

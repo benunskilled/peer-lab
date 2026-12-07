@@ -2023,6 +2023,21 @@ function renderAuto(s) {
       <p class="hint">Replaces the pools you raced before.${own ? ' Your own pool stays.' : ''}</p>`;
   }
   setHtml('auto-card', html);
+  // Every address box as wide as the longest, so the Copy buttons line up
+  // (07.12.2026). Measured on one line in a hidden copy, folded rows too; set
+  // here, as the page's rules block style attributes in the HTML.
+  for (const ol of document.querySelectorAll('#auto-card .auto-top')) {
+    const codes = [...ol.querySelectorAll('.auto-connect code')];
+    if (!codes.length) continue;
+    const probe = document.createElement('span');
+    probe.className = 'auto-connect at-probe';
+    const code = probe.appendChild(document.createElement('code'));
+    ol.appendChild(probe);
+    let widest = 0;
+    for (const c of codes) { code.innerHTML = c.innerHTML; widest = Math.max(widest, code.getBoundingClientRect().width); }
+    probe.remove();
+    ol.style.setProperty('--at-addr', `${Math.ceil(widest)}px`);
+  }
 }
 
 // Switching it on asks first, with how long the run takes: after that one
