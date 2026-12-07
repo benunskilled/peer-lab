@@ -531,19 +531,24 @@ const RECORD_RETRY = { tries: 30, waitMs: 10_000 };
 const RETRY_BUSY_MS = 200;
 async function recordWithRetry(write, blockHash) {
   for (let attempt = 1; ; attempt += 1) {
-    let before = null;
     try {
-      if (attempt > 1 && db.instance) {
-        before = db.instance.pragma('busy_timeout', { simple: true });
-        db.instance.pragma(`busy_timeout = ${RETRY_BUSY_MS}`);
+      // The short wait is set back right after the write, not after the
+      // pause before the next try: the connection serves other writes in
+      // between (R-0712-06).
+      let before = null;
+      try {
+        if (attempt > 1 && db.instance) {
+          before = db.instance.pragma('busy_timeout', { simple: true });
+          db.instance.pragma(`busy_timeout = ${RETRY_BUSY_MS}`);
+        }
+        return write();
+      } finally {
+        if (before != null) db.instance.pragma(`busy_timeout = ${before}`);
       }
-      return write();
     } catch (err) {
       if (!/^SQLITE_BUSY|^SQLITE_LOCKED/.test(String(err && err.code)) || attempt >= RECORD_RETRY.tries) throw err;
       logger.warn('database locked - the block is written once it is free', { blockHash, attempt });
       await new Promise((resolve) => setTimeout(resolve, RECORD_RETRY.waitMs));
-    } finally {
-      if (before != null) db.instance.pragma(`busy_timeout = ${before}`);
     }
   }
 }

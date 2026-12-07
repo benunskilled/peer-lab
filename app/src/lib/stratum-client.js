@@ -15,10 +15,31 @@ for (const [a, bits] of [['0.0.0.0', 8], ['10.0.0.0', 8], ['100.64.0.0', 10], ['
 for (const [a, bits] of [['::', 128], ['::1', 128], ['100::', 64], ['2001:db8::', 32], ['fc00::', 7],
   ['fe80::', 10], ['ff00::', 8]]) NOT_PUBLIC.addSubnet(a, bits, 'ipv6');
 
+// NAT64 (R-0712-06): 64:ff9b:1::/48 is for local translation only; behind
+// 64:ff9b::/96 sits an IPv4 address that has to be public itself (RFC 6052),
+// so an IPv6-only network with DNS64 still reaches the public pools.
+NOT_PUBLIC.addSubnet('64:ff9b:1::', 48, 'ipv6');
+const NAT64 = new net.BlockList();
+NAT64.addSubnet('64:ff9b::', 96, 'ipv6');
+
+// The last 32 bits of an IPv6 address as dotted IPv4.
+function lastV4(a) {
+  const [head, tail = ''] = a.split('::');
+  const part = (x) => (x ? x.split(':') : []);
+  let groups = part(head);
+  let rest = part(tail);
+  const dotted = (rest.length ? rest : groups).at(-1);
+  if (dotted && dotted.includes('.')) return dotted;
+  if (a.includes('::')) groups = [...groups, ...Array(8 - groups.length - rest.length).fill('0'), ...rest];
+  const [hi, lo] = groups.slice(-2).map((g) => parseInt(g || '0', 16));
+  return [hi >> 8, hi & 255, lo >> 8, lo & 255].join('.');
+}
+
 function isPublicAddress(ip) {
   const a = String(ip || '').replace(/^::ffff:(?=\d+\.\d+\.\d+\.\d+$)/i, '');
   const family = net.isIP(a);
   if (!family) return false;
+  if (family === 6 && NAT64.check(a, 'ipv6')) return isPublicAddress(lastV4(a));
   return !NOT_PUBLIC.check(a, family === 4 ? 'ipv4' : 'ipv6');
 }
 

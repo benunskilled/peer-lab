@@ -327,6 +327,10 @@ test('a pool from the public list never reaches an address on this network (R-05
     assert.equal(isPublicAddress(ip), false, ip);
   }
   for (const ip of ['8.8.8.8', '2606:4700::1111', '::ffff:8.8.4.4']) assert.equal(isPublicAddress(ip), true, ip);
+  // NAT64 (R-0712-06): the IPv4 address behind 64:ff9b::/96 decides;
+  // 64:ff9b:1::/48 is local translation only.
+  for (const ip of ['64:ff9b::a00:1', '64:ff9b::10.0.0.1', '64:ff9b::c0a8:105', '64:ff9b:1::808:808']) assert.equal(isPublicAddress(ip), false, ip);
+  for (const ip of ['64:ff9b::808:808', '64:ff9b::8.8.4.4']) assert.equal(isPublicAddress(ip), true, ip);
 
   // A real listener on this machine, reached by name: a typed-in pool gets
   // there, one from the list is stopped before it connects.

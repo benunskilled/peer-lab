@@ -261,6 +261,22 @@ test('a retry waits for the lock only briefly, and the old wait comes back', asy
   assert.equal(db.instance.pragma('busy_timeout', { simple: true }), before);
 });
 
+test('between two tries the old wait is back, not only after the last (R-0712-06)', async () => {
+  relay.RECORD_RETRY.waitMs = 30;
+  const before = db.instance.pragma('busy_timeout', { simple: true });
+  let calls = 0;
+  let during = null;
+  const done = relay.recordWithRetry(() => {
+    calls += 1;
+    if (calls < 3) throw Object.assign(new Error('locked'), { code: 'SQLITE_BUSY' });
+    return 1;
+  }, 'x');
+  await new Promise((resolve) => setTimeout(resolve, 45)); // inside the pause after the second try
+  during = db.instance.pragma('busy_timeout', { simple: true });
+  await done;
+  assert.equal(during, before);
+});
+
 test('while a pools test runs, even the fourth block is asked late (04.12.2026)', async () => {
   stratumRace.setEnabled(true);
   relay.timing.count = 0; // a block that would be timed at once

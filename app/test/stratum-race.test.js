@@ -795,3 +795,29 @@ test('a pool sending nonsense fast gets one warning a minute, saying how many we
   assert.equal(poolWarn('test warning', {}, 'Pool B', t0 + 200), true, 'another pool has its own minute');
   assert.equal(poolWarn('test warning', {}, 'Pool A', t0 + 60_000), true, 'a minute on');
 });
+
+test('a race closed while the database is locked is recorded once the lock is gone (R-0712-06)', async (t) => {
+  const ids = db.instance.prepare('SELECT id FROM stratum_pool ORDER BY id LIMIT 2').all().map((r) => r.id);
+  const [a, b] = [fakePool(ids[0], 'A'), fakePool(ids[1], 'B')];
+  watchPools(a, b);
+  const Database = require('better-sqlite3');
+  const other = new Database(process.env.SQLITE_PATH);
+  const was = db.instance.pragma('busy_timeout', { simple: true });
+  db.instance.pragma('busy_timeout = 20');
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  try {
+    other.prepare('BEGIN IMMEDIATE').run();
+    const t0 = hr();
+    race.handleNotify(a, prevhash(41), t0);
+    race.handleNotify(b, prevhash(41), t0 + 1_000_000n);
+    await race.finalizeRace(prevhash(41));
+    assert.equal(observationsFor(prevhash(41)).length, 0, 'locked: nothing yet');
+    other.prepare('COMMIT').run();
+    t.mock.timers.tick(5000);
+    assert.equal(observationsFor(prevhash(41)).length, 2, 'written after the lock');
+  } finally {
+    t.mock.timers.reset();
+    db.instance.pragma(`busy_timeout = ${was}`);
+    other.close();
+  }
+});

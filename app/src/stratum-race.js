@@ -301,16 +301,29 @@ function resetAt() {
   return row ? Number(row.value) : 0;
 }
 
-function writeRace(race, opts) {
-  if (race.written) return;
-  race.written = true;
+const WRITE_RETRY_MS = 5000;
+const WRITE_TRIES = 4;
+
+function writeRace(race, opts, tries = 1) {
+  if (race.written || (tries === 1 && race.writeQueued)) return;
   // One short IMMEDIATE transaction from the reset check to the last miss: a
   // reset or an untick in the dashboard's process lands wholly before or
   // wholly after it, never between the check and the insert (R-2711-10).
   // Nothing in it waits for Core.
   try {
     db.instance.transaction(() => writeRaceRows(race, opts)).immediate();
+    race.written = true;
   } catch (err) {
+    // Locked longer than the busy timeout (a VACUUM after a large prune): the
+    // race is tried again a few times rather than lost (R-0712-06). Its
+    // numbers were taken at close and do not change meanwhile.
+    if (err.code === 'SQLITE_BUSY' && tries < WRITE_TRIES) {
+      race.writeQueued = true;
+      logger.warn('database busy, race to be recorded again', { prevhash: race.prevhash, tries });
+      setTimeout(() => writeRace(race, opts, tries + 1), WRITE_RETRY_MS).unref();
+      return;
+    }
+    race.written = true;
     logger.warn('failed to record race', { prevhash: race.prevhash, error: err.message });
   }
 }
