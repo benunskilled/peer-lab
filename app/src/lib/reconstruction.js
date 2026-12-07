@@ -104,6 +104,9 @@ function classifyCounters(asked, whole, d) {
     // per compact block in flight), and each answers with the same set: the
     // largest single answer is what was missing, a sum would count it twice.
     const missing = Math.max(...asked.map((x) => Math.max(0, x.blocktxn - HEADER_BYTES)));
+    // Asked, and no answer came (R-0712-06): Core then fetched the block some
+    // other way, or the answer belongs to the next snapshot - not "0 bytes".
+    if (!asked.some((x) => x.blocktxn > 0)) return { kind: 'unclear', missingBytes: null, askedPeers: asked.map((x) => x.addr) };
     return { kind: 'asked', missingBytes: missing, askedPeers: asked.map((x) => x.addr) };
   }
   // With no compact block at all, a whole block is what Core downloaded.

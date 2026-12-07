@@ -211,3 +211,12 @@ test('a late block does not replace the snapshot of a newer one', () => {
   relay.reconstructionOf([peer(1, { recv: { cmpctblock: 200 } })], { height: 301 }, 5_050_000);
   assert.equal(relay.reconstructionOf([peer(1, { recv: { cmpctblock: 400 } })], { height: 303 }, 5_700_000).kind, 'mempool');
 });
+
+test('asked, and no answer came: unclear, not "asked 0 bytes" (R-0712-06)', () => {
+  const { snapshot, classify } = require('../src/lib/reconstruction');
+  const before = snapshot([{ id: 1, addr: '203.0.113.1:8333', conntime: 1, bytessent_per_msg: {}, bytesrecv_per_msg: {} }], 2000);
+  const after = [{ id: 1, addr: '203.0.113.1:8333', conntime: 1, bytessent_per_msg: { getblocktxn: 60 }, bytesrecv_per_msg: { cmpctblock: 20000, block: 1500000 } }];
+  const r = classify(before, after);
+  assert.equal(r.kind, 'unclear');
+  assert.equal(r.missingBytes, null);
+});
