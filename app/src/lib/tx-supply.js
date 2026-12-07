@@ -23,10 +23,12 @@
 
 const db = require('./db');
 
-const open = new Map(); // `${addr}|${conntime}` -> counts
+const open = new Map(); // `${id}|${addr}|${conntime}` -> counts
 let lastAtMs = null;
 
-const keyOf = (p) => `${p.addr}|${p.conntime}`;
+// Core's connection id too, like the profiler's sessions (R-0712-06): two
+// connections to one address in the same second are two sessions.
+const keyOf = (p) => `${p.id}|${p.addr}|${p.conntime}`;
 const bytes = (m, k) => (m && Number.isFinite(m[k]) ? m[k] : null);
 
 function note(peers, atMs) {
@@ -39,7 +41,7 @@ function note(peers, atMs) {
     seen.add(key);
     let e = open.get(key);
     if (!e) {
-      e = { addr: p.addr, startedAt: p.conntime * 1000, seen: false, lastAt: null, lastTx: 0, polls: 0, newPolls: 0, observedMs: 0, rx: {}, sent: {}, gone: false };
+      e = { addr: p.addr, coreId: typeof p.id === 'number' ? p.id : null, startedAt: p.conntime * 1000, seen: false, lastAt: null, lastTx: 0, polls: 0, newPolls: 0, observedMs: 0, rx: {}, sent: {}, gone: false };
       open.set(key, e);
     }
     const lt = typeof p.last_transaction === 'number' ? p.last_transaction : 0;
@@ -79,17 +81,21 @@ function flush() {
               sent_inv_bytes = MAX(COALESCE(sent_inv_bytes, 0), COALESCE(?, 0)),
               sent_getdata_bytes = MAX(COALESCE(sent_getdata_bytes, 0), COALESCE(?, 0))
         WHERE id = (SELECT ps.id FROM peer_session ps JOIN peer p ON p.id = ps.peer_id
-                     WHERE p.address = ? AND ps.started_at = ? ORDER BY ps.id DESC LIMIT 1)`,
+                     WHERE p.address = ? AND ps.started_at = ? AND (? IS NULL OR ps.core_peer_id = ?)
+                     ORDER BY ps.id DESC LIMIT 1)`,
     );
   }
   let written = 0;
   db.instance.transaction(() => {
     for (const e of open.values()) {
-      if (e.polls || e.newPolls || e.rx.tx != null) {
+      // Any counter Core gave counts (R-0712-06): a short session that only
+      // announced, with no tx field at all, still keeps its inv and getdata.
+      const anyBytes = [e.rx.tx, e.rx.inv, e.rx.getdata, e.sent.inv, e.sent.getdata].some((b) => b != null);
+      if (e.polls || e.newPolls || anyBytes) {
         // Whole seconds written, the rest kept for the next time.
         const secs = Math.floor(e.observedMs / 1000);
         stmt.run(e.polls, e.newPolls, e.lastTx, e.lastTx, e.rx.tx, e.rx.inv, e.rx.getdata,
-          secs, e.sent.inv, e.sent.getdata, e.addr, e.startedAt);
+          secs, e.sent.inv, e.sent.getdata, e.addr, e.startedAt, e.coreId, e.coreId);
         e.flushedS = secs;
         written += 1;
       }

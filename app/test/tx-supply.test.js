@@ -63,3 +63,34 @@ test('a session counts the polls in which its peer brought a new transaction (05
   assert.equal(row(a).tx_new_polls, 3);
   assert.equal(row(a).tx_observed_s, 45 + 95, 'a poll after a gap covers the gap');
 });
+
+test('a short session that only announced keeps its inv and getdata bytes (R-0712-06)', () => {
+  txSupply.reset();
+  const a = '203.0.113.30:8333';
+  const p = { ...peer(a, T0 + 1000, 0, 0), id: 7, bytesrecv_per_msg: { inv: 200 }, bytessent_per_msg: { getdata: 60 } };
+  const at = (T0 + 1010) * 1000;
+  upsertSessions([p], at);
+  txSupply.note([p], at);
+  txSupply.flush();
+  const r = row(a);
+  assert.equal(r.rx_inv_bytes, 200);
+  assert.equal(r.sent_getdata_bytes, 60);
+  assert.equal(r.tx_polls, 0);
+});
+
+test('two connections to one address in the same second stay two sessions (R-0712-06)', () => {
+  txSupply.reset();
+  const a = '203.0.113.40:8333';
+  const t = T0 + 2000;
+  const one = { ...peer(a, t, 0, 7000), id: 11 };
+  const two = { ...peer(a, t, 0, 0), id: 12 };
+  upsertSessions([one], t * 1000 + 100);
+  txSupply.note([one], t * 1000 + 100);
+  upsertSessions([two], t * 1000 + 15100);
+  txSupply.note([two], t * 1000 + 15100);
+  txSupply.flush();
+  const rows = db.instance.prepare(
+    `SELECT ps.core_peer_id AS id, ps.rx_tx_bytes, ps.tx_polls FROM peer_session ps JOIN peer p ON p.id = ps.peer_id
+      WHERE p.address = ? ORDER BY ps.core_peer_id`).all(a).map((r) => ({ ...r }));
+  assert.deepEqual(rows, [{ id: 11, rx_tx_bytes: 7000, tx_polls: 0 }, { id: 12, rx_tx_bytes: 0, tx_polls: 0 }]);
+});
