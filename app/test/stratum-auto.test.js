@@ -551,16 +551,26 @@ test('the final: the fastest fifteen race again on the same blocks, and that dec
   assert.equal(finalists.length, auto.FINAL_POOLS, 'only the finalists and the local pool race');
   // In the final the last of them is first every time, the rest 25 ms behind.
   const star = finalists[finalists.length - 1];
-  // And one that answers the final's first block first, then drops away: its
-  // missing blocks are misses, not left out (review).
+  // And one that answers the final's first block first, then drops away:
+  // too few answers, never among the fastest (review).
   const ghost = finalists[0];
+  // And one silent while connected on the final's first block only: not sent
+  // to the end and back while the final runs (R-0712-06, review).
+  const blip = finalists[1];
+  const label = (id) => db.instance.prepare('SELECT label FROM stratum_pool WHERE id = ?').get(id).label;
+  const few = (id) => auto.status().ranking.find((p) => p.name === label(id)).fewReports;
   const at0 = i;
   let finalBlock = 0;
   while (auto.readState().state === 'running' && i < at0 + 50) {
     const at = i * 10 * MIN;
     if (at > auto.readState().finalAt + auto.GRACE_MS) finalBlock += 1;
-    block(at, (id) => (id === own ? 100 : id === star ? 0 : id === ghost ? (finalBlock <= 1 ? 0 : undefined) : 25));
+    block(at, (id) => (id === own ? 100 : id === star ? 0 : id === ghost ? (finalBlock <= 1 ? 0 : undefined)
+      : id === blip ? (finalBlock === 1 ? null : 25) : 25));
     auto.step(i * 10 * MIN + 1);
+    if (finalBlock >= 1 && finalBlock < auto.FINAL_BLOCKS) {
+      assert.equal(few(blip), false, `one silent block of ${finalBlock}: still in the running`);
+      assert.equal(few(ghost), finalBlock - 1 > auto.FINAL_BLOCKS - auto.MIN_REPORTS, `ghost after final block ${finalBlock}`);
+    }
     i += 1;
   }
   const s = auto.status();

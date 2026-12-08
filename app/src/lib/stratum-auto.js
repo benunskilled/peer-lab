@@ -774,9 +774,11 @@ function statusNow() {
       // As a share: a pool finished on 20 blocks before the run was 10 (30.11.2026)
       // needs as many in 20 as 8 in 10, not 8 of 20.
       // In the final too: after it, too few answers there (R-0312-03).
-      // In a final still running too, on its blocks so far: a finalist silent
-      // on most of them is not the fastest for now (R-0712-06).
-      fewReports: e.status !== 'probe' && fin.finalBlocks && fin.finalReports != null && fin.finalReports != null && fin.finalReports * FINAL_BLOCKS < MIN_REPORTS * fin.finalBlocks ? true
+      // In a final still running, once it has missed more of its blocks than
+      // it may and can no longer reach MIN_REPORTS (R-0712-06): one silent
+      // block early on would else send it to the end and back (review).
+      fewReports: e.status === 'done' && fin.finalBlocks != null && fin.finalReports != null ? fin.finalReports * FINAL_BLOCKS < MIN_REPORTS * fin.finalBlocks
+        : e.status === 'final' && fin.finalBlocks && fin.finalBlocks - fin.finalReports > FINAL_BLOCKS - MIN_REPORTS ? true
         : e.status !== 'probe' && st.blocks != null && (st.reports ?? 0) * SCREEN_BLOCKS < MIN_REPORTS * st.blocks,
     });
   }

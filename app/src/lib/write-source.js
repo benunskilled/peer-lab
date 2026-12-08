@@ -7,7 +7,8 @@
 // in dashboard-server.js stops a browser on another site; a container sends no
 // browser headers and is let through there. This closes that path: a write is
 // taken only from where Umbrel's own proxy connects from, or from inside this
-// container. Reads stay open - the peers service reads them.
+// container. Reads are held to the same places, or to the app's own token
+// (X-Peer-Lab-Token, PEERS_TOKEN), which the peers service sends.
 //
 // Where the proxy connects from depends on the umbrelOS version:
 //   - 2.x: the proxy runs inside umbreld on the host, so a request arrives from
