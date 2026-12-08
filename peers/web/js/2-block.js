@@ -97,7 +97,8 @@
     if (own) {
       const v = row("Your pool", span("b-own", own.label), " ");
       if (own.miss || own.latency_ms == null) v.append(span("miss", "no job for this block"));
-      else {
+      // Alone in the race: first of one says nothing (08.12.2026).
+      else if (entries.length > 1) {
         const place = entries.indexOf(entries.find((e) => e === own)) + 1;
         const best = entries[0], next = entries.find((e) => e !== own);
         const ms = (x) => window.peerLab.fmtMs(Math.max(0, x));
