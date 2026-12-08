@@ -307,9 +307,36 @@ test('R-2911-01: "vs yours" block by block; few answers are listed, not among th
   const s = auto.status();
   const px = s.ranking.find((p) => p.name === db.instance.prepare('SELECT label FROM stratum_pool WHERE id = ?').get(x).label);
   assert.ok(px.fewReports);
-  assert.ok(px.vsOwnMs > 0, 'silent on the blocks it shares with yours: slower, not first');
+  assert.equal(px.vsOwnMs, null, 'no block where both sent a job: nothing to compare (R-0712-06)');
   assert.ok(!s.fastest.some((p) => p.name === px.name));
   assert.equal(s.ranking[s.ranking.length - 1].fewReports, true, 'listed last');
+  auto.stop();
+});
+
+test('R-0712-06: silent while connected counts like a dropped connection - in the answers, not as 8 s in the time', () => {
+  reset();
+  auto.start(0, () => 0.5);
+  const [silent, dropped, steady] = rows('probe').map((p) => p.pool_id);
+  // On one block of ten, `silent` stays connected and sends nothing (a miss
+  // row), `dropped` is reconnecting (no row); otherwise both are 100 ms
+  // behind. `steady` is 300 ms behind on every block.
+  let n = 0;
+  blocks(1, auto.SCREEN_BLOCKS, (id) => {
+    if (id === silent) { n += 1; return n === 4 ? null : 100; }
+    if (id === dropped) return n === 4 ? undefined : 100;
+    if (id === steady) return 300;
+    return 500;
+  });
+  const row = (id) => db.instance.prepare('SELECT * FROM stratum_auto_pool WHERE pool_id = ?').get(id);
+  for (const id of [silent, dropped]) {
+    assert.equal(row(id).misses, 1);
+    assert.equal(row(id).reports, 9);
+    assert.equal(Math.round(row(id).first_ms), 100, 'the time is over the nine blocks it answered');
+  }
+  assert.equal(Math.round(row(steady).first_ms), 300);
+  const names = auto.status().fastest.map((p) => p.name);
+  const label = (id) => db.instance.prepare('SELECT label FROM stratum_pool WHERE id = ?').get(id).label;
+  assert.ok(names.indexOf(label(silent)) < names.indexOf(label(steady)), 'one silent block does not put it behind a slower pool');
   auto.stop();
 });
 

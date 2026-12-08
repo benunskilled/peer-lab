@@ -31,7 +31,6 @@
 
 const net = require('net');
 const db = require('./db');
-const config = require('./config');
 const catalog = require('./pool-catalog');
 const { canonical } = require('./prevhash');
 
@@ -87,8 +86,6 @@ const UNRACED_AFTER_MS = 15 * 60_000;
 // was no one's (review).
 const LISTENING_KEY = 'stratum_listening';
 const LISTENING_KEEP = 200;
-
-const missMs = () => config.stratumRaceTimeoutMs || 8000;
 
 const CONTINENT = {
   AU: 'Oceania', NZ: 'Oceania',
@@ -245,27 +242,29 @@ function coreRaces({ since = 0, last = null, now = Date.now() }) {
   return kept;
 }
 
-// How long after Core this pool's job came in this race; a miss counts as
-// the whole window. undefined when the pool has no row for the race.
+// How long after Core this pool's job came in this race. undefined when it
+// sent none: no row (not connected) or a miss (connected and silent) - one
+// rule for both (R-0712-06, 07.12.2026). Silence counts in the answer rate,
+// and MIN_REPORTS keeps a pool that often says nothing out of the fastest;
+// as 8 s in the mean it outweighed what decides, and only for the pool that
+// stayed connected - a dropped one got nothing.
 function afterCore(race, poolId) {
-  if (!race.ms.has(poolId)) return undefined;
-  const ms = race.ms.get(poolId) ?? missMs();
-  return race.at + ms - race.core;
+  const ms = race.ms.get(poolId);
+  return ms == null ? undefined : race.at + ms - race.core;
 }
 
 /**
- * A pool's numbers on the given races. A block with no row at all - the
- * worker writes none for a pool that was reconnecting or not yet ready -
- * counts as a miss, so a pool that never connects shows as silent, but
- * stays out of the mean: one blip as 8 s would outweigh what decides.
+ * A pool's numbers on the given races. A block it sent no job for - no row
+ * (reconnecting, not yet ready) or a miss row - counts as a miss, so a pool
+ * that never connects shows as silent, but stays out of the mean (afterCore).
  */
 function statsOn(poolId, races) {
   const times = [];
   let misses = 0;
   for (const r of races) {
     const t = afterCore(r, poolId);
-    if (t === undefined || r.ms.get(poolId) == null) misses += 1;
-    if (t !== undefined) times.push(t);
+    if (t === undefined) misses += 1;
+    else times.push(t);
   }
   return {
     blocks: races.length,
@@ -280,9 +279,8 @@ const chancesOf = (entry, races) => races.filter((r) => r.at > entry.joined_at +
 
 /**
  * "vs yours", block by block (R-2911-01): on each block where both have a
- * row, how much later than the local pool this pool's job came - a miss on
- * either side as the whole window. Two means taken on different blocks
- * would compare nothing. `paired` is how many blocks it rests on.
+ * sent a job, how much later than the local pool this pool's job came. Two
+ * means taken on different blocks would compare nothing. `paired` is how many blocks it rests on.
  */
 function vsOwnOn(poolId, ownId, races) {
   if (ownId == null) return { vsOwnMs: null, paired: 0 };
@@ -313,16 +311,16 @@ function firstsOn(poolId, races) {
 
 /**
  * How far behind the first job of each block this pool's job came, on
- * average over the given races - a miss as the whole window. A block it has
- * no row for (not connected yet, or no race at all) is left out, as for
- * statsOn. null when it has none.
+ * average over the blocks it sent one for - a block without (no row, or a
+ * miss) is left out, as for statsOn. null when it has none.
  */
 function behindFirstOn(poolId, races) {
   let sum = 0;
   let n = 0;
   for (const r of races) {
-    if (!r.ms.has(poolId)) continue;
-    sum += r.ms.get(poolId) ?? missMs();
+    const ms = r.ms.get(poolId);
+    if (ms == null) continue;
+    sum += ms;
     n += 1;
   }
   return n ? sum / n : null;
@@ -331,7 +329,7 @@ function behindFirstOn(poolId, races) {
 // The local pool's mean after Core on the given races; null when it sent nothing.
 function ownScore(ownId, races) {
   if (ownId == null) return null;
-  const times = races.map((r) => afterCore(r, ownId)).filter((t, i) => t !== undefined && races[i].ms.get(ownId) != null);
+  const times = races.map((r) => afterCore(r, ownId)).filter((t) => t !== undefined);
   return times.length ? times.reduce((a, b) => a + b, 0) / times.length : null;
 }
 
@@ -614,13 +612,11 @@ function startFinal(s, now) {
   return true;
 }
 
-// Behind the first in the final: every finalist raced from the same moment,
-// so a block it has no row for is a miss, not left out (review: one answer
-// and nine blocks away would have been 0 ms and first).
-function finalBehind(poolId, blocks) {
-  if (!blocks.length) return null;
-  return blocks.reduce((sum, r) => sum + (r.ms.get(poolId) ?? missMs()), 0) / blocks.length;
-}
+// Behind the first in the final: the same rule as the test blocks, over the
+// blocks it sent a job for (R-0712-06). One answer and nine blocks away is
+// 0 ms then, but too few answers - listed last and never the fastest
+// (fewReports, fastest()).
+const finalBehind = behindFirstOn;
 
 // The final has its blocks: each finalist's numbers on them, and the run is done.
 function endFinal(s, finalists, now) {
@@ -778,7 +774,9 @@ function statusNow() {
       // As a share: a pool finished on 20 blocks before the run was 10 (30.11.2026)
       // needs as many in 20 as 8 in 10, not 8 of 20.
       // In the final too: after it, too few answers there (R-0312-03).
-      fewReports: e.status === 'done' && fin.finalBlocks != null && fin.finalReports != null && fin.finalReports * FINAL_BLOCKS < MIN_REPORTS * fin.finalBlocks ? true
+      // In a final still running too, on its blocks so far: a finalist silent
+      // on most of them is not the fastest for now (R-0712-06).
+      fewReports: e.status !== 'probe' && fin.finalBlocks && fin.finalReports != null && fin.finalReports != null && fin.finalReports * FINAL_BLOCKS < MIN_REPORTS * fin.finalBlocks ? true
         : e.status !== 'probe' && st.blocks != null && (st.reports ?? 0) * SCREEN_BLOCKS < MIN_REPORTS * st.blocks,
     });
   }
