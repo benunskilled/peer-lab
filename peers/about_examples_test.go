@@ -156,6 +156,8 @@ var aboutExamples = []struct{ ua, kind string }{
 	{"/bitcore:1.1.0/", "Other"},
 	{"/pynode:0.0.1/", "Other"},
 	{"/p2aburn:1.0/", "Other"},
+	{"/BTCSniper:3.2.48/", "Other"},
+	{"/mempool-observer:0.1.0/", "Crawler"},
 	{"/python-bitcoinlib:0.12.2/", "Other"},
 	{"/Satoshi:29.1.0(PyBLOCK-POOL)/Knots:20250903/", "Pool node"},
 	{"/Satoshi:29.4.2(PyBLOCK-BIP110)/Knots:20260508/", "Node (Knots)"},

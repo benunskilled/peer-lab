@@ -57,18 +57,36 @@ func isLinkingLion(addr string) bool {
 // university. 147.229.8.240 came 13 times to the node this was written for
 // between 16.10. and 02.11.2026, as /bitcoinj:0.16.2/Bitcoin Wallet:9.26/
 // and /bitcoinj:0.16.5/Bitcoin Wallet:10.26/, offering nothing.
-var researchHosts = map[netip.Addr]struct{ who, host string }{
-	netip.MustParseAddr("147.229.8.240"): {"Brno University of Technology", "anton1.fit.vutbr.cz"},
-	netip.MustParseAddr("161.53.40.241"): {"University of Rijeka", "pollux.riteh.hr"},
+//
+// Brno, 0xB10C on bnoc (#243, 08.12.2026): two long-lived inbound connections
+// to reachable nodes for years, listening to transaction announcements and
+// sending getaddr every 10 minutes - "likely a passive monitor", "possibly the
+// collector behind netsearch.cz's COINØMON, a product for law enforcement".
+// Its IPv6 addresses are left out: on Umbrel an inbound IPv6 connection
+// reaches Core from Docker's own address, never its real one.
+type researchHost struct{ who, host, about, proof string }
+
+var researchHosts = map[netip.Addr]researchHost{
+	netip.MustParseAddr("147.229.8.240"): {"Brno University of Technology", "anton1.fit.vutbr.cz",
+		"Probably: a Brno University of Technology monitor that collects the transactions and addresses nodes announce, possibly for COINØMON, a tool for law enforcement",
+		"This address is anton1.fit.vutbr.cz, which 0xB10C has seen listening to transactions for years"},
+	netip.MustParseAddr("161.53.40.241"): {who: "University of Rijeka", host: "pollux.riteh.hr"},
 }
 
-func researchHostOf(addr string) (who, host string, ok bool) {
+// researchHostOf gives the university, what the peer is said to be and why.
+func researchHostOf(addr string) (h researchHost, ok bool) {
 	a, ok := ipOf(addr)
 	if !ok {
-		return "", "", false
+		return researchHost{}, false
 	}
-	h, ok := researchHosts[a]
-	return h.who, h.host, ok
+	h, ok = researchHosts[a]
+	if ok && h.about == "" {
+		h.about = "Probably: " + h.who + "'s network research"
+	}
+	if ok && h.proof == "" {
+		h.proof = "This address is " + h.host + ", listed by 0xB10C"
+	}
+	return h, ok
 }
 
 // The credit is not repeated on every card: the hover tooltip and the Disguised
