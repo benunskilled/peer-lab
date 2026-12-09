@@ -1,5 +1,5 @@
 {
- "checked": "2026-12-05",
+ "checked": "2026-12-09",
  "note": "Public Bitcoin stratum V1 endpoints (plain TCP) that send jobs to an unregistered username. Each was connected to and sent a job for the current block on the date above; country and region from the server address (geo/), not from the pool. See STRATUM-POOLS.md.",
  "pools": [
   {
@@ -16,7 +16,7 @@
    "host": "lat-btc.solofury.com",
    "port": 6060,
    "country": "BR",
-   "region": "Rio de Janeiro",
+   "region": "Sao Paulo",
    "kind": "solo",
    "source": "https://solofury.com/btc/"
   },
@@ -1834,6 +1834,63 @@
    "region": "North Denmark",
    "kind": "solo",
    "source": "https://blockhunter.org/?page_id=63"
+  },
+  {
+   "name": "Poolin Frankfurt",
+   "host": "btc-fra.ss.poolin.me",
+   "port": 443,
+   "country": null,
+   "region": null,
+   "kind": "shared",
+   "routed": true,
+   "source": "https://help.poolin.me/hc/en-us/articles/360006872672-BTC-Mining-URL"
+  },
+  {
+   "name": "Poolin Chengdu",
+   "host": "btc-cd.ss.poolin.me",
+   "port": 443,
+   "country": null,
+   "region": null,
+   "kind": "shared",
+   "routed": true,
+   "source": "https://help.poolin.me/hc/en-us/articles/360006872672-BTC-Mining-URL"
+  },
+  {
+   "name": "EMCD China",
+   "host": "cn.emcd.network",
+   "port": 3333,
+   "country": null,
+   "region": null,
+   "kind": "shared",
+   "routed": true,
+   "source": "https://help.emcd.io/en/articles/16613290-how-to-connect-to-the-emcd-pool-and-start-mining-bitcoin-btc"
+  },
+  {
+   "name": "CTRL Pool Asia",
+   "host": "asia.stratum.ctrlpool.com",
+   "port": 4334,
+   "country": "JP",
+   "region": "Tokyo",
+   "kind": "shared",
+   "source": "https://ctrlpool.com/mine"
+  },
+  {
+   "name": "WhitePool FPPS",
+   "host": "pool2-eu.whitebit.com",
+   "port": 9090,
+   "country": "DE",
+   "region": "Hesse",
+   "kind": "shared",
+   "source": "https://whitepool.tech/mining"
+  },
+  {
+   "name": "Hashrate Pool",
+   "host": "s7.hashrate.online",
+   "port": 3333,
+   "country": "NL",
+   "region": "North Holland",
+   "kind": "shared",
+   "source": "https://hashrate.online/"
   }
  ]
 }
