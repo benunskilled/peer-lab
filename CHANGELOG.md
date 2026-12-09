@@ -3,8 +3,8 @@
 ## 1.2.0 – 2026-12-04
 
 - Stratum Race: "Find your fastest pool" tries every pool in the list from your own connection, 15 at a time for 10 blocks each. The fastest 15 then race 10 more blocks head to head. A full run takes about a day.
-- Stratum Race: 197 pools in the list, up from 128. A pool app on this Umbrel shows in orange with a "local" tag; a relay says whose jobs it passes on.
-- Pools: the finished test says whether a higher blockmintxfee would pay off for the pool app on this Umbrel – the time it saves against the fees it leaves out, with every number in a fold. No advice for a pool that works over IPC.
+- Stratum Race: 197 pools in the list, up from 128. A pool on this Umbrel or your home network shows in orange with a "local" tag; a relay says whose jobs it passes on.
+- Pools: once Peer Lab has about 50 blocks of measurements, it says whether a higher blockmintxfee would pay off for the pool app on this Umbrel – the time it saves against the fees it leaves out, with every number in a fold. Bassin over IPC included.
 - Block view: a pool whose first job had no transactions yet is marked "coinbase only".
 - Peers: an unknown peer that takes blocks without headers or asks for filters says so. bitmirror's crawler and c2pool-btc are named.
 - Safari on iPhone keeps your place while the page updates.
