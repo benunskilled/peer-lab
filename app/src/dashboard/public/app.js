@@ -2488,11 +2488,16 @@ function foldable({ card, title, id, folded, save, onShow, onOpened, onOpening }
 // unless the reader closed it (28.10.2026). Storage keeps its own <details>.
 const FOLD_KEY = 'peerlab.panelsFolded';
 const folded = (() => { try { return new Set(JSON.parse(localStorage.getItem(FOLD_KEY) || '[]')); } catch { return new Set(); } })();
+// The first time, every card is folded (09.12.2026): the page opens as a list
+// of titles, each with its short line. Once, on every device, then as left.
+const firstFold = (() => { try { return localStorage.getItem('peerlab.panelsAllFolded') == null; } catch { return false; } })();
 for (const card of document.querySelectorAll('main > section.panel')) {
   const title = card.querySelector(':scope > h2');
   if (!title) continue;
+  const id = card.id || title.firstChild.textContent.trim();
+  if (firstFold) folded.add(id);
   foldable({
-    card, title, id: card.id || title.firstChild.textContent.trim(), folded,
+    card, title, id, folded,
     save: () => { try { localStorage.setItem(FOLD_KEY, JSON.stringify([...folded])); } catch { /* private window */ } },
     onShow: foldSums,
     // The traffic chart measures its width.
@@ -2500,6 +2505,12 @@ for (const card of document.querySelectorAll('main > section.panel')) {
     // So do the final's address boxes, once the card is open.
     onOpened: alignFinalAddrs,
   });
+}
+if (firstFold) {
+  try {
+    localStorage.setItem(FOLD_KEY, JSON.stringify([...folded]));
+    localStorage.setItem('peerlab.panelsAllFolded', '1');
+  } catch { /* private window */ }
 }
 {
   const storage = document.getElementById('storage-card');
