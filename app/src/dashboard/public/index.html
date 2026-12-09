@@ -146,7 +146,7 @@
           <li><b class="hb">📡</b> Gets new blocks from you without asking (you are its high-bandwidth peer)</li>
           <li><b class="star">★</b> Delivered the newest block first</li>
           <li><b class="addr-txt delivered">green address</b> Has delivered a block first</li>
-          <li><b>35/70</b> First/Blocks: delivered the block first 35 times, out of the 70 blocks it was connected for</li>
+          <li><b>35 of 70</b> First/Blocks: delivered the block first 35 times, out of the 70 blocks it was connected for</li>
           <li><b class="never-mark">⊘</b> Passes no blocks on, e.g. a wallet (never first)</li>
           <li><span class="kind disg">Disguised</span> Probably not the software it says it is</li>
           <li><span class="kind lion">LinkingLion</span> On 0xB10C's list of spy nodes</li>
@@ -166,9 +166,9 @@
       nothing at all - no row, no addnode, no disconnected session.
     -->
     <section class="card panel">
-      <h2>Add a Peer</h2>
+      <h2>Add a peer</h2>
       <p class="panel-note">
-        <strong>Add &amp; Keep</strong> makes a peer manual and locks it: once it has connected, it keeps its
+        <strong>Add &amp; keep</strong> makes a peer manual and locks it: once it has connected, it keeps its
         slot even while offline. The lock above undoes that.
       </p>
       <form id="manual-add-form" class="inline-form">
@@ -181,7 +181,7 @@
           required
         />
         <button type="button" id="manual-test-button" class="secondary">Test</button>
-        <button type="submit">Add &amp; Keep</button>
+        <button type="submit">Add &amp; keep</button>
       </form>
       <div id="manual-add-result" class="hint"></div>
     </section>
@@ -255,7 +255,8 @@
       <!-- While it is off: the race is not for miners alone, and which pool
            app needs setting up first (Umbrel's notes for each app). -->
       <p class="hint" id="pool-no-miner" hidden>No miner needed, and no pool app either: switch it on and "Find your fastest pool" tests the public pools against each other.<br>
-        With a pool app on this Umbrel you also see where your own pool stands. Every pool app works right away, except DATUM: it needs a Bitcoin address first.</p>
+        With a pool app on this Umbrel you also see where your own pool stands. Every pool app works right away, except DATUM: it needs a Bitcoin address first.<br>
+        Pools are reached directly, not over Tor: each pool sees your public IP address, even if Bitcoin Core runs over Tor only.</p>
       <div id="stratum-body">
       <div class="pick-own">
       <div class="inline-form" id="pool-templates">
@@ -286,7 +287,7 @@
           title="The stratum port inside the pool's container, not the one your miner uses on your network. The buttons above fill it in."
           required
         />
-        <button type="submit">Add Pool</button>
+        <button type="submit">Add pool</button>
         <span id="pool-add-result" class="hint"></span>
       </form>
       </div>
@@ -310,7 +311,7 @@
       <!-- The public pools to race, by country (data/stratum-pools.json). A
            fresh install has none ticked; older installs see theirs ticked. -->
       <details class="pool-pick how" id="pool-pick">
-        <summary><span>Choose pools</span><span class="pick-sum" id="pool-pick-sum"></span><span class="pick-found" id="pool-pick-found"></span></summary>
+        <summary><span>Choose pools</span><span class="pick-sum" id="pool-pick-sum"></span></summary>
         <div class="rt-switch pick-kind" id="pool-pick-kind" role="group" aria-label="Kind">
           <button type="button" data-action="pool-kind" data-kind="racing">Racing</button>
           <button type="button" data-action="pool-kind" data-kind="all">All</button>
@@ -335,7 +336,7 @@
             <tr>
               <th>Pool</th>
               <th data-drop="3">Host:Port</th>
-              <th class="auto-col" data-card="vs yours" title="Behind the first job for each block: this pool on its test blocks against your pool over the whole run, − is sooner">vs yours</th>
+              <th class="auto-col" data-card="vs yours" title="Sooner (−) or later (+) than your pool, on the same blocks.">vs yours</th>
               <th class="pool-wins" title="How often this pool sent the first job for a new block (during a test run: on its own test blocks; your pool on every block of the run)">Wins</th>
               <th class="pool-winpct" title="Wins out of the blocks it was raced for">Win %</th>
               <th class="auto-blocks" data-card="Blocks" title="Test blocks so far, of the ones every pool gets">Blocks</th>

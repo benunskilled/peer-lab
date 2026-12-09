@@ -39,7 +39,7 @@
   const isPruned = (p) => p.kind.startsWith("Node") && !!p.services && p.services.includes("NETWORK_LIMITED") && !p.services.includes("NETWORK");
   const NO_HEADERS_WHY = "This peer has never sent Core a block header, so Core cannot tell which chain it follows";
   function mbText(mb) {
-    return mb >= 1000 ? (mb / 1000).toFixed(1) + " GB" : mb + " MB";
+    return window.peerLab.fmtBytes(mb * 1e6);
   }
   function syncSpan(p) {
     const s = document.createElement("span");
@@ -345,8 +345,8 @@
           // often the peer was first, then ping and time connected. Shown by
           // the card's width; all of it is in the opened row at any width.
           const r = rankOf(p);
-          const n = span("pc-x pc-first", r && r.eligible ? r.first + " of " + r.eligible : "\u2013");
-          const s = span("pc-x pc-sub", "first/blocks");
+          const n = span("pc-x pc-first", r && r.eligible ? r.first.toLocaleString("en-US") + " of " + r.eligible.toLocaleString("en-US") : "\u2013");
+          const s = span("pc-x pc-sub", "First/Blocks");
           if (r && r.eligible) n.title = s.title = firstTitle(r);
           pc.append(n, s);
           pc.append(span("pc-y pc-ping", p.min_ping_ms == null ? "\u2013" : fmtPing(p.min_ping_ms)),
@@ -508,10 +508,10 @@
       if (!r || !r.eligible) { td.textContent = "\u2013"; td.classList.add("dim"); return; }
       // "46 of 100" (21.11.2026: "46/100" had to be known to be read).
       const b = document.createElement("b");
-      b.textContent = r.first;
+      b.textContent = r.first.toLocaleString("en-US");
       const of = document.createElement("span");
       of.className = "first-of";
-      of.textContent = " of " + r.eligible;
+      of.textContent = " of " + r.eligible.toLocaleString("en-US");
       td.append(b, of);
       td.title = firstTitle(r);
     },

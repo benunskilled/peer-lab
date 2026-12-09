@@ -97,10 +97,11 @@
     if (own) {
       const v = row("Your pool", span("b-own", own.label), " ");
       if (own.miss || own.latency_ms == null) v.append(span("miss", "no job for this block"));
-      else {
+      // Alone in the race: first of one says nothing (08.12.2026).
+      else if (entries.length > 1) {
         const place = entries.indexOf(entries.find((e) => e === own)) + 1;
         const best = entries[0], next = entries.find((e) => e !== own);
-        const ms = (x) => Math.max(0, Math.round(x)) + "\u00a0ms";
+        const ms = (x) => window.peerLab.fmtMs(Math.max(0, x));
         v.append(span("b-place", ordinal(place)),
           place === 1
             ? (next ? ` \u00b7 ${ms(next.latency_ms - own.latency_ms)} ahead of ${next.label.replace(/ /g, "\u00a0")}` : "")
@@ -252,9 +253,9 @@
     line.title = RECON_WHY;
     if (view === "block") {
       line.textContent = {
-        mempool: "Rebuilt from what your node already had, nothing was missing",
-        asked: `Your node had to ask for missing transactions: ${kB(b.recon_missing_bytes || 0)}` + shareOfBlock(b),
-        full: "Downloaded in full, not rebuilt",
+        mempool: "This block was rebuilt from what your node already had, nothing was missing",
+        asked: `For this block, your node had to ask for missing transactions: ${kB(b.recon_missing_bytes || 0)}` + shareOfBlock(b),
+        full: "This block was downloaded in full, not rebuilt",
         unclear: "Not clear for this block",
       }[b.recon] || "Not measured for this block";
     } else {
@@ -276,16 +277,17 @@
     // How often, as a count: "45 of the last 100", not only a share (02.12.2026).
     // What asking cost here: one round trip to the peer that sent the block,
     // its ping (03.12.2026) - not how much later such blocks came, which is
-    // mostly how full they are. This node's own numbers stand out.
+    // mostly how full they are. This node's own numbers stand out, in the
+    // text's colour like in every grey sentence (07.12.2026).
     const ping = last && last.asked_ping_ms;
-    const strong = (t) => { const b = document.createElement("b"); b.textContent = t; return b; };
+    const hl = (t) => { const b = document.createElement("span"); b.className = "hl"; b.textContent = t; return b; };
     if (last && last.asked != null) {
-      tip.append("Core had to ask for missing transactions (getblocktxn) on ", strong(`${last.asked.toLocaleString("en-US")} of the last ${last.blocks.toLocaleString("en-US")} blocks`));
+      tip.append("Core had to ask for missing transactions (getblocktxn) on ", hl(last.asked.toLocaleString("en-US")), " of the last ", hl(last.blocks.toLocaleString("en-US")), " blocks");
       // The ping and a little more: Core still checks what came back.
-      if (ping != null) tip.append(": each time one more round trip to the peer, a ping of about ", strong(`${ping.toLocaleString("en-US")} ms`), " here plus checking the missing transactions");
+      if (ping != null) tip.append(": each time one more round trip to the peer, a ping of about ", hl(window.peerLab.fmtMs(ping)), " here plus checking the missing transactions");
       tip.append(". ");
     }
-    tip.append("Bitcoin Core keeps only 100 rejected or replaced transactions for rebuilding blocks by default (blockreconstructionextratxn). A larger value, e.g. 10000, can help: Bitcoin Node app \u2192 Settings \u2192 Advanced, add ");
+    tip.append("Bitcoin Core keeps only 100 rejected or replaced transactions for rebuilding blocks by default (blockreconstructionextratxn). A larger value, e.g. 10000, can save some of these requests if your node had the missing transactions earlier, and uses a little more memory: Bitcoin Node app \u2192 Settings \u2192 Advanced, add ");
     const code = document.createElement("code");
     code.textContent = "blockreconstructionextratxn=10000";
     tip.append(code, ". Saving restarts Bitcoin Core.");
@@ -397,7 +399,7 @@
   const firstJobWords = (win, stops) => {
     const core = stops.find((st) => st.kind === "core");
     const d = core ? Math.round(core.t - win.t) : 0;
-    return d === 0 ? "same moment as your node" : Math.abs(d) + " ms " + (d > 0 ? "before" : "after") + " your node";
+    return d === 0 ? "same moment as your node" : window.peerLab.fmtMs(Math.abs(d)) + " " + (d > 0 ? "before" : "after") + " your node";
   };
 
   // Which route the card shows: this block, or the typical one. Remembered
@@ -537,7 +539,7 @@
   // Core had to ask for missing transactions; "at least" then, because the
   // round trip is only the floor.
   function stretch(a, z) {
-    const ms = Math.round(z.t - a.t).toLocaleString("en-US") + "\u00a0ms";
+    const ms = window.peerLab.fmtMs(z.t - a.t);
     if (a.kind === "peer" && z.kind === "core") {
       const kind = a.hb === 1 ? "⚡" : a.hb === 0 ? "announced" : "";
       const what = kind && a.asked ? kind + " + asked" : kind || (a.asked ? "asked" : "ping");
@@ -786,15 +788,15 @@
         if (e.with_txs === false) {
           const c = document.createElement("span");
           c.className = "miss";
-          c.textContent = "coinbase only";
-          c.title = "This pool's first job for the block carried no transactions yet.";
+          c.textContent = "empty job first";
+          c.title = "Its first job had no transactions; one with transactions came later. The time is the empty job's.";
           label.append(" ", c);
         }
         const delta = document.createElement("td");
         delta.className = "num" + (e.miss ? " miss" : "");
         delta.textContent = e.miss
           ? "no job"
-          : e.latency_ms === 0 ? "first" : "+" + Math.round(e.latency_ms) + " ms";
+          : e.latency_ms === 0 ? "first" : "+" + window.peerLab.fmtMs(e.latency_ms);
         tr.append(rank, label, delta);
         t.appendChild(tr);
       }

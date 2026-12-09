@@ -44,6 +44,7 @@ const NETWORKS = ['ipv4', 'ipv6', 'onion', 'i2p'];
 const NEW_FRESH_S = 24 * 60 * 60;
 
 let book = null;
+let bookTimer = null;
 
 // A node that serves blocks and segwit: what Core asks of an automatic
 // outbound peer, and what a manual one is held to here.
@@ -76,6 +77,14 @@ async function bookEntries(now = Date.now()) {
   // An empty answer is most likely Core not being up yet: ask again next
   // tick rather than living on nothing for six hours.
   book = entries.length ? { at: now, entries } : null;
+  // Gone when it is stale, not when the next pass that needs it comes: with
+  // all slots taken that can be days, and tens of thousands of entries are
+  // several MB (R-0612-02).
+  clearTimeout(bookTimer);
+  if (book) {
+    bookTimer = setTimeout(forgetBook, BOOK_TTL_MS);
+    bookTimer.unref();
+  }
   return entries;
 }
 
@@ -140,8 +149,13 @@ async function bannedMatcher() {
   };
 }
 
-function resetForTests() {
+function forgetBook() {
+  clearTimeout(bookTimer);
   book = null;
 }
 
-module.exports = { bookEntries, usableNetworks, offeredNetworks, bannedMatcher, servesBlocks, resetForTests };
+function resetForTests() {
+  forgetBook();
+}
+
+module.exports = { bookEntries, forgetBook, usableNetworks, offeredNetworks, bannedMatcher, servesBlocks, resetForTests };

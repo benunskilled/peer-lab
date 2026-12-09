@@ -78,6 +78,13 @@ var clients = []client{
 	{re: regexp.MustCompile(`^/Satoshi[0-9X]+:`), kind: "Disguised"},
 	{re: regexp.MustCompile(`^Satoshi:`), kind: "Disguised"},
 	{re: regexp.MustCompile(`^/Satoshi:[^/]*$`), kind: "Disguised"},
+	// Core's name with no version at all, "/Satoshi/", or with no number in
+	// it, "/Satoshi:../": Core always writes its version as digits. On the
+	// node this was written for, 17 and 5 of about 74,000 "/Satoshi" sessions,
+	// 05.-06.12.2026, all inbound. b10c saw "/Satoshi/" among peers sending
+	// malformed tx messages (bnoc.xyz/t/216/4, 23.11.2026).
+	{re: regexp.MustCompile(`^/Satoshi/`), kind: "Disguised"},
+	{re: regexp.MustCompile(`^/Satoshi:[^0-9]`), kind: "Disguised"},
 	// Mining pool software speaking the p2p protocol, or a node whose operator
 	// says in the comment part of the agent - the bit in brackets - that it
 	// belongs to a pool, e.g. "/Satoshi:29.1.0(PyBLOCK-POOL)/Knots:20250903/".
@@ -680,6 +687,20 @@ var clients = []client{
 	// m4ycon/cmpct-block-reconstruction-degradation).
 	// Source: m4ycon/cmpct-block-reconstruction-degradation data/experiment/final/params.py L98 @1a0ec59 (checked 2026-11-24)
 	{re: regexp.MustCompile(`(?i)^/p2aburn:`), text: "p2aburn, a bot that sweeps P2A anchors (outputs anyone may spend) behind a Runes minting fleet", label: "p2aburn anchor sweeper"},
+	// 0xB10C on bnoc (#239, 07.12.2026): reconnects until it holds an inbound
+	// slot, asks for nothing, and pushes spends of transactions broadcast
+	// seconds earlier, then bumps their fee - "likely a sweeper bot for
+	// compromised keys". Never seen on the node this was written for.
+	// Source: bitcoin-noc/network-entities entities/btcsniper.toml L1-18 @2f02173 (checked 2026-12-08)
+	{re: regexp.MustCompile(`(?i)^/BTCSniper:`), text: "Probably a sweeper bot that races to spend coins from stolen keys the moment they move", label: "Probably a sweeper bot"},
+	// 0xB10C on bnoc (#242, 07.12.2026): connects to every reachable node
+	// thousands of times a day, almost always cut off within seconds, and on
+	// the few connections that last relays nearly every transaction without
+	// checking it - "likely a mempool monitor". Never seen on the node this
+	// was written for (its connections are mostly too short for a poll).
+	// A monitor like the others named so: "Crawler", not the "/mempool" indexer.
+	// Source: bitcoin-noc/network-entities entities/mempool-observer.toml L1-18 @2f02173 (checked 2026-12-08)
+	{re: regexp.MustCompile(`(?i)^/mempool-observer:`), kind: "Crawler", text: "Probably a mempool monitor that tries to stay connected to every reachable node and passes on almost every transaction", label: "Probably mempool monitor"},
 	// strSubVer = b'/python-bitcoinlib:' + version (bitcoin/messages.py L123 in
 	// petertodd/python-bitcoinlib, 23.11.2026).
 	// Source: petertodd/python-bitcoinlib bitcoin/messages.py L123 @fbbe924 (checked 2026-11-24)

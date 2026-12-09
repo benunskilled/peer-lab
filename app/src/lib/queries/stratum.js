@@ -68,7 +68,10 @@ function computeRanking(range, pools) {
          COUNT(*) AS seen,
          SUM(CASE WHEN latency_ms IS NULL THEN 1 ELSE 0 END) AS misses,
          SUM(CASE WHEN rank = 1 THEN 1 ELSE 0 END) AS wins,
-         AVG(latency_ms) AS avgMs
+         AVG(latency_ms) AS avgMs,
+         -- Its first job was coinbase-only on most blocks it answered (04.12.2026).
+         SUM(CASE WHEN with_txs = 0 AND latency_ms IS NOT NULL THEN 1 ELSE 0 END) * 2
+           > SUM(CASE WHEN with_txs IS NOT NULL AND latency_ms IS NOT NULL THEN 1 ELSE 0 END) AS emptyFirst
        FROM stratum_observation
        WHERE 1 = 1 ${raceFilterSql}
        GROUP BY pool_id`,
@@ -101,6 +104,7 @@ function computeRanking(range, pools) {
       wins: s ? s.wins : 0,
       winPct: s && s.seen > 0 ? (100 * s.wins) / s.seen : null,
       avgMs: s ? s.avgMs : null,
+      emptyFirst: Boolean(s && s.emptyFirst),
       lastMs: lastByPool.get(pool.id)?.latencyMs ?? null,
       wonLastRace: pool.id === lastWinnerPoolId,
     };

@@ -5,7 +5,7 @@
 # The Go release is the one go.mod names, pinned by digest - the multi-arch
 # index, so this stage resolves on any build machine - like the images the
 # store pins. toolchain_test.go keeps the two in step.
-FROM --platform=$BUILDPLATFORM golang:1.27.4-alpine@sha256:70bd7ddea8b6cbe5d6943cde279d6b67feb10cc924fb9100d1d8757c1575b280 AS peers-build
+FROM --platform=$BUILDPLATFORM golang:1.27.5-alpine@sha256:373193bcdbf03ded14f4fce730caddd5fd877bebf719d7829c50a75589e45c8d AS peers-build
 ARG TARGETOS
 ARG TARGETARCH
 ARG VERSION=dev
@@ -31,7 +31,7 @@ RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH \
 # Debian security fixes) arrive only when this digest is moved on, together
 # with the tag, as part of a release.
 
-FROM node:22-bookworm-slim@sha256:be979e5523c76fa4d5ca4ebd3099078f220aa47ec39c48ad5b5df9314debd6eb AS builder
+FROM node:22-bookworm-slim@sha256:bb1bfa8eeb0ecbb463fc52f1b689d147b73f53cc57ab6cf0d22eb27504e27070 AS builder
 WORKDIR /app
 
 # Only needed as a fallback if a native dependency has no prebuilt binary
@@ -73,7 +73,7 @@ RUN rm -rf node_modules/zeromq/build/win32 \
 
 COPY app/src ./src
 
-FROM node:22-bookworm-slim@sha256:be979e5523c76fa4d5ca4ebd3099078f220aa47ec39c48ad5b5df9314debd6eb
+FROM node:22-bookworm-slim@sha256:bb1bfa8eeb0ecbb463fc52f1b689d147b73f53cc57ab6cf0d22eb27504e27070
 WORKDIR /app
 ENV NODE_ENV=production
 

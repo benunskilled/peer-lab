@@ -487,10 +487,23 @@ function templateWanted() {
 // once the pool has its job, and only those count for the advice. A pool on
 // IPC gets its own template, not the one getblocktemplate keeps: asked at
 // once Core would build two, so with one in the race every block is late.
+// While "Find your fastest pool" runs, every block is asked late: the local
+// pool's time is what every tested pool is held against, and one block in
+// four slowed by Peer Lab itself would tilt that (04.12.2026).
 function templateLate() {
   const early = timing.count % timing.earlyEvery === 0;
   timing.count += 1;
-  return !early || ipcPoolRacing();
+  return !early || ipcPoolRacing() || poolsTestRunning();
+}
+
+function poolsTestRunning() {
+  try {
+    const row = db.instance.prepare(`SELECT value FROM meta WHERE key = 'stratum_auto'`).get();
+    return Boolean(row && JSON.parse(row.value).state === 'running');
+  } catch (err) {
+    logger.debug('could not read the pools test state', { error: err.message });
+    return false;
+  }
 }
 
 function ipcPoolRacing() {
@@ -518,19 +531,24 @@ const RECORD_RETRY = { tries: 30, waitMs: 10_000 };
 const RETRY_BUSY_MS = 200;
 async function recordWithRetry(write, blockHash) {
   for (let attempt = 1; ; attempt += 1) {
-    let before = null;
     try {
-      if (attempt > 1 && db.instance) {
-        before = db.instance.pragma('busy_timeout', { simple: true });
-        db.instance.pragma(`busy_timeout = ${RETRY_BUSY_MS}`);
+      // The short wait is set back right after the write, not after the
+      // pause before the next try: the connection serves other writes in
+      // between (R-0712-06).
+      let before = null;
+      try {
+        if (attempt > 1 && db.instance) {
+          before = db.instance.pragma('busy_timeout', { simple: true });
+          db.instance.pragma(`busy_timeout = ${RETRY_BUSY_MS}`);
+        }
+        return write();
+      } finally {
+        if (before != null) db.instance.pragma(`busy_timeout = ${before}`);
       }
-      return write();
     } catch (err) {
       if (!/^SQLITE_BUSY|^SQLITE_LOCKED/.test(String(err && err.code)) || attempt >= RECORD_RETRY.tries) throw err;
       logger.warn('database locked - the block is written once it is free', { blockHash, attempt });
       await new Promise((resolve) => setTimeout(resolve, RECORD_RETRY.waitMs));
-    } finally {
-      if (before != null) db.instance.pragma(`busy_timeout = ${before}`);
     }
   }
 }

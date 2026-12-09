@@ -152,6 +152,11 @@ func TestDashboardLatestBlock(t *testing.T) {
 		if r.URL.Path != "/api/blocks/latest" {
 			t.Errorf("asked for %q", r.URL.Path)
 		}
+		// The block card holds peer addresses: asked for with the app's token
+		// (R-0712-06).
+		if got := r.Header.Get(tokenHeader); got != "test-token" {
+			t.Errorf("token %q", got)
+		}
 		calls++
 		w.Header().Set("Content-Type", "application/json")
 		fmt.Fprintf(w, `{"hash":"00beef","height":967724,"detectedAt":%d,"pool":"Foundry",
@@ -172,6 +177,7 @@ func TestDashboardLatestBlock(t *testing.T) {
 	s := &dashboardClient{
 		url:      srv.URL + "/api/health",
 		blockURL: srv.URL + "/api/blocks/latest",
+		token:    "test-token",
 		client:   srv.Client(),
 		every:    time.Minute,
 		now:      func() time.Time { return now },

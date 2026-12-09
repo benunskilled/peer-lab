@@ -37,9 +37,13 @@ const dashboardRetryEvery = 30 * time.Second
 type dashboardClient struct {
 	url      string
 	blockURL string
-	client   *http.Client
-	every    time.Duration
-	now      func() time.Time
+	// PEERS_TOKEN: the dashboard hands peer data only to the app's own
+	// services and Umbrel's proxy (R-0712-06), and the block card holds the
+	// addresses of the peers that brought it.
+	token  string
+	client *http.Client
+	every  time.Duration
+	now    func() time.Time
 
 	mu        sync.Mutex
 	checkedAt time.Time
@@ -179,6 +183,7 @@ func newDashboardClient() *dashboardClient {
 	return &dashboardClient{
 		url:      url,
 		blockURL: strings.TrimSuffix(url, "/api/health") + "/api/blocks/latest",
+		token:    os.Getenv("PEERS_TOKEN"),
 		now:      time.Now,
 		client:   &http.Client{Timeout: 2 * time.Second},
 		// Once it answers, it stays up: asking whether it is there once every
@@ -280,6 +285,9 @@ func (s *dashboardClient) latest(ctx context.Context, want string) *lastBlock {
 	req, err := http.NewRequestWithContext(context.WithoutCancel(ctx), http.MethodGet, s.blockURL, nil)
 	if err != nil {
 		return miss()
+	}
+	if s.token != "" {
+		req.Header.Set(tokenHeader, s.token)
 	}
 	resp, err := s.client.Do(req)
 	if err != nil {

@@ -70,15 +70,34 @@ test('the source is checked before anything else about the write', async () => {
   assert.equal(res.status, 403);
 });
 
-test('reads stay open to other containers', async () => {
+test('peer data is not read by other containers; the health check and the app\'s token pass (R-0712-06)', async () => {
   from = '10.21.0.7';
-  const res = await fetch(`${baseUrl}/api/status`);
-  assert.equal(res.status, 200);
+  assert.equal((await fetch(`${baseUrl}/api/status`)).status, 403);
+  assert.equal((await fetch(`${baseUrl}/api/blocks/latest`)).status, 403);
+  assert.equal((await fetch(`${baseUrl}/peers/api/peers`)).status, 403);
+  assert.equal((await fetch(`${baseUrl}/api/health`)).status, 200);
+  assert.notEqual((await fetch(`${baseUrl}/api/widget/traffic`)).status, 403, 'Umbrel\'s widget stays open');
+  process.env.PEERS_TOKEN = 'test-token';
+  try {
+    assert.equal((await fetch(`${baseUrl}/api/blocks/latest`, { headers: { 'X-Peer-Lab-Token': 'wrong-token' } })).status, 403);
+    assert.equal((await fetch(`${baseUrl}/api/blocks/latest`, { headers: { 'X-Peer-Lab-Token': 'test-token' } })).status, 200);
+  } finally {
+    delete process.env.PEERS_TOKEN;
+  }
+  from = '10.21.0.1';
+  assert.equal((await fetch(`${baseUrl}/api/status`)).status, 200, 'through Umbrel\'s proxy as before');
+});
+
+test('a script on the node, which comes from the gateway too, is refused without a browser\'s headers (R-0512-01)', async () => {
+  from = '10.21.0.1';
+  const res = await addPool();
+  assert.equal(res.status, 403);
+  assert.equal(pools(), 0);
 });
 
 test('a write through Umbrel\'s proxy (the gateway) goes through', async () => {
   from = '10.21.0.1';
-  const res = await addPool();
+  const res = await addPool({ 'Content-Type': 'application/json', 'Sec-Fetch-Site': 'same-origin' });
   assert.equal(res.status, 200);
   assert.equal(pools(), 1);
 });

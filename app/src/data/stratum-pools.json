@@ -1,5 +1,5 @@
 {
- "checked": "2026-11-28",
+ "checked": "2026-12-05",
  "note": "Public Bitcoin stratum V1 endpoints (plain TCP) that send jobs to an unregistered username. Each was connected to and sent a job for the current block on the date above; country and region from the server address (geo/), not from the pool. See STRATUM-POOLS.md.",
  "pools": [
   {
@@ -94,7 +94,7 @@
   },
   {
    "name": "SoloPool.org DE",
-   "host": "eu3.solopool.org",
+   "host": "eu1.solopool.org",
    "port": 8005,
    "country": "DE",
    "region": "Hesse",
@@ -390,15 +390,6 @@
    "source": "https://sololuck.io/connect"
   },
   {
-   "name": "SoloFury Tel Aviv",
-   "host": "me-btc.solofury.com",
-   "port": 6060,
-   "country": "IL",
-   "region": "Central District",
-   "kind": "solo",
-   "source": "https://solofury.com/btc/"
-  },
-  {
    "name": "SoloFury Tokyo",
    "host": "jp-btc.solofury.com",
    "port": 6060,
@@ -499,15 +490,6 @@
    "source": "https://www.solopool.com/docs.html"
   },
   {
-   "name": "SoloFury Johannesburg",
-   "host": "afr-btc.solofury.com",
-   "port": 6060,
-   "country": "ZA",
-   "region": "Gauteng",
-   "kind": "solo",
-   "source": "https://solofury.com/btc/"
-  },
-  {
    "name": "CKPool Solo US West",
    "host": "uwsolo.ckpool.org",
    "port": 3333,
@@ -544,11 +526,11 @@
    "source": "https://web.public-pool.io/"
   },
   {
-   "name": "SoloFury US Atlanta",
+   "name": "SoloFury US Chicago",
    "host": "us-btc.solofury.com",
    "port": 6060,
    "country": "US",
-   "region": "Georgia",
+   "region": "Illinois",
    "kind": "solo",
    "source": "https://solofury.com/btc/"
   },
@@ -935,24 +917,6 @@
    "source": "https://wiki.nmminer.com/docs/reference/pool-list/"
   },
   {
-   "name": "1Miner.Net US",
-   "host": "1miner.net",
-   "port": 5002,
-   "country": "US",
-   "region": "Texas",
-   "kind": "solo",
-   "source": "https://1miner.net/pool/btc2/connect"
-  },
-  {
-   "name": "1Miner.Net EU",
-   "host": "eu1.1miner.net",
-   "port": 5002,
-   "country": "DE",
-   "region": "Bavaria",
-   "kind": "solo",
-   "source": "https://1miner.net/pool/btc2/connect"
-  },
-  {
    "name": "Les Chauffagistes",
    "host": "chauffagistes-pool.fr",
    "port": 3333,
@@ -1060,15 +1024,6 @@
    "region": "Washington",
    "kind": "solo",
    "source": "https://mergedhash.com/guides"
-  },
-  {
-   "name": "SoloMineLab",
-   "host": "btc.solominelab.com",
-   "port": 3333,
-   "country": "ES",
-   "region": "Madrid",
-   "kind": "solo",
-   "source": "https://github.com/tootb/SoloMineLab"
   },
   {
    "name": "FenixPool",
@@ -1296,15 +1251,6 @@
    "source": "https://zenithpool.net/pool?pool=BTC2&coin=btc"
   },
   {
-   "name": "YUMTECH POOL",
-   "host": "yumtechpool.tr",
-   "port": 3333,
-   "country": "TR",
-   "region": "Kocaeli",
-   "kind": "solo",
-   "source": "https://yumtechpool.tr/"
-  },
-  {
    "name": "Bitcoinsnakk",
    "host": "pool.bitcoinsnakk.no",
    "port": 3333,
@@ -1516,16 +1462,6 @@
    "kind": "shared",
    "source": "https://qianjinquan.com/53.html",
    "relay": "AntPool"
-  },
-  {
-   "name": "NTMiner relay (Poolin)",
-   "host": "btc.etherminepool.cn",
-   "port": 40022,
-   "country": "US",
-   "region": "California",
-   "kind": "shared",
-   "source": "https://www.ntminer.cn/act2.html",
-   "relay": "Poolin"
   },
   {
    "name": "Pool China relay 1 (Poolin)",
@@ -1808,6 +1744,96 @@
    "region": "North Carolina",
    "kind": "solo",
    "source": "https://usbpool.com/"
+  },
+  {
+   "name": "SoloFury Sydney",
+   "host": "au-btc.solofury.com",
+   "port": 6060,
+   "country": "AU",
+   "region": "New South Wales",
+   "kind": "solo",
+   "source": "https://solofury.com/btc/"
+  },
+  {
+   "name": "SoloFury Hong Kong",
+   "host": "cn-btc.solofury.com",
+   "port": 6060,
+   "country": "HK",
+   "region": "Kowloon",
+   "kind": "solo",
+   "source": "https://solofury.com/btc/"
+  },
+  {
+   "name": "SoloFury Fujairah",
+   "host": "gulf-btc.solofury.com",
+   "port": 6060,
+   "country": "AE",
+   "region": "Fujairah",
+   "kind": "solo",
+   "source": "https://solofury.com/btc/"
+  },
+  {
+   "name": "BlockForge",
+   "host": "blockforgepool.com",
+   "port": 3501,
+   "country": "US",
+   "region": "Tennessee",
+   "kind": "solo",
+   "source": "https://www.blockforgepool.com/btc.html?coin=BTC"
+  },
+  {
+   "name": "Sigmapool Russia",
+   "host": "eu2.btc.sigmapool.com",
+   "port": 3333,
+   "country": "RU",
+   "region": "St.-Petersburg",
+   "kind": "shared",
+   "source": "https://sigmapool.com/btc/getting-started"
+  },
+  {
+   "name": "AxeMiner",
+   "host": "pool.axeminer.com",
+   "port": 7777,
+   "country": "US",
+   "region": "Missouri",
+   "kind": "solo",
+   "source": "https://axeminer.com/mining-crypto/"
+  },
+  {
+   "name": "Pool4Ever",
+   "host": "pool4ever.com",
+   "port": 5777,
+   "country": "IL",
+   "region": "Tel Aviv",
+   "kind": "solo",
+   "source": "https://pool4ever.com/coin/bitcoin-solo"
+  },
+  {
+   "name": "DirectPool Solo",
+   "host": "stratum.directpool.io",
+   "port": 3338,
+   "country": "LT",
+   "region": "Siauliai",
+   "kind": "solo",
+   "source": "https://directpool.io/"
+  },
+  {
+   "name": "Shears Mining",
+   "host": "stratum.shears.co.uk",
+   "port": 3402,
+   "country": "GB",
+   "region": "England",
+   "kind": "solo",
+   "source": "https://sha256-mining.shears.co.uk/"
+  },
+  {
+   "name": "BlockHunter",
+   "host": "stratum1.blockhunter.org",
+   "port": 3333,
+   "country": "DK",
+   "region": "North Denmark",
+   "kind": "solo",
+   "source": "https://blockhunter.org/?page_id=63"
   }
  ]
 }

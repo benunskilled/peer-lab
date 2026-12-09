@@ -16,6 +16,7 @@ const logger = require('./lib/logger').make('peer-profiler');
 const { syncTrustedToAddnode, adoptExternalManualPeers } = require('./lib/peer-sync');
 const queries = require('./lib/queries');
 const traffic = require('./lib/traffic');
+const txSupply = require('./lib/tx-supply');
 const peerRotation = require('./lib/peer-rotation');
 const peersService = require('./lib/peers-service');
 
@@ -349,6 +350,14 @@ async function pollOnce() {
     logger.error('failed to record peer snapshot', { error: err.stack || err.message });
     return true;
   }
+  // Counted in memory, written every few minutes (tx-supply.js); test build only.
+  if (TX_SUPPLY) {
+    try {
+      txSupply.note(peers, atMs);
+    } catch (err) {
+      logger.debug('tx supply count failed', { error: err.message });
+    }
+  }
   logger.debug('poll complete', { peers: peers.length });
   return true;
 }
@@ -428,6 +437,12 @@ function runMaintenance() {
     logger.warn('relay retention prune failed', { error: err.message });
   }
   try {
+    const triedDeleted = peerRotation.pruneTried();
+    if (triedDeleted) logger.info('removed Slot Fill tries older than a month', { triedDeleted });
+  } catch (err) {
+    logger.warn('Slot Fill tries prune failed', { error: err.message });
+  }
+  try {
     if (db.maybeVacuum()) logger.info('vacuumed sqlite database to reclaim pruned space');
   } catch (err) {
     logger.warn('vacuum failed', { error: err.message });
@@ -442,15 +457,31 @@ function flushTraffic() {
   }
 }
 
+const TX_SUPPLY_FLUSH_MS = 5 * 60 * 1000;
+// A measurement for the test build only (09.12.2026): counted and written
+// only with TX_SUPPLY=1, which the test store sets; the released app leaves
+// the columns empty.
+const TX_SUPPLY = process.env.TX_SUPPLY === '1';
+function flushTxSupply() {
+  if (!TX_SUPPLY) return;
+  try {
+    txSupply.flush();
+  } catch (err) {
+    logger.warn('could not write who brings transactions', { error: err.message });
+  }
+}
+
 async function main() {
   let stopPolling = null;
   processGuard.install(logger, {
     onShutdown: () => {
       if (stopPolling) stopPolling();
       flushTraffic();
+      flushTxSupply();
     },
   });
   setInterval(flushTraffic, config.trafficFlushMs).unref?.();
+  if (TX_SUPPLY) setInterval(flushTxSupply, TX_SUPPLY_FLUSH_MS).unref?.();
 
   db.open();
   logger.info('starting', { intervalMs: config.peerPollIntervalMs });

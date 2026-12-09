@@ -31,11 +31,13 @@ function load() {
   if (b.toString('latin1', 0, 6) !== 'BLNET1') throw new Error('network.bin: not a BLNET1 table');
   let o = 6;
   const nAs = b.readUInt32BE(o); o += 4;
-  const operators = new Array(nAs);
+  // Where each operator's entry starts, not the decoded names: tens of
+  // thousands of strings held about 7 MB in every process that looks up
+  // (R-0612-02); a peer list needs a few hundred of them.
+  const operators = new Uint32Array(nAs);
   for (let i = 0; i < nAs; i++) {
-    const num = b.readUInt32BE(o); const len = b[o + 4];
-    operators[i] = { asn: num, name: b.toString('utf8', o + 5, o + 5 + len) };
-    o += 5 + len;
+    operators[i] = o;
+    o += 5 + b[o + 4];
   }
   const block = (startBytes, idxBytes) => {
     const n = b.readUInt32BE(o); o += 4;
@@ -97,9 +99,10 @@ function lookup(address) {
   const k = keyOf(host);
   if (!k) return UNKNOWN;
   const t = load();
-  const op = t.operators[search(t.b, k.v6 ? t.a6 : t.a4, k.key)] || t.operators[0];
+  const i = search(t.b, k.v6 ? t.a6 : t.a4, k.key);
+  const at = t.operators[i < t.operators.length ? i : 0];
   const cc = t.countries[search(t.b, k.v6 ? t.c6 : t.c4, k.key)] || t.countries[0];
-  return { asn: op.asn, operator: op.name, country: cc.code, region: cc.region };
+  return { asn: t.b.readUInt32BE(at), operator: t.b.toString('utf8', at + 5, at + 5 + t.b[at + 4]), country: cc.code, region: cc.region };
 }
 
 module.exports = { lookup };

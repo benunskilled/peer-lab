@@ -370,13 +370,13 @@ END;`;
  * seeding), so the whole setup is simply run
  * again on a fresh connection a moment later, up to about half a minute.
  */
-function open() {
+function open({ cacheKiB } = {}) {
   if (db) return db;
   const dir = path.dirname(config.sqlitePath);
   fs.mkdirSync(dir, { recursive: true });
   for (let attempt = 1; ; attempt++) {
     try {
-      return openOnce();
+      return openOnce(cacheKiB);
     } catch (err) {
       try {
         if (db) db.close();
@@ -391,7 +391,7 @@ function open() {
   }
 }
 
-function openOnce() {
+function openOnce(cacheKiB) {
   db = new Database(config.sqlitePath);
   // First, before anything that takes a lock. On a fresh install all four
   // processes open this file at the same moment, and switching it to WAL is
@@ -402,6 +402,10 @@ function openOnce() {
   db.pragma('journal_mode = WAL');
   db.pragma('synchronous = NORMAL');
   db.pragma('foreign_keys = ON');
+  // Each process has its own page cache, up to 16 MB by better-sqlite3's
+  // default. One that reads little gets less (R-0612-02): the pages it does
+  // miss still come from the system's file cache.
+  if (cacheKiB) db.pragma(`cache_size = -${Math.floor(cacheKiB)}`);
   // Four separate processes (dashboard, peer-profiler, relay-profiler,
   // stratum-race) each hold their OWN connection to this same file. WAL
   // mode lets them read concurrently, but a writer can still briefly block
@@ -496,6 +500,16 @@ function addLaterColumns() {
   addColumn('stratum_auto_pool', 'final_firsts', 'INTEGER');
   addColumn('stratum_auto_pool', 'final_blocks', 'INTEGER');
   addColumn('stratum_auto_pool', 'final_reports', 'INTEGER');
+  // Who brings transactions (tx-supply.js, 05.12.2026): in how many polls of
+  // the session Core's last_transaction moved, out of how many, the last one
+  // (unix seconds) and the bytes of tx, inv and getdata the peer sent.
+  // Recorded, not shown yet. Since 06.12. (R-0612-01) also the seconds those
+  // polls spanned, and the inv and getdata bytes this node sent the peer:
+  // its getdata asks us, ours asks it.
+  for (const c of ['tx_polls', 'tx_new_polls', 'last_tx_at', 'rx_tx_bytes', 'rx_inv_bytes', 'rx_getdata_bytes',
+    'tx_observed_s', 'sent_inv_bytes', 'sent_getdata_bytes']) {
+    addColumn('peer_session', c, 'INTEGER');
+  }
   // The blockmintxfee advice reads the latest blocks with fees (fee-advice.js):
   // without this, every block of a long history before them is walked first.
   db.exec(`CREATE INDEX IF NOT EXISTS idx_relay_race_fees ON relay_race(id) WHERE template_fees IS NOT NULL`);

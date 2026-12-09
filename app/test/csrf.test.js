@@ -73,6 +73,16 @@ test('without Sec-Fetch-Site, a foreign Origin is refused', async () => {
   assert.equal(rotationEnabled(), null);
 });
 
+test('a JSON write with neither Sec-Fetch-Site nor Origin - no browser sends that - is refused', async () => {
+  const res = await fetch(`${baseUrl}/api/rotation/toggle`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ enabled: true }),
+  });
+  assert.equal(res.status, 403);
+  assert.equal(rotationEnabled(), null);
+});
+
 test('the dashboard itself still gets through: same origin, JSON', async () => {
   const host = new URL(baseUrl).host;
   const res = await fetch(`${baseUrl}/api/rotation/toggle`, {

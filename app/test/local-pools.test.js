@@ -50,3 +50,12 @@ test('a pool app of this Umbrel: by container name, or Bassin by its published p
   assert.equal(umbrelPool({ host: 'my-pool.local', port: 3333 }, isLocalHost), null);
   assert.equal(umbrelPool({ host: 'pool.example.com', port: 3456 }, isLocalHost), null);
 });
+
+test('with the race off no pool name is looked up (R-0512-04)', async () => {
+  let calls = 0;
+  localPools._setLookup(async () => { calls += 1; return { address: '10.21.0.9', family: 4 }; });
+  const list = await localPools.list([], { look: false });
+  assert.strictEqual(calls, 0);
+  assert.strictEqual(list.length, localPools.LOCAL_POOLS.length, 'the buttons stay');
+  assert.ok(list.every((p) => !p.installed));
+});

@@ -51,39 +51,56 @@ async function api(path, options) {
   return data;
 }
 
+// One way to write each kind of number across the page (review R-0412-03):
+// a missing value is NONE, a count has thousands commas, a time below a
+// second is in ms and above it in s, a size steps B, kB, MB, GB.
+const NONE = '\u2013';
+const num = (n) => Number(n).toLocaleString('en-US');
+
 function fmtMs(ms) {
-  if (ms == null) return '-';
-  if (ms < 1000) return `${ms.toFixed(0)} ms`;
-  return `${(ms / 1000).toFixed(2)} s`;
+  if (ms == null) return NONE;
+  const n = Math.round(ms);
+  if (Math.abs(n) < 1000) return `${n}\u00a0ms`;
+  return `${(ms / 1000).toFixed(2)}\u00a0s`;
 }
 
 // The peer list writes its durations and pings with these two as well.
 function fmtDuration(ms) {
-  if (ms == null) return '-';
+  if (ms == null) return NONE;
   // A clock a moment ahead of Core's is not a negative age.
   const s = Math.max(0, Math.floor(ms / 1000));
   const d = Math.floor(s / 86400);
   const h = Math.floor((s % 86400) / 3600);
   const m = Math.floor((s % 3600) / 60);
-  if (d > 0) return `${d}d ${h}h`;
-  if (h > 0) return `${h}h ${m}m`;
+  // "3d", not "3d 0h".
+  if (d > 0) return h ? `${d}d ${h}h` : `${d}d`;
+  if (h > 0) return m ? `${h}h ${m}m` : `${h}h`;
   // Seconds below a minute, as the peer list writes it: "41s", not "0m".
   if (m === 0) return `${s}s`;
   return `${m}m`;
 }
 
+// Whole percent; a share that rounds to nothing is not 0%, and one short of
+// all is not 100%.
 function fmtPct(p) {
-  return p == null ? '-' : `${p.toFixed(1)}%`;
+  if (p == null) return NONE;
+  if (p > 0 && p < 0.5) return 'under 1%';
+  if (p < 100 && p >= 99.5) return '99%';
+  return `${Math.round(p)}%`;
 }
 
-// Disk used by the measurement data, and traffic. One decimal below a
-// gigabyte and two above it, so the number stays readable as the file grows
-// past the point where anyone would care about the megabytes. Steps of 1000,
-// as the peer list counts them, and the number never apart from its unit.
+// Disk used by the measurement data, traffic, and a peer's bytes: steps of
+// 1000, as the peer list counts them, whole numbers up to a gigabyte and one
+// decimal above it, and the number never apart from its unit.
 function fmtBytes(bytes) {
-  const mb = bytes / 1e6;
-  if (mb < 1000) return `${mb.toFixed(1)}\u00a0MB`;
-  return `${(mb / 1000).toFixed(2)}\u00a0GB`;
+  if (bytes == null) return NONE;
+  const steps = [['B', 1], ['kB', 1e3], ['MB', 1e6], ['GB', 1e9]];
+  let i = 0;
+  // Step up where rounding would write 1000 of the smaller unit.
+  while (i < 3 && Math.round(bytes / steps[i][1]) >= 1000) i += 1;
+  const [unit, size] = steps[i];
+  const v = unit === 'GB' ? (bytes / size).toFixed(1) : num(Math.round(bytes / size));
+  return `${v}\u00a0${unit}`;
 }
 
 // Software that does not pass blocks on at all. These peers are connected,
@@ -112,6 +129,9 @@ const ESCAPE_MAP = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'":
 function escapeHtml(str) {
   return String(str).replace(/[&<>"']/g, (c) => ESCAPE_MAP[c]);
 }
+// A number from this node inside a grey sentence, in the text's own colour so
+// it stands out (07.12.2026). Fixed numbers of the explanation stay grey.
+const hl = (x) => `<span class="hl">${x}</span>`;
 
 
 
@@ -685,6 +705,7 @@ window.peerLab = {
   flagOf: (cc) => flagOf(cc),
   fmtDuration: (ms) => fmtDuration(ms),
   fmtMs: (ms) => fmtMs(ms),
+  fmtBytes: (bytes) => fmtBytes(bytes),
   countryName: (cc) => countryName(cc),
   folding: () => folding > 0,
   // Called when the last fold under way is over.
@@ -1012,7 +1033,7 @@ async function refreshRotation() {
 // check (the server's status, written by the pass itself). Times move on
 // between two fetches of it, so the line is drawn again every half minute.
 let lastSlotStatus = null;
-const minutes = (ms) => (ms < 90 * 1000 ? '1 min' : ms < 90 * 60 * 1000 ? `${Math.round(ms / 60000)} min` : `${Math.round(ms / 3600000)} h`);
+const minutes = (ms) => fmtLong(Math.max(60000, ms));
 // Why the candidate before went again (st.lastTry, fill.js), as a sentence
 // added to the top row while Slot Fill is testing or looking.
 const LAST_TRY_WHY = {
@@ -1235,7 +1256,7 @@ function rotationEntryRow(entry, extra = '') {
       <td class="hint" title="${escapeHtml(new Date(entry.at).toLocaleString())}">${when}</td>
       <td>${pill}</td>
       ${address}
-      <td class="hint"${entry.replacedAddress ? ` title="In for ${escapeHtml(entry.replacedAddress)}"` : ''}>${escapeHtml(entry.note || '-')}${extra}</td>
+      <td class="hint"${entry.replacedAddress ? ` title="In for ${escapeHtml(entry.replacedAddress)}"` : ''}>${escapeHtml(entry.note || NONE)}${extra}</td>
       <td class="log-card" data-label=""><div class="lc-top"><span class="lc-place">${logPlace(entry)}</span>${pill}</div><div class="lc-sub"><span class="lc-what">${addr}</span><span class="lc-when">${when}</span></div>${op}${why}${extra}</td>
     </tr>`;
 }
@@ -1445,20 +1466,24 @@ function feeNumbersHtml(a, more = '') {
   const signed = (x) => (x > 0 ? `+${n(x)}` : x < 0 ? `−${n(-x)}` : '0');
   // Four columns fit any phone (03.12.2026); how much sooner is about the
   // same at every rate, so it is said once under the table.
+  // On a wide card three more columns show how the gain comes about: how
+  // much sooner, the fees left out and what sooner is worth; the gain is the
+  // one less the other. Gain green, loss red, softly (07.12.2026).
+  const now = has ? a.table[0] : null;
   const rows = !has ? '' : a.table.map((r, i) => `<tr${r.rate === a.best && a.state === 'ok' ? ' class="fee-best"' : ''}>
-      <td>${i ? satVb(r.rate) : 'now'}</td><td>${n(r.tx)}</td><td>${n(r.fees)}</td><td>${i ? signed(r.net) : '–'}</td></tr>`).join('');
+      <td>${i ? satVb(r.rate) : 'now'}</td><td>${n(r.tx)}</td><td>${n(r.fees)}</td><td class="fee-x">${i ? n(r.savedMs) : '–'}</td><td class="fee-x">${i ? signed(r.fees - now.fees) : '–'}</td><td class="fee-x">${i ? signed(r.net + now.fees - r.fees) : '–'}</td><td${i && r.net ? ` class="${r.net > 0 ? 'fee-plus' : 'fee-minus'}"` : ''}>${i ? signed(r.net) : '–'}</td></tr>`).join('');
   const ms = has ? a.table.slice(1).map((r) => r.savedMs) : [];
   const lo = Math.min(...ms);
   const hi = Math.max(...ms);
-  const sooner = !ms.length ? '' : lo === hi ? `${n(lo)} ms` : `${n(lo)}–${n(hi)} ms`;
+  const sooner = !ms.length ? '' : hl(lo === hi ? `${n(lo)} ms` : `${n(lo)}–${n(hi)} ms`);
   return `<details class="fee-numbers" data-pool="${escapeHtml(String(a.id))}"${feeNumbersOpen.has(String(a.id)) ? ' open' : ''}><summary>Show the numbers</summary>
     ${more}
     ${has ? `<div class="fee-table"><table>
-      <thead><tr><th>Min fee<br><span class="unit">sat/vB</span></th><th>Tx</th><th>Fees<br><span class="unit">sat</span></th><th>Avg. gain<br><span class="unit">sat</span></th></tr></thead>
+      <thead><tr><th>Min fee<br><span class="unit">sat/vB</span></th><th>Tx</th><th>Fees<br><span class="unit">sat</span></th><th class="fee-x">Sooner<br><span class="unit">ms</span></th><th class="fee-x">Left out<br><span class="unit">sat</span></th><th class="fee-x">Worth<br><span class="unit">sat</span></th><th>Avg. gain<br><span class="unit">sat</span></th></tr></thead>
       <tbody>${rows}</tbody>
     </table></div>
-    <p class="hint">Per block found, on average over the last ${n(a.blocks)} blocks. The job comes ${sooner} sooner at every rate above now. Avg. gain: what the better chance at a block is worth over many blocks, less the fees left out. A single block you find just earns the fees in the Fees column. The times are estimated from the template sizes seen here (${n(a.smallest)} to ${n(a.largest)} transactions).</p>
-    <p class="hint">Each second your miner works on an old block costs on average about ${n(a.secondSats)} sat (1/600 of the block reward plus fees).</p>` : ''}
+    <p class="hint">Per block found, on average over the last ${hl(n(a.blocks))} blocks. <span class="fee-sooner">The job comes ${sooner} sooner at every rate above now. </span>Avg. gain: what the better chance at a block is worth over many blocks, less the fees left out. A single block you find just earns the fees in the Fees column. The times are estimated from the template sizes seen here (${hl(n(a.smallest))} to ${hl(n(a.largest))} transactions).</p>
+    <p class="hint">Each second your miner works on an old block costs on average about ${hl(`${n(a.secondSats)} sat`)} (1/600 of the block reward plus fees).</p>` : ''}
   </details>`;
 }
 // Under every state: a node whose own setting is already high never sees the
@@ -1466,7 +1491,7 @@ function feeNumbersHtml(a, more = '') {
 // 0.1 sat/vB is Core's relay floor; at or under it nothing is missed.
 function feeAdviceHtml(a) {
   const lower = Number(a.minfee) > 0.1
-    ? `<p class="hint">Your blockmintxfee is ${satVb(a.minfee)} sat/vB. Cheaper transactions never reach your template, so this can't tell whether a lower one would pay. Lower it, and after about ${Number(a.need).toLocaleString('en-US')} blocks the advice shows which rate pays best.</p>`
+    ? `<p class="hint">Your blockmintxfee is ${hl(`${satVb(a.minfee)} sat/vB`)}. Cheaper transactions never reach your template, so this can't tell whether a lower one would pay. Lower it, and after about ${Number(a.need).toLocaleString('en-US')} blocks the advice shows which rate pays best.</p>`
     : '';
   // Above the fold, where it is read.
   const body = feeAdviceBody(a);
@@ -1489,16 +1514,16 @@ function feeAdviceBody(a) {
         <div class="fee-tile fee-cost"><span class="fee-tile-label">Cost</span><span class="fee-tile-value">~${round(a.lostSats)} sat</span><span class="fee-tile-sub">fees per block</span></div>
         <div class="fee-tile fee-gain"><span class="fee-tile-label">Sooner</span><span class="fee-tile-value">~${round(a.savedMs)} ms</span><span class="fee-tile-sub">worth ~${round(a.worthSats)} sat</span></div>
       </div>
-      <p class="hint">${breakEven ? `Pays off if ${name} really gets new work at least ~${round(breakEven)} ms sooner. ` : ''}The ~${round(a.savedMs)} ms is an estimate, not measured yet. Your call.</p>
-      ${feeNumbersHtml(a, `<p class="hint">It leaves out about ${n(a.tx - a.bestTx)} cheap transactions (under ${satVb(a.best)} sat/vB). The time saved is estimated from the template sizes of the last ${n(a.blocks)} blocks.</p>
-      <p class="hint">Set it in the Bitcoin Node app: Settings → Optimization → blockmintxfee enter ${satVb(a.best)}. Saving restarts Bitcoin Core.</p>`)}`;
+      <p class="hint">${breakEven ? `Pays off if ${name} really gets new work at least ${hl(`~${round(breakEven)} ms`)} sooner. ` : ''}The ${hl(`~${round(a.savedMs)} ms`)} is an estimate, not measured yet. Your call.</p>
+      ${feeNumbersHtml(a, `<p class="hint">It leaves out about ${hl(n(a.tx - a.bestTx))} cheap transactions (under ${hl(`${satVb(a.best)} sat/vB`)}). The time saved is estimated from the template sizes of the last ${hl(n(a.blocks))} blocks.</p>
+      <p class="hint">Set it in the Bitcoin Node app: Settings → Optimization → blockmintxfee enter ${hl(satVb(a.best))}. Saving restarts Bitcoin Core.</p>`)}`;
   }
   if (a.state === 'keep') return `<p><b>Minimum fee for ${name} (blockmintxfee):</b> a higher one would not help now. ${a.why === 'small' ? 'It would save too little time to be worth restarting Bitcoin Core.' : 'The time it saves is worth less than the fees it leaves out.'}</p>
-    <p class="hint">From the last ${n(a.blocks)} blocks.</p>
+    <p class="hint">From the last ${hl(n(a.blocks))} blocks.</p>
     ${feeNumbersHtml(a)}`;
-  if (a.state === 'sizes') return `<p class="hint">No blockmintxfee advice for ${name} yet: the templates of the last ${n(a.blocks)} blocks were all about the same size, so it cannot tell yet what fewer transactions would save.</p>`;
+  if (a.state === 'sizes') return `<p class="hint">No blockmintxfee advice for ${name} yet: the templates of the last ${hl(n(a.blocks))} blocks were all about the same size, so it cannot tell yet what fewer transactions would save.</p>`;
   // A block every ten minutes or so: what is left, roughly.
-  return `<p class="hint">blockmintxfee advice for ${name}: collecting data, ${n(a.blocks)} of ${n(a.need)} blocks (about ${fmtLong(Math.max(1, a.need - a.blocks) * 600000)} left).</p>`;
+  return `<p class="hint">blockmintxfee advice for ${name}: collecting data, ${hl(n(a.blocks))} of ${n(a.need)} blocks (about ${hl(fmtLong(Math.max(1, a.need - a.blocks) * 600000))} left).</p>`;
 }
 
 // The pool the finished test's card shows the advice for: under the table it
@@ -1735,8 +1760,6 @@ function renderPoolPick() {
 
   document.getElementById('pool-pick-sum').textContent =
     `${racing} of ${poolPick.max} racing · ${poolPick.pools.length} public pools`;
-  const foundEl = document.getElementById('pool-pick-found');
-  if (foundEl) foundEl.textContent = localPoolsFound.length ? `· ${localPoolsFound.join(', ')} found on this Umbrel` : '';
   // A fresh install has nothing racing: the list is what to do first.
   if (!box.dataset.seen) {
     box.dataset.seen = '1';
@@ -1811,27 +1834,34 @@ let autoStatus = null; // the last answer of /api/pools/auto
 // server to copy; one line per pool on a wide card, stacked on a phone. After
 // a final - and while it runs - its pools by the final's numbers, five in view
 // and the rest one click away.
+// A pool whose first job for a block has only the coinbase (04.12.2026).
+const EMPTY_TAG = ' <span class="off-tag" title="Its first job had no transactions; one with transactions came later. The time is the empty job&#39;s.">empty job first</span>';
+const EMPTY_SHORT = EMPTY_TAG.replace('>empty job first<', '>empty<');
+
+// The address a miner connects to (02.12.2026); on a phone it breaks after
+// "//" and before the port, never inside a word. Shown only: when it does
+// not fit, "stratum+tcp://" on one line and the server whole on the next (one
+// box); only a server longer than the line breaks, after a dot. Hyphens do
+// not break (U+2011). Copy takes the address as it is.
+const stratumUrl = (p) => `stratum+tcp://${p.host}:${p.port}`;
+const shownUrl = (p) => `stratum+tcp://<wbr><span class="u-host">${escapeHtml(p.host).replace(/-/g, '\u2011').replace(/\./g, '.<wbr>')}:${escapeHtml(String(p.port))}</span>`;
+const connectBox = (p) => (p.host && p.port ? `<span class="auto-connect"><code>${shownUrl(p)}</code><button type="button" class="secondary" data-action="copy-text" data-text="${escapeHtml(stratumUrl(p))}">Copy</button></span>` : '');
+
 function poolList(pools, isFinal) {
   if (!pools.length) return '';
   // On a phone only the time stays, beside the name (03.12.2026).
   const behind = (p) => (isFinal
-    ? `<span class="at-behind hint">${fmtMs(p.finalMs)}<span class="at-words"> behind the first</span></span><span class="at-firsts hint">first on ${p.finalFirsts ?? 0} of ${p.finalBlocks ?? 0}</span>`
-    : `<span class="at-behind hint">${fmtMs(p.firstMs)}<span class="at-words"> behind the first</span></span><span class="at-firsts hint">first on ${p.firsts ?? 0} of ${p.blocks ?? 0}</span>`);
-  // The address a miner connects to (02.12.2026); on a phone it breaks after
-  // "//" and before the port, never inside a word.
-  const url = (p) => `stratum+tcp://${p.host}:${p.port}`;
-  // Shown only: when it does not fit, "stratum+tcp://" on one line and the
-  // server whole on the next (one box); only a server longer than the line
-  // breaks, after a dot. Hyphens do not break (U+2011). Copy takes the
-  // address as it is.
-  const shownUrl = (p) => `stratum+tcp://<wbr><span class="u-host">${escapeHtml(p.host).replace(/-/g, '\u2011').replace(/\./g, '.<wbr>')}:${escapeHtml(String(p.port))}</span>`;
-  const connect = (p) => (p.host && p.port ? `<span class="auto-connect"><code>${shownUrl(p)}</code><button type="button" class="secondary" data-action="copy-text" data-text="${escapeHtml(url(p))}">Copy</button></span>` : '');
-  const items = pools.map((p, i) => `<li${isFinal && i >= 5 ? ' class="at-more"' : ''}><div class="at-row"><span class="at-name">${pickFlag(p.country)} ${escapeHtml(p.name)}</span>${behind(p)}${connect(p)}</div></li>`).join('');
+    ? `<span class="at-behind hint">${fmtMs(p.finalMs)}<span class="at-words"> behind the first</span></span><span class="at-firsts hint">first on ${num(p.finalFirsts ?? 0)} of ${num(p.finalBlocks ?? 0)}</span>`
+    : `<span class="at-behind hint">${fmtMs(p.firstMs)}<span class="at-words"> behind the first</span></span><span class="at-firsts hint">first on ${num(p.firsts ?? 0)} of ${num(p.blocks ?? 0)}</span>`);
+  const items = pools.map((p, i) => `<li${isFinal && i >= 5 ? ' class="at-more"' : ''}><div class="at-row"><span class="at-name">${pickFlag(p.country)} ${escapeHtml(p.name)}${p.emptyFirst ? EMPTY_SHORT : ''}</span>${behind(p)}${connectBox(p)}</div></li>`).join('');
   const toggle = isFinal && pools.length > 5
     ? `<button type="button" class="link" data-action="final-all">${autoFinalOpen ? 'Show top 5 only' : `Show all ${pools.length} in the final`}</button>` : '';
   return `<ol class="auto-top${autoFinalOpen ? ' at-all' : ''}">${items}</ol>${toggle}`;
 }
 let autoAllOpen = false;
+// Rows of the whole ranking opened with a tap, by address: they stay open
+// when the card is drawn anew (07.12.2026).
+const autoRowsOpen = new Set();
 // The final's whole list, folded the same way (03.12.2026).
 let autoFinalOpen = false;
 // Which pools the next run tests: all, solo or shared. Starts on all each time.
@@ -1839,19 +1869,31 @@ let autoKind = 'all';
 let autoKinds = null; // what each would take, from the last answer
 const KIND_WORD = { all: '', solo: 'solo ', shared: 'shared ' };
 
-// "2 days 9 h", "5 h": the run is long, minutes would be noise.
+// How long something takes or has left, in the page's one form for
+// durations: "10m", "1h 30m", "2d 9h". An estimate, so under a day the
+// minutes go in tens and past it only the hours.
 function fmtLong(ms) {
-  const h = Math.max(1, Math.round(ms / 3600000));
+  // Under an hour in minutes: "about 1 h left" with ten to go misled (review).
+  if (ms < 3_570_000) return `${Math.max(1, Math.round(ms / 60000))}m`;
+  if (ms < 86_100_000) {
+    const tens = Math.round(ms / 600000);
+    const h = Math.floor(tens / 6);
+    const m = (tens % 6) * 10;
+    return m ? `${h}h ${m}m` : `${h}h`;
+  }
+  const h = Math.round(ms / 3600000);
   const d = Math.floor(h / 24);
   const r = h % 24;
-  if (!d) return `${h} h`;
-  return `${d} ${d === 1 ? 'day' : 'days'}${r ? ` ${r} h` : ''}`;
+  return r ? `${d}d ${r}h` : `${d}d`;
 }
 
+// A difference: − sooner, + later, and 0 ms with no sign where it rounds to
+// nothing ("+0 ms" read as a delay).
 function signedMs(ms) {
-  if (ms == null) return '-';
+  if (ms == null) return NONE;
   const n = Math.round(ms);
-  return `${n < 0 ? '−' : '+'}${Math.abs(n).toLocaleString('en-US')} ms`;
+  if (n === 0) return '0\u00a0ms';
+  return `${n < 0 ? '\u2212' : '+'}${fmtMs(Math.abs(n))}`;
 }
 
 // The page runs on plain http on the LAN, where navigator.clipboard is not
@@ -1879,16 +1921,48 @@ async function copyText(text, button) {
     // "Copied" for it and leave it there (review).
     if (!button.dataset.label) button.dataset.label = button.textContent;
     button.textContent = ok ? 'Copied' : 'Select and copy';
+    // Nothing copied: the address beside it is selected, as it is, for the
+    // reader to copy by hand (review). Shown with no-break hyphens; plain here.
+    const shown = !ok && button.parentElement && button.parentElement.querySelector('code');
+    if (shown) {
+      shown.textContent = text;
+      const range = document.createRange();
+      range.selectNodeContents(shown);
+      const sel = window.getSelection();
+      sel.removeAllRanges();
+      sel.addRange(range);
+    }
     clearTimeout(button.copyTimer);
     button.copyTimer = setTimeout(() => { button.textContent = button.dataset.label; }, 1500);
+  }
+}
+
+// Every address box of the final's list as wide as the longest, so the Copy
+// buttons line up (07.12.2026). Measured on one line in a hidden copy, folded
+// rows too; set from here, as the page's rules block style attributes in the
+// HTML. In a folded card nothing has a width: left as it is, and measured
+// again when the card opens.
+function alignFinalAddrs() {
+  for (const ol of document.querySelectorAll('#auto-card .auto-top')) {
+    const codes = [...ol.querySelectorAll('.auto-connect code')];
+    if (!codes.length) continue;
+    const probe = document.createElement('span');
+    probe.className = 'auto-connect at-probe';
+    const code = probe.appendChild(document.createElement('code'));
+    ol.appendChild(probe);
+    let widest = 0;
+    for (const c of codes) { code.innerHTML = c.innerHTML; widest = Math.max(widest, code.getBoundingClientRect().width); }
+    probe.remove();
+    if (widest > 0) ol.style.setProperty('--at-addr', `${Math.ceil(widest)}px`);
   }
 }
 
 function renderAuto(s) {
   if (!s) return;
   autoStatus = s;
+  foldSums();
   // The whole ranking starts folded for each finished run.
-  if (s.state !== 'done') autoAllOpen = false;
+  if (s.state !== 'done') { autoAllOpen = false; autoRowsOpen.clear(); }
   // The final's list stays as the reader left it, from the standing to the result.
   if (s.state === 'off' || (s.state === 'running' && !s.final)) autoFinalOpen = false;
   const on = s.state !== 'off';
@@ -1909,7 +1983,7 @@ function renderAuto(s) {
   let html;
   if (s.state === 'running') {
     const lead = s.fastest[0];
-    const where = own && s.of > 1 ? ` So far ${own} is <b>#${s.rank}</b> of ${s.of}.`
+    const where = own && s.of > 1 ? ` So far ${own} is <b>${hl(`#${s.rank}`)}</b> of ${hl(s.of)}.`
       : !own && lead ? ` Fastest so far: <b>${escapeHtml(lead.name)}</b>.` : '';
     // The final (03.12.2026): the fastest race once more, on the same blocks.
     const title = s.final
@@ -1920,33 +1994,52 @@ function renderAuto(s) {
       <p class="hint">Watching only: the pools change by themselves.${where}</p>
       ${s.final ? `<p class="auto-sub">Standing so far</p>${poolList(s.ranking.filter((p) => p.status === 'final'), true)}` : ''}
       ${s.coreSilent ? '<p class="hint"><b>Waiting for Core:</b> the last blocks have no announcement from your node\'s Core (ZMQ) on record, and the test is timed on it.</p>' : ''}
-      ${s.stalledMin != null ? `<p class="hint"><b>No new block for ${s.stalledMin.toLocaleString('en-US')} min.</b> The test goes on with the next one; the time left counts from then.</p>` : ''}`;
+      ${s.stalledMin != null ? `<p class="hint"><b>No new block for ${hl(`${s.stalledMin.toLocaleString('en-US')} min`)}.</b> The test goes on with the next one; the time left counts from then.</p>` : ''}`;
   } else {
     const took = s.finishedAt && s.startedAt ? ` in ${fmtLong(s.finishedAt - s.startedAt)}` : '';
     const head = own
       ? `<p class="auto-big">${own} is #${s.rank} of ${s.of}</p>
-        <p class="hint">${s.faster} ${s.faster === 1 ? 'pool was' : 'pools were'} faster than yours, ${s.even} about even, ${s.slower} slower${s.silent ? `, ${s.silent} never sent work` : ''}.</p>`
-      : `<p class="hint">No local pool to compare with: ranked by how far behind the first job for each block each pool's job came.${s.silent ? ` ${s.silent} pools never sent work.` : ''}</p>`;
+        <p class="hint">${hl(s.faster)} ${s.faster === 1 ? 'pool was' : 'pools were'} faster than yours, ${hl(s.even)} about even, ${hl(s.slower)} slower${s.silent ? `, ${hl(s.silent)} never sent work` : ''}.</p>`
+      : `<p class="hint">No local pool to compare with: ranked by how far behind the first job for each block each pool's job came.${s.silent ? ` ${hl(s.silent)} pools never sent work.` : ''}</p>`;
     const inFinal = (s.ranking || []).filter((p) => p.finalMs != null);
     const finalists = inFinal.length;
     const list = poolList(finalists ? inFinal : s.fastest, finalists > 0);
+    // What the button adds: the five fastest, or fewer when fewer were measured.
+    // As many as the server takes: never one with too few answers (R-0912-01).
+    const topN = Math.min(5, (s.fastest || []).length);
     // Every pool tested, in the same order (R-2911-01): behind the first job,
     // how often first, how many of its 10 blocks it answered and, with a
     // local pool, against yours.
     // In the group order, the numbers it shows: the final has its own list.
     const byGroup = (s.ranking || []).slice().sort((a, b) => a.fewReports - b.fewReports
       || (a.firstMs == null) - (b.firstMs == null) || (a.firstMs ?? 0) - (b.firstMs ?? 0) || (b.firsts ?? 0) - (a.firsts ?? 0));
-    const rows = byGroup.map((p, i) => `<tr${p.fewReports ? ' class="pool-off"' : ''}>
-        <td>${p.fewReports ? '' : i + 1}</td>
-        <td>${pickFlag(p.country)} ${escapeHtml(p.name)}${p.fewReports ? ' <span class="off-tag">few answers</span>' : ''}</td>
-        <td>${fmtMs(p.firstMs)}</td>
-        <td>${p.firsts ?? 0}</td>
-        <td>${p.reports ?? 0} of ${p.blocks ?? 0}</td>
-        ${own ? `<td>${signedMs(p.vsOwnMs)}</td>` : ''}
-      </tr>`).join('');
+    // One row per pool, the whole name always (07.12.2026: nothing cut off),
+    // a long one going on under the name, not under the flag. A tap opens the
+    // rest: on a phone the numbers that have no column there, then "empty job
+    // first" in words and the address to copy. On a wide card the address
+    // has a column of its own and only "empty" opens.
+    const cols = own ? 8 : 7;
+    const rows = byGroup.map((p, i) => {
+      const key = `${p.host}:${p.port}`;
+      const open = autoRowsOpen.has(key);
+      const name = escapeHtml(p.name).replace(/\.(?=\S)/g, '.<wbr>');
+      const narrow = `<p class="ar-narrow">${own ? `vs yours: ${signedMs(p.vsOwnMs)} · ` : ''}Wins: ${num(p.firsts ?? 0)} · Answered: ${num(p.reports ?? 0)} of ${num(p.blocks ?? 0)}</p>`;
+      const empty = p.emptyFirst ? '<p>Empty job first: its first job for the block had no transactions; one with transactions came later. The time is the empty job’s.</p>' : '';
+      return `<tr class="ar-row${p.fewReports ? ' pool-off' : ''}${p.emptyFirst ? ' ar-more' : ''}${open ? ' ar-open' : ''}" data-key="${escapeHtml(key)}">
+        <td class="c-rank">${p.fewReports ? '' : i + 1}</td>
+        <td class="c-name"><span class="ar-pool"><span class="ar-flag">${pickFlag(p.country)}</span><span class="ar-text">${name}${p.emptyFirst ? ' <span class="off-tag">empty</span>' : ''}${p.fewReports ? ' <span class="off-tag">few answers</span>' : ''}</span></span></td>
+        <td class="c-addr">${p.host && p.port ? `<span class="ar-copy"><code>${escapeHtml(stratumUrl(p))}</code><button type="button" class="secondary" data-action="copy-text" data-text="${escapeHtml(stratumUrl(p))}">Copy</button></span>` : ''}</td>
+        <td class="c-ms">${fmtMs(p.firstMs)}</td>
+        <td class="c-wins">${p.firsts ?? 0}</td>
+        <td class="c-ans">${p.reports ?? 0} of ${p.blocks ?? 0}</td>
+        ${own ? `<td class="c-vs">${signedMs(p.vsOwnMs)}</td>` : ''}
+        <td class="c-chev" aria-hidden="true"><span>›</span></td>
+      </tr>
+      <tr class="ar-detail"${open ? '' : ' hidden'} data-key="${escapeHtml(key)}"><td colspan="${cols}">${narrow}${empty}<div class="ar-addr">${connectBox(p)}</div></td></tr>`;
+    }).join('');
     const all = rows ? `<details class="auto-all"${autoAllOpen ? ' open' : ''}><summary>All ${s.ranking.length} pools</summary>
-      <p class="hint">“Behind first”: how far behind the first job for the same block, on average over its ${s.screenBlocks} blocks. ${s.fewReports ? `Answered fewer than ${s.minReports} of their ${s.screenBlocks} blocks: listed last, not among the fastest. ` : ''}${own ? `“vs yours”: sooner (−) or later (+) than ${own}, on the same blocks.` : ''}</p>
-      <div class="auto-rank-wrap"><table class="auto-rank"><thead><tr><th>#</th><th>Pool</th><th>Behind first</th><th>Wins</th><th>Answered</th>${own ? '<th>vs yours</th>' : ''}</tr></thead>
+      <p class="hint">“Behind first”: how far behind the first job for the same block, on average over the blocks it answered. ${s.fewReports ? `Answered fewer than ${s.minReports} of their ${s.screenBlocks} blocks: listed last, not among the fastest. ` : ''}${own ? `“vs yours”: sooner (−) or later (+) than ${own}, on the same blocks.` : ''}</p>
+      <div class="auto-rank-wrap"><table class="auto-rank"><thead><tr><th class="c-rank">#</th><th class="c-name">Pool</th><th class="c-addr"></th><th class="c-ms">Behind first</th><th class="c-wins">Wins</th><th class="c-ans">Answered</th>${own ? '<th class="c-vs">vs yours</th>' : ''}<th class="c-chev"></th></tr></thead>
       <tbody>${rows}</tbody></table></div></details>` : '';
     html = `<div class="auto-head"><b>Done · ${s.total} ${KIND_WORD[s.kind] || ''}pools tested${took}</b>${s.finishedAt ? `<span class="hint">finished ${fmtDuration(Date.now() - s.finishedAt)} ago</span>` : ''}</div>
       ${head}
@@ -1954,9 +2047,11 @@ function renderAuto(s) {
       ${finalists ? `<p class="auto-sub">Final · the fastest ${finalists} head to head on the same ${s.finalBlocks} blocks</p>` : '<p class="auto-sub">Fastest for your node</p>'}
       ${list}
       ${all}
-      <div class="auto-btns"><button type="button" data-action="auto-use">Use these</button><button type="button" class="secondary" data-action="auto-again">Run again</button></div>`;
+      <div class="auto-btns">${topN ? `<button type="button" data-action="auto-use">Use the top ${topN}</button>` : ''}<button type="button" class="secondary" data-action="auto-again">Run again</button></div>
+      ${topN ? `<p class="hint">Replaces the pools you raced before.${own ? ' Your own pool stays.' : ''}</p>` : ''}`;
   }
   setHtml('auto-card', html);
+  alignFinalAddrs();
 }
 
 // Switching it on asks first, with how long the run takes: after that one
@@ -2038,6 +2133,20 @@ document.getElementById('auto-no').addEventListener('click', () => { document.ge
 document.getElementById('auto-card').addEventListener('click', (e) => {
   const sum = e.target.closest('.auto-all > summary');
   if (sum) autoAllOpen = !sum.parentElement.open;
+  // A row opens with a tap and closes with one on it or on what it opened -
+  // but not when that tap was on Copy.
+  const row = !e.target.closest('button, code') && e.target.closest('.auto-rank tr[data-key]');
+  // On a wide card the address has its column: only "empty" has more to show.
+  const wide = row && row.closest('table').querySelector('td.c-addr')?.offsetParent != null;
+  const head = row && (row.classList.contains('ar-detail') ? row.previousElementSibling : row);
+  if (row && (!wide || head.classList.contains('ar-more') || head.classList.contains('ar-open'))) {
+    const key = row.dataset.key;
+    const tr = row.classList.contains('ar-detail') ? row.previousElementSibling : row;
+    const open = !autoRowsOpen.has(key);
+    if (open) autoRowsOpen.add(key); else autoRowsOpen.delete(key);
+    tr.classList.toggle('ar-open', open);
+    tr.nextElementSibling.hidden = !open;
+  }
   const fin = e.target.closest('button[data-action="final-all"]');
   if (fin) {
     autoFinalOpen = !autoFinalOpen;
@@ -2091,16 +2200,16 @@ function renderPools(pools) {
     const trial = r && r.status === 'probe';
     return `
     <tr data-key="pool:${p.id}"${run ? '' : ' tabindex="0"'} class="${run ? '' : 'can-act'}${p.enabled ? '' : ' pool-off'}${more(p, i) ? ' pool-more' : ''}">
-      <td><b${localPool(p.host) ? ' class="local-pool"' : ''}>${escapeHtml(p.label)}</b>${localPool(p.host) ? ' <span class="off-tag local-tag">local</span>' : ''}${p.wonLastRace ? ' <span class="trophy" title="Won the most recent race">🏆</span>' : ''}${p.enabled ? '' : ' <span class="off-tag">Off</span>'}</td>
+      <td><b${localPool(p.host) ? ' class="local-pool"' : ''}>${escapeHtml(p.label)}</b>${localPool(p.host) ? ' <span class="off-tag local-tag">local</span>' : ''}${p.emptyFirst ? EMPTY_TAG : ''}${p.wonLastRace ? ' <span class="trophy" title="Won the most recent race">🏆</span>' : ''}${p.enabled ? '' : ' <span class="off-tag">Off</span>'}</td>
       <td class="client">${escapeHtml(`${p.host}:${p.port}`)}</td>
-      <td class="auto-col">${localPool(p.host) ? (run && run.own && run.own.id === p.id ? '0 ms' : '-') : signedMs(r?.vsOwnMs)}</td>
-      <td class="pool-wins"><b>${!run ? p.wins : trial ? r.firsts ?? 0 : run.own && run.own.id === p.id ? run.ownFirsts ?? 0 : '-'}</b></td>
+      <td class="auto-col">${localPool(p.host) ? (run && run.own && run.own.id === p.id ? signedMs(0) : NONE) : signedMs(r?.vsOwnMs)}</td>
+      <td class="pool-wins"><b>${!run ? num(p.wins) : trial ? num(r.firsts ?? 0) : run.own && run.own.id === p.id ? num(run.ownFirsts ?? 0) : NONE}</b></td>
       <td class="pool-winpct">${fmtPct(p.winPct)}</td>
-      <td class="auto-blocks">${trial ? `${r.blocks || 0} of ${run.screenBlocks}` : run && localPool(p.host) ? (run.runBlocks ?? '-') : '-'}</td>
+      <td class="auto-blocks">${trial ? `${num(r.blocks || 0)} of ${num(run.screenBlocks)}` : run && localPool(p.host) ? (run.runBlocks == null ? NONE : num(run.runBlocks)) : NONE}</td>
       <td class="pool-last">${fmtMs(p.lastMs)}</td>
       <td>${fmtMs(p.avgMs)}</td>
-      <td>${p.seen}</td>
-      <td>${p.misses}</td>
+      <td>${num(p.seen)}</td>
+      <td>${num(p.misses)}</td>
       <td class="pool-enabled pool-act">
         <label class="switch-label"><input type="checkbox" data-action="toggle-pool" data-id="${p.id}" ${p.enabled ? 'checked' : ''} /><span class="sr-only">Enabled</span></label>
       </td>
@@ -2170,7 +2279,7 @@ function trafficChartSvg(days, W, slots = days.length) {
   const left = 10 + 6.5 * Math.max(...[0, step, top_].map((v) => axisBytes(v, unit).length));
   const slot = (W - left) / Math.max(slots, days.length);
   // A date label every 5 days, or every 10 where 5 would run into each other.
-  const every = slot * 5 >= 44 ? 5 : 10;
+  const every = slot * 5 >= LABEL_W + 11 ? 5 : 10;
   const bw = slot * 0.64;
   let g = '<defs><linearGradient id="traffic-sent" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffb04a"/><stop offset="1" stop-color="#c26a06"/></linearGradient></defs>';
   for (let v = 0; v <= top_ + 1; v += step) {
@@ -2180,23 +2289,23 @@ function trafficChartSvg(days, W, slots = days.length) {
   // The newest date sits under its bar, or ends at the right edge when the
   // frame is full; the others keep clear of it.
   const lastCx = left + (days.length - 1) * slot + slot / 2;
-  const lastAtEdge = lastCx + 33 / 2 > W;
-  const lastStart = lastAtEdge ? W - 33 : lastCx - 33 / 2;
+  const lastAtEdge = lastCx + LABEL_W / 2 > W;
+  const lastStart = lastAtEdge ? W - LABEL_W : lastCx - LABEL_W / 2;
   days.forEach((d, i) => {
     const x = left + i * slot + (slot - bw) / 2;
     if (d.sent != null) {
-      const tip = `<title>${escapeHtml(`${d.day}: ↑ ${fmtBytes(d.sent)} · ↓ ${fmtBytes(d.recv)}`)}</title>`;
+      const tip = `<title>${escapeHtml(`${utcDay(d.day, true)}: ↑ ${fmtBytes(d.sent)} · ↓ ${fmtBytes(d.recv)}`)}</title>`;
       g += `<rect class="sent" x="${x}" y="${y(d.sent)}" width="${bw}" height="${base - y(d.sent)}" rx="3">${tip}</rect>`;
       g += `<rect class="recv" x="${x}" y="${y(d.recv)}" width="${bw}" height="${base - y(d.recv)}" rx="2">${tip}</rect>`;
     }
     const last = i === days.length - 1;
     // A date stands only where it keeps clear of the newest one: counted in
-    // days, "11-09" ran into "11-13" on a phone. A label is five characters
-    // of 11px, about 33px wide.
+    // days, "11-09" ran into "11-13" on a phone. A label is up to six
+    // characters of 11px ("30 Dec"), about 38px wide.
     const cx = left + i * slot + slot / 2;
-    if ((i % every === 0 && cx + 33 / 2 + 6 <= lastStart) || last) {
+    if ((i % every === 0 && cx + LABEL_W / 2 + 6 <= lastStart) || last) {
       const edge = last && lastAtEdge;
-      g += `<text class="axis" x="${edge ? W : cx}" y="${H - 4}" text-anchor="${edge ? 'end' : 'middle'}">${escapeHtml(d.day.slice(5))}</text>`;
+      g += `<text class="axis" x="${edge ? W : cx}" y="${H - 4}" text-anchor="${edge ? 'end' : 'middle'}">${escapeHtml(utcDay(d.day))}</text>`;
     }
   });
   return `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" xmlns="http://www.w3.org/2000/svg">${g}</svg>`;
@@ -2205,13 +2314,21 @@ function trafficChartSvg(days, W, slots = days.length) {
 // The periods as far as there is data: with eight days recorded, "Last 30
 // days" said the same as "Last 7 days" (21.11.2026). A period longer than
 // the record is named by its start instead, and only once.
+// A traffic day is a UTC day: "4 Dec" under a bar, "4 Dec 2026" in its tip.
+const LABEL_W = 38;
+function utcDay(day, year = false) {
+  const d = new Date(`${day}T00:00:00Z`);
+  const s = `${d.getUTCDate()} ${d.toLocaleString('en-US', { month: 'short', timeZone: 'UTC' })}`;
+  return year ? `${s} ${d.getUTCFullYear()}` : s;
+}
+
 function trafficPeriods(t) {
   const since = new Date(`${t.since}T00:00:00Z`);
   const recorded = Math.floor((Date.now() - since.getTime()) / 86400000) + 1;
-  const sinceLabel = `Since ${since.getUTCDate()} ${since.toLocaleString('en-US', { month: 'short', timeZone: 'UTC' })}`;
-  if (recorded < 7) return [['Today', t.today], [sinceLabel, t.month]];
-  if (recorded < 30) return [['Today', t.today], ['Last 7 days', t.week], [sinceLabel, t.month]];
-  return [['Today', t.today], ['Last 7 days', t.week], ['Last 30 days', t.month]];
+  const sinceLabel = `Since ${utcDay(t.since)}`;
+  if (recorded < 7) return [['Today (UTC)', t.today], [sinceLabel, t.month]];
+  if (recorded < 30) return [['Today (UTC)', t.today], ['Last 7 days', t.week], [sinceLabel, t.month]];
+  return [['Today (UTC)', t.today], ['Last 7 days', t.week], ['Last 30 days', t.month]];
 }
 
 async function refreshTraffic() {
@@ -2380,6 +2497,8 @@ for (const card of document.querySelectorAll('main > section.panel')) {
     onShow: foldSums,
     // The traffic chart measures its width.
     onOpening: () => window.dispatchEvent(new Event('resize')),
+    // So do the final's address boxes, once the card is open.
+    onOpened: alignFinalAddrs,
   });
 }
 {
@@ -2396,8 +2515,14 @@ function foldSums() {
   document.getElementById('rotation-sum').textContent = !rot.checked ? 'off'
     : lastSlotStatus && lastSlotStatus.enabled ? slotStatusText(lastSlotStatus.status, Date.now()).short : 'on';
   const pools = document.querySelectorAll('#pool-table input[data-action="toggle-pool"]:checked').length;
-  document.getElementById('stratum-sum').textContent = document.getElementById('stratum-toggle').checked
-    ? `on · ${pools} ${pools === 1 ? 'pool' : 'pools'}` : 'off';
+  // During a pools test, its progress instead (04.12.2026).
+  const a = autoStatus;
+  const test = !a || a.state === 'off' ? null
+    : a.state === 'done' ? 'test done'
+      : a.final ? `testing · final · block ${a.final.blocks} of ${a.final.of}`
+        : `testing · ${a.tested} of ${a.total} done`;
+  document.getElementById('stratum-sum').textContent = !document.getElementById('stratum-toggle').checked ? 'off'
+    : test || `on · ${pools} ${pools === 1 ? 'pool' : 'pools'}`;
 }
 
 // Add and Test share the same input and the same result line, and both take
@@ -2926,10 +3051,10 @@ async function refreshHealth() {
     const seconds = attribution.skewMs == null ? null : Math.abs(attribution.skewMs) / 1000;
     banner.hidden = false;
     banner.textContent = attribution.reason === 'clock'
-      ? `No peer has been credited with any of the last ${attribution.blocks} blocks. `
+      ? `No peer has been credited with any of the last ${num(attribution.blocks)} blocks. `
         + `Bitcoin Core's clock looks about ${seconds.toFixed(1)} seconds `
         + `${attribution.skewMs < 0 ? 'behind' : 'ahead of'} this app's.`
-      : `No peer has been credited with any of the last ${attribution.blocks} blocks, `
+      : `No peer has been credited with any of the last ${num(attribution.blocks)} blocks, `
         + 'so First/Blocks cannot fill up. Check the relay profiler\'s logs.';
     return;
   }

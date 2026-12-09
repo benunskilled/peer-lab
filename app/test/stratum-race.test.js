@@ -768,3 +768,56 @@ test('a lagging pool\'s late job on the block everyone left opens no race (revie
   assert.equal(race.openRaces.size, 0);
   assert.equal(observationsFor(prevhash(190)).length, 0);
 });
+
+test('a pool whose first jobs are coinbase-only is marked in the pool table (04.12.2026)', async () => {
+  const queries = require('../src/lib/queries');
+  db.instance.prepare('DELETE FROM stratum_observation').run();
+  db.instance.prepare('DELETE FROM stratum_race').run();
+  db.instance.prepare('DELETE FROM stratum_pool').run();
+  const add = db.instance.prepare('INSERT INTO stratum_pool (label, host, port, enabled, is_default, created_at) VALUES (?, ?, 3333, 1, 1, 0)');
+  const a = Number(add.run('Empty', 'a.example.net').lastInsertRowid);
+  const b = Number(add.run('Full', 'b.example.net').lastInsertRowid);
+  for (let i = 0; i < 3; i += 1) {
+    const r = db.instance.prepare('INSERT INTO stratum_race (prevhash, created_at) VALUES (?, ?)').run(`e${i}`, Date.now() + i).lastInsertRowid;
+    db.instance.prepare('INSERT INTO stratum_observation (race_id, pool_id, latency_ms, rank, with_txs) VALUES (?, ?, 0, 1, 0)').run(r, a);
+    db.instance.prepare('INSERT INTO stratum_observation (race_id, pool_id, latency_ms, rank, with_txs) VALUES (?, ?, 5, 2, 1)').run(r, b);
+  }
+  const rows = queries.stratumRanking('all');
+  assert.equal(rows.find((p) => p.id === a).emptyFirst, true);
+  assert.equal(rows.find((p) => p.id === b).emptyFirst, false);
+});
+
+test('a pool sending nonsense fast gets one warning a minute, saying how many were left out (R-0512-04)', () => {
+  const { poolWarn } = require('../src/stratum-race');
+  const t0 = 1_800_000_000_000;
+  assert.equal(poolWarn('test warning', {}, 'Pool A', t0), true);
+  for (let i = 1; i <= 50; i += 1) assert.equal(poolWarn('test warning', {}, 'Pool A', t0 + i * 100), false);
+  assert.equal(poolWarn('test warning', {}, 'Pool B', t0 + 200), true, 'another pool has its own minute');
+  assert.equal(poolWarn('test warning', {}, 'Pool A', t0 + 60_000), true, 'a minute on');
+});
+
+test('a race closed while the database is locked is recorded once the lock is gone (R-0712-06)', async (t) => {
+  const ids = db.instance.prepare('SELECT id FROM stratum_pool ORDER BY id LIMIT 2').all().map((r) => r.id);
+  const [a, b] = [fakePool(ids[0], 'A'), fakePool(ids[1], 'B')];
+  watchPools(a, b);
+  const Database = require('better-sqlite3');
+  const other = new Database(process.env.SQLITE_PATH);
+  const was = db.instance.pragma('busy_timeout', { simple: true });
+  db.instance.pragma('busy_timeout = 20');
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  try {
+    other.prepare('BEGIN IMMEDIATE').run();
+    const t0 = hr();
+    race.handleNotify(a, prevhash(41), t0);
+    race.handleNotify(b, prevhash(41), t0 + 1_000_000n);
+    await race.finalizeRace(prevhash(41));
+    assert.equal(observationsFor(prevhash(41)).length, 0, 'locked: nothing yet');
+    other.prepare('COMMIT').run();
+    t.mock.timers.tick(5000);
+    assert.equal(observationsFor(prevhash(41)).length, 2, 'written after the lock');
+  } finally {
+    t.mock.timers.reset();
+    db.instance.pragma(`busy_timeout = ${was}`);
+    other.close();
+  }
+});

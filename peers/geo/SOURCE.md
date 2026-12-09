@@ -6,8 +6,8 @@ licence asks for; keep it.
 
 Source: `dbip-city-ipv4.mmdb` and `dbip-city-ipv6.mmdb` from the `latest`
 release of <https://github.com/sapics/ip-location-db>, which republishes that
-data as `.mmdb`. Current table: database build 2026-10-02 (IPv4 and IPv6), 3,531 regions,
-2,088,036 IPv4 and 2,174,150 IPv6 ranges, 34,331,474 bytes.
+data as `.mmdb`. Current table: database build 2026-12-01 (IPv4 and IPv6), 3,562 regions,
+2,076,495 IPv4 and 2,063,124 IPv6 ranges, 33,152,623 bytes.
 
 **Not from npm.** The same project publishes these databases as npm packages
 too, and warns on them that the data there contains errors and that npm updates
@@ -16,8 +16,7 @@ from the same place for the same reason.
 
 ## Refresh
 
-With the other two IP tables: `sh refresh-data.sh` in the repository root. The City
-database at the source was still the 2026-10-02 build on 2026-11-27. By hand:
+With the other two IP tables: `sh refresh-data.sh` in the repository root. By hand:
 
 ```sh
 pip install maxminddb

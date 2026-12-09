@@ -87,9 +87,12 @@ async function installed() {
  * Every known pool app with two flags: installed on this Umbrel, and already
  * among the user's pools (same host and port). The dashboard shows all of
  * them as quick-fill buttons and marks the installed ones not added yet.
+ * look: false gives the same list with none found, asking nothing.
  */
-async function list(configuredPools) {
-  const keys = await installed();
+async function list(configuredPools, { look = true } = {}) {
+  // With the race off, no name is looked up: an unknown internal name can end
+  // up at the DNS server upstream, and nothing here is used then (R-0512-04).
+  const keys = look ? await installed() : new Set();
   const added = new Set(configuredPools.map((p) => `${String(p.host).toLowerCase()}:${Number(p.port)}`));
   return LOCAL_POOLS.map((p) => ({
     ...p,

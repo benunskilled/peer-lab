@@ -260,3 +260,34 @@ test('a retry waits for the lock only briefly, and the old wait comes back', asy
   assert.deepEqual(seen, [before, 200]);
   assert.equal(db.instance.pragma('busy_timeout', { simple: true }), before);
 });
+
+test('between two tries the old wait is back, not only after the last (R-0712-06)', async () => {
+  relay.RECORD_RETRY.waitMs = 30;
+  const before = db.instance.pragma('busy_timeout', { simple: true });
+  let calls = 0;
+  let during = null;
+  const done = relay.recordWithRetry(() => {
+    calls += 1;
+    if (calls < 3) throw Object.assign(new Error('locked'), { code: 'SQLITE_BUSY' });
+    return 1;
+  }, 'x');
+  await new Promise((resolve) => setTimeout(resolve, 45)); // inside the pause after the second try
+  during = db.instance.pragma('busy_timeout', { simple: true });
+  await done;
+  assert.equal(during, before);
+});
+
+test('while a pools test runs, even the fourth block is asked late (04.12.2026)', async () => {
+  stratumRace.setEnabled(true);
+  relay.timing.count = 0; // a block that would be timed at once
+  db.instance.prepare(`INSERT OR REPLACE INTO meta (key, value) VALUES ('stratum_auto', ?)`).run(JSON.stringify({ state: 'running' }));
+  try {
+    job(block(90).blockHash);
+    await relay.handleHashBlock(block(90));
+    const row = () => db.instance.prepare('SELECT template_ms AS ms, template_tx AS tx FROM relay_race WHERE block_hash = ?').get(block(90).blockHash);
+    assert.ok(await until(() => row().tx != null), 'the template is still read');
+    assert.equal(row().ms, null, 'but not timed');
+  } finally {
+    db.instance.prepare(`DELETE FROM meta WHERE key = 'stratum_auto'`).run();
+  }
+});

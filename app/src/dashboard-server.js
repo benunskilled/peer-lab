@@ -15,6 +15,7 @@ const net = require('net');
  * cannot affect what the profiler measures.
  */
 
+const crypto = require('crypto');
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
@@ -36,6 +37,7 @@ const processGuard = require('./lib/process-guard');
 const hashblock = require('./lib/hashblock-subscriber');
 const { validatePool } = require('./lib/validate');
 const { manualAddPeer, probePeer, hostFromAddress } = require('./lib/manual-peer');
+const { addressKey, ipv4HostFromAddress, ipv4InCidr } = require('./lib/address');
 const peerRotation = require('./lib/peer-rotation');
 const { pickedRegions, setPickedRegions } = require('./lib/peer-rotation/picks');
 const { whereOf } = require('./lib/queries/ranking-row');
@@ -97,7 +99,7 @@ const SERVICE_STALE_MS = {
 // browser sits between this and the operator.
 const SECURITY_HEADERS = {
   'Content-Security-Policy':
-    "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; connect-src 'self'; frame-ancestors 'self'; base-uri 'none'; form-action 'none'",
+    "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; connect-src 'self'; frame-ancestors 'self'; base-uri 'none'; form-action 'none'; object-src 'none'",
   'X-Content-Type-Options': 'nosniff',
   'X-Frame-Options': 'SAMEORIGIN',
   'Referrer-Policy': 'no-referrer',
@@ -156,7 +158,8 @@ const AUTO_LOCKED = 'Find your fastest pool is on - switch it off to change pool
 const poolRows = () => db.instance.prepare('SELECT COUNT(*) AS n FROM stratum_pool WHERE chosen = 1').get().n;
 
 function sendJson(res, status, data) {
-  sendBody(res, status, { ...SECURITY_HEADERS, 'Content-Type': 'application/json; charset=utf-8' }, JSON.stringify(data));
+  // Peer addresses and labels: kept by no browser cache or proxy (R-0512-04).
+  sendBody(res, status, { ...SECURITY_HEADERS, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' }, JSON.stringify(data));
 }
 
 /**
@@ -265,12 +268,29 @@ function readBody(req) {
  *     the Origin must name the host the request was addressed to - or, behind
  *     Umbrel's app proxy, the host it was forwarded for.
  *
- * A request with neither header is let through: that is curl or a script on
- * the node, not a browser carrying somebody's cookie.
+ * A request with neither header is refused: every browser sends one of them
+ * on a write, so that is curl or a script on the node. Umbrel's proxy says
+ * nothing to the app about who logged in, and the address a write comes from
+ * also lets the host's own processes through (writeAllowedFrom), so this is
+ * what turns away a plain script there. One that sets the headers itself
+ * still gets in; that needs a proof per request from Umbrel's gateway.
  *
  * Returns null when the write may proceed, otherwise [status, message].
  */
 const WRITE_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
+
+// The app's own services carry PEERS_TOKEN (the peers service asks for the
+// block card with it). Compared in constant time; no token set, no pass.
+let lastRefusedReadLogAt = 0;
+
+function hasAppToken(req) {
+  const want = process.env.PEERS_TOKEN;
+  const got = req.headers['x-peer-lab-token'];
+  if (!want || typeof got !== 'string') return false;
+  const a = Buffer.from(got);
+  const b = Buffer.from(want);
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
 
 function refuseWrite(req) {
   if (!WRITE_METHODS.has(req.method)) return null;
@@ -283,7 +303,7 @@ function refuseWrite(req) {
     return site === 'same-origin' || site === 'none' ? null : [403, 'cross-site requests are not accepted'];
   }
   const origin = req.headers.origin;
-  if (!origin) return null;
+  if (!origin) return [403, 'writes are only accepted from the app\'s own page'];
   let originHost;
   try {
     originHost = new URL(origin).host;
@@ -481,7 +501,7 @@ function handleEventStream(req, res) {
   res.writeHead(200, {
     ...SECURITY_HEADERS,
     'Content-Type': 'text/event-stream; charset=utf-8',
-    'Cache-Control': 'no-cache, no-transform',
+    'Cache-Control': 'no-store, no-transform',
     Connection: 'keep-alive',
     // Umbrel puts every app behind its own proxy; without this a proxy may
     // buffer the stream and deliver events in batches, which would defeat
@@ -678,6 +698,32 @@ function fmtBytesShort(bytes) {
 // The note on a disconnect: which way the connection went, from its newest
 // session - dropping a stranger that dialled in is a different decision from
 // dropping one of Core's own outbound picks.
+// The page offers Remove and Disconnect only where they make sense; the
+// server asks Core again instead of taking the page's word (R-0512-04).
+const LOCAL_SKIP_NETWORKS = new Set(['onion', 'i2p', 'cjdns']);
+
+// Another app on this Umbrel (electrs and the like), as ranking-row.js tells
+// it: an address in Umbrel's own network that is neither Docker's masked
+// relay nor the proxy a Tor, I2P or CJDNS peer came in through.
+function isLocalApp(p) {
+  if (LOCAL_SKIP_NETWORKS.has(String(p.network || '').toLowerCase())) return false;
+  if (String(p.addr).startsWith(`${config.dockerProxyMaskedAddressHost}:`)) return false;
+  const ip = ipv4HostFromAddress(p.addr);
+  return ip != null && ipv4InCidr(ip, config.umbrelInternalNetworkCidr);
+}
+
+// Remove is for a peer the page lists as manual: one Peer Lab keeps, one in
+// Core's addnode list (over the limit, or not adopted yet), or a live manual
+// connection. Any other address answers 404 rather than an ok for nothing.
+async function isManualPeer(address) {
+  const stored = peerSync.trustedSpelling(address);
+  if (db.instance.prepare('SELECT 1 FROM trusted_peer WHERE address = ?').get(stored)) return true;
+  const k = addressKey(address, config.bitcoin.network);
+  const [added, peers] = await Promise.all([rpc.getAddedNodeInfo(), rpc.getPeerInfo()]);
+  return added.some((a) => a.addednode && addressKey(a.addednode, config.bitcoin.network) === k)
+    || peers.some((p) => p.connection_type === 'manual' && p.addr === address);
+}
+
 function directionOf(address) {
   const session = db.instance
     .prepare(`SELECT s.direction FROM peer_session s JOIN peer p ON p.id = s.peer_id
@@ -911,6 +957,15 @@ const routes = {
     // took Core's spelling still sends the old one (review before 1.0.0).
     const stored = peerSync.trustedSpelling(address);
     const wasManual = Boolean(db.instance.prepare('SELECT 1 FROM trusted_peer WHERE address = ?').get(stored));
+    if (!wasManual) {
+      let manual;
+      try {
+        manual = await isManualPeer(address);
+      } catch (err) {
+        return sendJson(res, 503, { ok: false, error: `Core did not answer: ${err.message}` });
+      }
+      if (!manual) return sendJson(res, 404, { ok: false, error: 'Not a manual peer.' });
+    }
     await peerSync.removeTrustedPeer(address);
     // In the log: a slot freed by hand is what Slot Fill fills next, and the
     // entry it writes then needs this one before it to make sense.
@@ -1023,7 +1078,12 @@ const routes = {
     const { address } = await readBody(req);
     if (!readAddress(res, address)) return true;
     try {
-      await rpc.disconnectNode(address);
+      // The exact session, by Core's own id, and never another app on this
+      // Umbrel: the page offers no button there, and the server says so too.
+      const session = (await rpc.getPeerInfo()).find((p) => p.addr === address);
+      if (!session) return sendJson(res, 404, { ok: false, error: 'Not connected any more.' });
+      if (isLocalApp(session)) return sendJson(res, 422, { ok: false, error: 'Another app on this Umbrel is not disconnected.' });
+      await rpc.disconnectNode(session.id);
     } catch (err) {
       return sendJson(res, 422, { ok: false, error: err.message });
     }
@@ -1056,7 +1116,7 @@ const routes = {
   'GET /api/pools/local': async (req, res, url) => {
     // A removed one (chosen 0) can be added again from its button.
     const configured = db.instance.prepare('SELECT host, port FROM stratum_pool WHERE chosen = 1').all();
-    return sendJson(res, 200, await localPools.list(configured));
+    return sendJson(res, 200, await localPools.list(configured, { look: stratumRace.isEnabled() }));
   },
 
   // The public pools to pick from, each with its tick.
@@ -1113,7 +1173,7 @@ const routes = {
   },
 
   // { on: true, kind } starts a run over all, solo or shared pools (the race must be on), { on: false } ends it
-  // and keeps the pools racing now - "Use these" is the same.
+  // and keeps the pools racing now - "Use the top 5" is the same.
   'POST /api/pools/auto': async (req, res, url) => {
     const { on, kind = 'all', use = false } = await readBody(req);
     if (typeof on !== 'boolean') return sendJson(res, 400, { ok: false, error: 'on must be true or false' });
@@ -1121,7 +1181,7 @@ const routes = {
     let added = null;
     try {
       if (!on) {
-        // "Use these": the five fastest of a finished run join the race - from
+        // "Use the top 5": the five fastest of a finished run join the race - from
         // a page left open on an earlier run it would end a newer one instead.
         added = stratumAuto.stop({ use: use === true });
         if (use === true && added === null) return sendJson(res, 409, { ok: false, error: 'the test is not finished' });
@@ -1318,6 +1378,22 @@ const server = http.createServer(async (req, res) => {
   const { pathname } = url;
 
   try {
+    // Peer data - the list, who brought each block, the log - only to
+    // Umbrel's proxy and the app's own services (R-0712-06). Another app on
+    // the Docker network could read it here as the peers service's token
+    // keeps it from there. The page's files, the health check and Umbrel's
+    // widget (traffic totals, fetched by umbreld) stay open.
+    if (!WRITE_METHODS.has(req.method) && (pathname.startsWith('/api/') || pathname.startsWith('/peers/'))
+      && pathname !== '/api/health' && !pathname.startsWith('/api/widget/')
+      && !hasAppToken(req) && !(await writeAllowedFrom(req.socket.remoteAddress))) {
+      // Once a minute at most: an app that keeps asking would fill the log.
+      if (Date.now() - lastRefusedReadLogAt > 60_000) {
+        lastRefusedReadLogAt = Date.now();
+        logger.warn('refused a read from outside the app', { path: pathname, ...writeAllowedFrom.describe(req.socket.remoteAddress) });
+      }
+      sendJson(res, 403, { error: 'only through the app\'s own page' });
+      return;
+    }
     if (proxyPeers(req, res, url)) return;
     if (pathname.startsWith('/api/')) {
       // Another app on the node's Docker network sends no browser headers, so
@@ -1375,7 +1451,8 @@ function main() {
     },
   });
 
-  db.open();
+  // Half the default page cache (R-0612-02); measured in the test app.
+  db.open({ cacheKiB: 8192 });
   health.start(db, 'dashboard', logger, () => ({ sseClients: sseClients.size }));
 
   subscription = hashblock.start({

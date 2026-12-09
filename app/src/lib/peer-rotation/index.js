@@ -33,6 +33,7 @@ const { retireOfflineManualPeers } = require('./retire');
 const fill = require('./fill');
 const { offlineGraceMs, offlineForMs } = require('./rules');
 const clock = require('./clock');
+const { forgetBook } = require('./addrbook');
 const peerSync = require('../peer-sync');
 const peersService = require('../peers-service');
 const { addressKey } = require('../address');
@@ -247,6 +248,8 @@ async function pass({ quick = false } = {}) {
   const idle = { enabled: false, retired: 0, started: 0, confirmed: 0, reverted: 0 };
   if (!isEnabled()) {
     clock.idle();
+    // Nothing to fill: Core's address book need not sit in memory (R-0612-02).
+    forgetBook();
     // Switched off with a trial still open - Core did not answer at that
     // moment: it is settled here, the next time Core does.
     if (fill.trials().length) await settleOnSwitchOff();
@@ -436,4 +439,5 @@ module.exports = {
   freedByHand,
   wantsPass,
   notePeers,
+  pruneTried: (now) => fill.pruneTried(now),
 };

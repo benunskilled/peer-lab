@@ -1,7 +1,61 @@
 'use strict';
 
 const net = require('net');
+const dns = require('dns');
 const { EventEmitter } = require('events');
+
+// Where a pool from the public list can never be: this network, this
+// machine, and the ranges set aside for something else. Its name is looked
+// up again on every connect, so a name that comes to point here would
+// otherwise reach a service on the owner's own network (R-0512-04).
+const NOT_PUBLIC = new net.BlockList();
+for (const [a, bits] of [['0.0.0.0', 8], ['10.0.0.0', 8], ['100.64.0.0', 10], ['127.0.0.0', 8], ['169.254.0.0', 16],
+  ['172.16.0.0', 12], ['192.0.0.0', 24], ['192.0.2.0', 24], ['192.168.0.0', 16], ['198.18.0.0', 15],
+  ['198.51.100.0', 24], ['203.0.113.0', 24], ['224.0.0.0', 4], ['240.0.0.0', 4]]) NOT_PUBLIC.addSubnet(a, bits, 'ipv4');
+for (const [a, bits] of [['::', 128], ['::1', 128], ['100::', 64], ['2001:db8::', 32], ['fc00::', 7],
+  ['fe80::', 10], ['ff00::', 8]]) NOT_PUBLIC.addSubnet(a, bits, 'ipv6');
+
+// NAT64 (R-0712-06): 64:ff9b:1::/48 is for local translation only; behind
+// 64:ff9b::/96 sits an IPv4 address that has to be public itself (RFC 6052),
+// so an IPv6-only network with DNS64 still reaches the public pools.
+NOT_PUBLIC.addSubnet('64:ff9b:1::', 48, 'ipv6');
+const NAT64 = new net.BlockList();
+NAT64.addSubnet('64:ff9b::', 96, 'ipv6');
+
+// The last 32 bits of an IPv6 address as dotted IPv4.
+function lastV4(a) {
+  const [head, tail = ''] = a.split('::');
+  const part = (x) => (x ? x.split(':') : []);
+  let groups = part(head);
+  let rest = part(tail);
+  const dotted = (rest.length ? rest : groups).at(-1);
+  if (dotted && dotted.includes('.')) return dotted;
+  if (a.includes('::')) groups = [...groups, ...Array(8 - groups.length - rest.length).fill('0'), ...rest];
+  const [hi, lo] = groups.slice(-2).map((g) => parseInt(g || '0', 16));
+  return [hi >> 8, hi & 255, lo >> 8, lo & 255].join('.');
+}
+
+function isPublicAddress(ip) {
+  const a = String(ip || '').replace(/^::ffff:(?=\d+\.\d+\.\d+\.\d+$)/i, '');
+  const family = net.isIP(a);
+  if (!family) return false;
+  if (family === 6 && NAT64.check(a, 'ipv6')) return isPublicAddress(lastV4(a));
+  return !NOT_PUBLIC.check(a, family === 4 ? 'ipv4' : 'ipv6');
+}
+
+// dns.lookup, keeping only public answers. Node asks for one address or for
+// all of them (to try both families), and gets the same shape back.
+function publicLookup(hostname, options, cb) {
+  dns.lookup(hostname, options, (err, address, family) => {
+    if (err) return cb(err);
+    const list = Array.isArray(address) ? address : [{ address, family }];
+    const ok = list.filter((x) => isPublicAddress(x.address));
+    if (!ok.length) {
+      return cb(Object.assign(new Error('the name points to no public address'), { code: 'ENOTPUBLIC' }));
+    }
+    return Array.isArray(address) ? cb(null, ok) : cb(null, ok[0].address, ok[0].family);
+  });
+}
 
 // How often a still-connected pool with no notify data emits a 'heartbeat'
 // diagnostic event - turns "the race just doesn't work" into visible,
@@ -87,9 +141,12 @@ const SILENCE_FIRST_JOB_MS = 5 * 60_000;
 const SILENCE_UNLEARNED_MS = 90 * 60 * 1000;
 
 class StratumPoolConnection extends EventEmitter {
-  constructor({ host, port, label, idleTimeoutMs = 6 * 60 * 60 * 1000, authorizeAddress = '1BitcoinEaterAddressDontSendf59kuE' }) {
+  constructor({ host, port, label, idleTimeoutMs = 6 * 60 * 60 * 1000, authorizeAddress = '1BitcoinEaterAddressDontSendf59kuE', publicOnly = false }) {
     super();
     this.host = host;
+    // A pool from the public list: only to a public address (see NOT_PUBLIC).
+    // One the owner typed in may well be on their own network.
+    this.publicOnly = publicOnly;
     this.port = port;
     this.label = label;
     this.socket = null;
@@ -181,7 +238,7 @@ class StratumPoolConnection extends EventEmitter {
 
   _connect() {
     if (this.stopped) return;
-    const socket = net.connect({ host: this.host, port: this.port });
+    const socket = net.connect({ host: this.host, port: this.port, ...(this.publicOnly ? { lookup: publicLookup } : {}) });
     this.socket = socket;
 
     socket.setNoDelay(true);
@@ -404,4 +461,4 @@ class StratumPoolConnection extends EventEmitter {
   }
 }
 
-module.exports = { StratumPoolConnection };
+module.exports = { StratumPoolConnection, isPublicAddress };

@@ -25,6 +25,11 @@ const TIMEOUT_MS = 2000;
 // the full container name in every service, but PEERS_HEALTH_URL only in the
 // dashboard, and the short name `peers` is not this app's alone on Umbrel's
 // shared network (review before 1.0.0).
+// The app's token for the peers service (PEERS_TOKEN, from Umbrel's
+// APP_SEED): without it the service gives no peer data, so another app on
+// Umbrel's shared network cannot read it there (R-0512-04).
+const tokenHeaders = () => (process.env.PEERS_TOKEN ? { 'X-Peer-Lab-Token': process.env.PEERS_TOKEN } : {});
+
 const target = () => {
   if (process.env.PEERS_HEALTH_URL) return process.env.PEERS_HEALTH_URL;
   const base = process.env.PEERS_URL;
@@ -45,7 +50,7 @@ function ask() {
     };
     let req;
     try {
-      req = http.get(target(), { timeout: TIMEOUT_MS }, (res) => {
+      req = http.get(target(), { headers: tokenHeaders(), timeout: TIMEOUT_MS }, (res) => {
         // The body is of no interest; draining it lets the socket close.
         res.resume();
         finish(res.statusCode === 200);
@@ -110,7 +115,7 @@ function fetchKinds() {
   return new Promise((resolve) => {
     let req;
     try {
-      req = http.get(kindsTarget(), { timeout: KINDS_TIMEOUT_MS }, (res) => {
+      req = http.get(kindsTarget(), { headers: tokenHeaders(), timeout: KINDS_TIMEOUT_MS }, (res) => {
         if (res.statusCode !== 200) { res.resume(); return resolve(null); }
         const chunks = [];
         let size = 0;
@@ -193,7 +198,7 @@ function peerInfo() {
   return new Promise((resolve) => {
     let req;
     try {
-      req = http.get(peersBase() + '/api/peerinfo', { timeout: PEERINFO_TIMEOUT_MS }, (res) => {
+      req = http.get(peersBase() + '/api/peerinfo', { headers: tokenHeaders(), timeout: PEERINFO_TIMEOUT_MS }, (res) => {
         if (res.statusCode !== 200) { res.resume(); return resolve(null); }
         const chunks = [];
         let size = 0;
@@ -234,4 +239,5 @@ function reset() {
   kindsInFlight = false;
 }
 
-module.exports = { isUp, peerKinds, peerInfo, reset, target };
+module.exports = {
+  tokenHeaders, isUp, peerKinds, peerInfo, reset, target };

@@ -427,12 +427,12 @@ func convertAt(raw []rawPeer, now time.Time) []Peer {
 		borrowedKind, borrowedAbout, borrowedName, borrowedLabel := behindCoreName(r.Subver, r.Version, r.ServicesNames, r.RelayTxes, r.BytesRecvPerMsg)
 		libreKind, libreAbout, libreLabel := libreRelay(r.Subver, r.ServicesNames)
 		dogKind, dogAbout, dogLabel := dogMode(r.Subver, r.ServicesNames)
-		researcher, host, isResearch := researchHostOf(r.Addr)
+		research, isResearch := researchHostOf(r.Addr)
 		switch {
 		case isResearch:
-			p.Kind, p.About = "Research scanner", "Probably: "+researcher+"'s network research"
+			p.Kind, p.About = "Research scanner", research.about
 			// The chip names the university; the line has room for what it is.
-			p.Name, p.Label = researcher, "Probably a university"
+			p.Name, p.Label = research.who, "Probably a university"
 			if r.Subver != "" && !emptyName.MatchString(r.Subver) {
 				claim := claimOf(r.Subver)
 				if a := aboutOf(r.Subver); a != "" {
@@ -441,7 +441,7 @@ func convertAt(raw []rawPeer, now time.Time) []Peer {
 				p.About = "Claims: " + claim + "\n" + p.About
 			}
 			labelled = p.About
-			p.PoolProof = "This address is " + host + ", listed by 0xB10C"
+			p.PoolProof = research.proof
 		case p.Kind == "Wallet" && offersWhatNoWalletCan(r.ServicesNames):
 			p.Kind, p.About = fakeWalletKind, fakeAbout(r.Subver, p.About, r.ServicesNames)
 		case p.Kind == "Wallet" && bitcoinjTooNew(r.Subver, r.Version):

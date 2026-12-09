@@ -70,4 +70,12 @@ func TestResearchHosts(t *testing.T) {
 	if got[1].Kind == "Research scanner" {
 		t.Fatalf("neighbour: %q", got[1].Kind)
 	}
+	// Brno has its own sentence since 0xB10C's bnoc post (#243); Rijeka keeps the general one.
+	if !strings.Contains(got[0].About, "collects the transactions and addresses") || !strings.Contains(got[0].PoolProof, "for years") {
+		t.Errorf("Brno: %q %q", got[0].About, got[0].PoolProof)
+	}
+	r := convert([]rawPeer{{Addr: "161.53.40.241:49422", ConnectionType: "inbound", Inbound: true, Subver: "/bitcoinj:0.16.5/Bitcoin Wallet:10.26/", Version: 70017, ServicesNames: []string{}}})[0]
+	if !strings.Contains(r.About, "Probably: University of Rijeka's network research") || r.PoolProof != "This address is pollux.riteh.hr, listed by 0xB10C" {
+		t.Errorf("Rijeka: %q %q", r.About, r.PoolProof)
+	}
 }

@@ -24,6 +24,22 @@ const catalog = require('./lib/pool-catalog');
 const auto = require('./lib/stratum-auto');
 const { umbrelPool } = require('./lib/local-pools');
 
+// A pool can send nonsense as fast as it likes. Each kind of warning comes at
+// most once a minute per pool, saying how many were left out since (R-0512-04).
+const POOL_WARN_EVERY_MS = 60_000;
+const poolWarned = new Map(); // `${message}|${pool}` -> { at, skipped }
+function poolWarn(message, fields, pool = null, now = Date.now()) {
+  const key = `${message}|${pool ?? ''}`;
+  const last = poolWarned.get(key);
+  if (last && now - last.at < POOL_WARN_EVERY_MS) {
+    last.skipped += 1;
+    return false;
+  }
+  logger.warn(message, last && last.skipped ? { ...fields, leftOut: last.skipped } : fields);
+  poolWarned.set(key, { at: now, skipped: 0 });
+  return true;
+}
+
 // Pools change through the dashboard. Since 26.11.2026 a tick in "Choose
 // pools" adds one and an untick deletes it - often, and a pool unticked kept
 // its socket and could still open a race for up to five minutes (R-2611-05).
@@ -204,6 +220,8 @@ function syncConnections() {
         label: pool.label,
         idleTimeoutMs: config.stratumIdleTimeoutMs,
         authorizeAddress: config.stratumAuthorizeAddress,
+        // From the public list: never to an address on this network (R-0512-04).
+        publicOnly: Boolean(catalog.find(pool.host, pool.port)),
       });
       conn.on('notify', ({ prevhash, receivedAtHr, receivedAtMs, firstAfterConnect, withTxs }) =>
         handleNotify(pool, prevhash, receivedAtHr, receivedAtMs, firstAfterConnect, withTxs));
@@ -221,7 +239,7 @@ function syncConnections() {
           nextTryMs: info.nextTryMs,
         });
       });
-      conn.on('protocolError', (info) => logger.warn('pool sent something unusable', { label: pool.label, ...info }));
+      conn.on('protocolError', (info) => poolWarn('pool sent something unusable', { label: pool.label, ...info }, pool.label));
       conn.on('authorizeResult', ({ ok, error }) => {
         if (ok) return;
         // A pool on the list known to refuse the login and send jobs anyway
@@ -283,18 +301,47 @@ function resetAt() {
   return row ? Number(row.value) : 0;
 }
 
-function writeRace(race, opts) {
-  if (race.written) return;
-  race.written = true;
+const WRITE_RETRY_MS = 5000;
+const WRITE_TRIES = 4;
+
+// A try again waits for the lock only briefly: each wait stands the event
+// loop still, and a race open meanwhile would stamp its jobs late (as in
+// autoTick and the relay profiler).
+const RETRY_BUSY_MS = 200;
+
+function writeRace(race, opts, tries = 1) {
+  if (race.written || (tries === 1 && race.writeQueued)) return;
   // One short IMMEDIATE transaction from the reset check to the last miss: a
   // reset or an untick in the dashboard's process lands wholly before or
   // wholly after it, never between the check and the insert (R-2711-10).
   // Nothing in it waits for Core.
+  let before = null;
   try {
+    if (tries > 1) {
+      before = db.instance.pragma('busy_timeout', { simple: true });
+      db.instance.pragma(`busy_timeout = ${RETRY_BUSY_MS}`);
+    }
     db.instance.transaction(() => writeRaceRows(race, opts)).immediate();
+    race.written = true;
   } catch (err) {
+    // Locked longer than the busy timeout (a VACUUM after a large prune): the
+    // race is tried again a few times rather than lost (R-0712-06). Its
+    // numbers were taken at close and do not change meanwhile.
+    if (/^SQLITE_BUSY|^SQLITE_LOCKED/.test(String(err && err.code)) && tries < WRITE_TRIES) {
+      race.writeQueued = true;
+      logger.warn('database busy, race to be recorded again', { prevhash: race.prevhash, tries });
+      setTimeout(() => writeRace(race, opts, tries + 1), WRITE_RETRY_MS).unref();
+      return;
+    }
+    race.written = true;
     logger.warn('failed to record race', { prevhash: race.prevhash, error: err.message });
+    return;
+  } finally {
+    if (before != null) db.instance.pragma(`busy_timeout = ${before}`);
   }
+  // Written on a later try: "Find your fastest pool" moves on now, as it
+  // would have right after the race.
+  if (tries > 1 && opts.misses) stepAuto();
 }
 
 function writeRaceRows(race, { misses }) {
@@ -387,6 +434,10 @@ function writeRaceRows(race, { misses }) {
 // dropped now rather than on the next 30-second pass.
 function recordRace(race) {
   writeRace(race, { misses: true });
+  stepAuto();
+}
+
+function stepAuto() {
   try {
     if (auto.step()) syncConnections();
   } catch (err) {
@@ -503,10 +554,10 @@ async function settleRace(race, attempt = 0) {
     return undefined;
   }
   if (known === 'old') {
-    logger.warn('a pool sent a job on an old block - race not recorded', {
+    poolWarn('a pool sent a job on an old block - race not recorded', {
       prevhash: race.prevhash,
       first: race.results.length ? race.results[0].label : null,
-    });
+    }, race.results.length ? race.results[0].label : null);
     return undefined;
   }
   if (known === true) return recordRace(race);
@@ -516,7 +567,7 @@ async function settleRace(race, attempt = 0) {
   if (known === false) race.unknownToCore = true;
   if (attempt < VERIFY_RETRY_MS.length) {
     if (attempt === 0 && pendingRaces.size >= MAX_PENDING_RACES) {
-      logger.warn('too many races waiting for Core, dropping this one', {
+      poolWarn('too many races waiting for Core, dropping this one', {
         prevhash: race.prevhash,
         first: race.results.length ? race.results[0].label : null,
       });
@@ -535,10 +586,10 @@ async function settleRace(race, attempt = 0) {
     logger.warn('Core could not be asked about a race\'s block - recorded unchecked', { prevhash: race.prevhash });
     return recordRace(race);
   }
-  logger.warn('a pool sent a job for a block Core does not know - race not recorded', {
+  poolWarn('a pool sent a job for a block Core does not know - race not recorded', {
     prevhash: race.prevhash,
     first: race.results.length ? race.results[0].label : null,
-  });
+  }, race.results.length ? race.results[0].label : null);
   return undefined;
 }
 
@@ -656,11 +707,11 @@ function handleNotify(pool, hash, receivedAtHr, receivedAtMs = Date.now(), first
     let mine = 0;
     for (const r of openRaces.values()) if (r.openedBy === pool.id) mine += 1;
     if (mine >= MAX_OPEN_RACES_PER_POOL) {
-      logger.warn('pool opened too many races at once, ignoring this prevhash', { open: mine, label: pool.label });
+      poolWarn('pool opened too many races at once, ignoring this prevhash', { open: mine, label: pool.label }, pool.label);
       return;
     }
     if (openRaces.size >= MAX_OPEN_RACES) {
-      logger.warn('too many races open at once, ignoring this prevhash', {
+      poolWarn('too many races open at once, ignoring this prevhash', {
         open: openRaces.size,
         label: pool.label,
       });
@@ -829,7 +880,8 @@ function handleProcessShutdown() {
 
 function main() {
   processGuard.install(logger, { onShutdown: handleProcessShutdown });
-  db.open();
+  // Writes a race and reads a few rows: a small page cache does.
+  db.open({ cacheKiB: 4096 });
   // The heartbeat runs whether or not the race does. A worker that is switched
   // off is healthy, not wedged, and its healthcheck has to be able to tell the
   // two apart.
@@ -878,4 +930,5 @@ module.exports = {
   setVerifier: (fn) => { verify = fn || blockKnown; },
   VERIFY_RETRY_MS,
   MAX_PENDING_RACES,
+  poolWarn,
 };
