@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.3.0 – 2026-12-09
+
+- Pools test: "Use the top 5" puts the fastest pools into your race, in place of the public pools you raced before. Until you press it, your earlier pools race again as soon as the test ends.
+- Pools test: the whole ranking as a table with foldable rows. A pool is ranked by how far behind the first job it was, on the blocks it answered; one that answered fewer than 8 of 10 is listed last. "empty" marks a pool whose first jobs mostly had no transactions yet.
+- Pools: the blockmintxfee numbers read more clearly, on a phone too.
+- Stratum Race: 200 servers in the list.
+- Block view: the Compact block note says when a larger blockreconstructionextratxn helps and that it costs memory. A request with no answer reads "unclear".
+- Peers: "/Satoshi/" without a version shows as Disguised. BTCSniper and mempool-observer are named; the Brno monitor is described as 0xB10C now reports it.
+- Peer data can only be read through Umbrel's own proxy or with the app's token. Less memory use.
+- Operators, locations and Tor exits as of 9 December 2026.
+
 ## 1.2.0 – 2026-12-04
 
 - Stratum Race: "Find your fastest pool" tries every pool in the list from your own connection, 15 at a time for 10 blocks each. The fastest 15 then race 10 more blocks head to head. A full run takes about a day.
