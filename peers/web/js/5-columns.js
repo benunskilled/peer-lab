@@ -228,7 +228,7 @@
   // An inbound peer is counted over every port its IP came in from (byIp,
   // the dashboard's peer()): it comes back from a new one almost every time.
   const firstTitle = (r) => `First for ${r.first} of the ${r.eligible} blocks ` +
-    (r.byIp ? "this IP was connected for, over all its incoming connections." : "it was connected for.");
+    (r.byIp ? "this IP was connected for, over all its incoming connections with the same software." : "it was connected for.");
   // How often a peer was first, on a phone card under its pill (22.11.2026):
   // "82× first", which needs no key - a bar against the best peer did.
   // Nothing for a peer never first.

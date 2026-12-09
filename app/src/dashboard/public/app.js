@@ -1835,7 +1835,7 @@ let autoStatus = null; // the last answer of /api/pools/auto
 // a final - and while it runs - its pools by the final's numbers, five in view
 // and the rest one click away.
 // A pool whose first job for a block has only the coinbase (04.12.2026).
-const EMPTY_TAG = ' <span class="off-tag" title="Its first job had no transactions; one with transactions came later. The time is the empty job&#39;s.">empty job first</span>';
+const EMPTY_TAG = ' <span class="off-tag" title="Most of its first jobs had no transactions yet. The time is the empty job&#39;s.">empty job first</span>';
 const EMPTY_SHORT = EMPTY_TAG.replace('>empty job first<', '>empty<');
 
 // The address a miner connects to (02.12.2026); on a phone it breaks after
@@ -2024,7 +2024,7 @@ function renderAuto(s) {
       const open = autoRowsOpen.has(key);
       const name = escapeHtml(p.name).replace(/\.(?=\S)/g, '.<wbr>');
       const narrow = `<p class="ar-narrow">${own ? `vs yours: ${signedMs(p.vsOwnMs)} · ` : ''}Wins: ${num(p.firsts ?? 0)} · Answered: ${num(p.reports ?? 0)} of ${num(p.blocks ?? 0)}</p>`;
-      const empty = p.emptyFirst ? '<p>Empty job first: its first job for the block had no transactions; one with transactions came later. The time is the empty job’s.</p>' : '';
+      const empty = p.emptyFirst ? '<p>Empty job first: most of its first jobs had no transactions yet. The time is the empty job’s.</p>' : '';
       return `<tr class="ar-row${p.fewReports ? ' pool-off' : ''}${p.emptyFirst ? ' ar-more' : ''}${open ? ' ar-open' : ''}" data-key="${escapeHtml(key)}">
         <td class="c-rank">${p.fewReports ? '' : i + 1}</td>
         <td class="c-name"><span class="ar-pool"><span class="ar-flag">${pickFlag(p.country)}</span><span class="ar-text">${name}${p.emptyFirst ? ' <span class="off-tag">empty</span>' : ''}${p.fewReports ? ' <span class="off-tag">few answers</span>' : ''}</span></span></td>
