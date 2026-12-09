@@ -2005,7 +2005,8 @@ function renderAuto(s) {
     const finalists = inFinal.length;
     const list = poolList(finalists ? inFinal : s.fastest, finalists > 0);
     // What the button adds: the five fastest, or fewer when fewer were measured.
-    const topN = Math.min(5, (finalists ? inFinal : s.fastest || []).length);
+    // As many as the server takes: never one with too few answers (R-0912-01).
+    const topN = Math.min(5, (s.fastest || []).length);
     // Every pool tested, in the same order (R-2911-01): behind the first job,
     // how often first, how many of its 10 blocks it answered and, with a
     // local pool, against yours.

@@ -628,6 +628,21 @@ test('done: the choice from before the run races again at once; "Use the top 5" 
   assert.equal(now.length, 6);
 });
 
+test('R-0912-01: "Use the top 5" with none that qualifies keeps the choice', () => {
+  reset();
+  const own = addPool('GoBrrr', 'gobrrr', 3333);
+  const fav = addPool('Mine', 'pool.example.org', 3333);
+  db.instance.prepare(`INSERT INTO meta (key, value) VALUES ('stratum_auto', ?)`).run(JSON.stringify({ state: 'done', startedAt: 0, finishedAt: 1, ownId: own, kind: 'all', places: 2,
+    before: [{ id: own, chosen: 1, enabled: 1 }, { id: fav, chosen: 1, enabled: 1 }] }));
+  // Finalists that answered 7 of the final's 10: too few.
+  const ins = db.instance.prepare(`INSERT INTO stratum_auto_pool (host, port, status, pos, blocks, misses, reports, score_ms, first_ms, firsts, final_ms, final_blocks, final_reports) VALUES (?, ?, 'done', 0, 10, 0, 10, 50, 10, 1, 10, 10, 7)`);
+  for (let k = 0; k < 5; k += 1) ins.run(list[k].host, list[k].port);
+  const s = auto.status();
+  assert.equal(s.fastest.length, 0, 'no button: nothing the server would take');
+  assert.equal(auto.stop({ use: true }), 0);
+  assert.deepEqual(racing().map((p) => p.id).sort((a, b) => a - b), [own, fav].sort((a, b) => a - b), 'the favourite stays');
+});
+
 test('"Run again" and then stopped: the choice from before the first run comes back (R-0712-06)', () => {
   reset();
   const own = addPool('GoBrrr', 'gobrrr', 3333);

@@ -549,17 +549,18 @@ function stop({ use = false } = {}) {
     const s = readState();
     let added = 0;
     if (use && s.state !== 'done') return null;
-    if (use) {
+    // The five, or what is left of the race's twenty beside the local pools
+    // (review) - still on the list.
+    const locals = chosenRows().filter((r) => r.enabled && isLocalHost(r.host)).length;
+    const picks = use ? fastest(Math.max(0, Math.min(5, MAX_RACING - locals))).map((f) => catalog.find(f.host, f.port)).filter(Boolean) : [];
+    if (use && picks.length) {
       // They replace the public pools raced before (back since the run ended,
-      // 09.12.2026); the local ones stay.
+      // 09.12.2026); the local ones stay. None to take: the choice stays
+      // (R-0912-01).
       for (const r of chosenRows()) {
         if (!isLocalHost(r.host)) db.instance.prepare('UPDATE stratum_pool SET chosen = 0, enabled = 0 WHERE id = ?').run(r.id);
       }
-      // Five, or what is left of the race's twenty (review).
-      const racingNow = db.instance.prepare('SELECT COUNT(*) AS n FROM stratum_pool WHERE chosen = 1 AND enabled = 1').get().n;
-      for (const f of fastest(Math.max(0, Math.min(5, MAX_RACING - racingNow)))) {
-        const entry = catalog.find(f.host, f.port);
-        if (!entry) continue;
+      for (const entry of picks) {
         const row = db.instance.prepare('SELECT id FROM stratum_pool WHERE lower(host) = lower(?) AND port = ? ORDER BY chosen DESC, id').get(entry.host, entry.port);
         if (row) db.instance.prepare('UPDATE stratum_pool SET chosen = 1, enabled = 1, label = ? WHERE id = ?').run(entry.name, row.id);
         else {
@@ -569,8 +570,9 @@ function stop({ use = false } = {}) {
         added += 1;
       }
     }
-    // Stopped or closed without "Use the top 5": the choice from before the run.
-    if (!use) restoreBefore(s);
+    // Stopped or closed without "Use the top 5" (or none to use): the choice
+    // from before the run.
+    if (!picks.length) restoreBefore(s);
     db.instance.prepare('DELETE FROM meta WHERE key = ?').run(META_KEY);
     return added;
   }).immediate();
