@@ -52,6 +52,9 @@ function lagModel(points) {
 }
 
 const subsidy = (height) => Math.floor(5e9 / 2 ** Math.floor(height / 210000));
+// The template builds on the block it follows: its reward is the next height's
+// (R-0912-07: on a halving block it was the old one).
+const nextSubsidy = (height) => subsidy(height + 1);
 
 // rows: [{ height, tx, lag, fees: [[rate, n, sats], ...], minfee }], newest
 // first (the newest setting is today's). The first entry of fees is the whole
@@ -85,45 +88,57 @@ function advise(rows, { minfee: current } = {}) {
   for (const r of use) {
     // A job seemingly before the block is no time gained (R-0312-01): never
     // more than the whole interval at work.
-    const value = (n, sats) => (subsidy(r.height) + sats) * (1 - Math.max(0, lag(n)) / BLOCK_MS);
+    const value = (n, sats) => (nextSubsidy(r.height) + sats) * (1 - Math.max(0, lag(n)) / BLOCK_MS);
     const base = value(r.fees[0][1], r.fees[0][2]);
     r.fees.forEach(([, n, sats], i) => { gain[i] += value(n, sats) - base; });
   }
-  let best = 0;
-  gain.forEach((g, i) => { if (g > gain[best]) best = i; });
-  const median = (xs) => xs.slice().sort((a, b) => a - b)[xs.length >> 1];
-  const txAt = (i) => median(use.map((r) => r.fees[i][1]));
   const mean = (xs) => xs.reduce((s, x) => s + x, 0) / xs.length;
   // Averaged block by block, like the gain (review): the ms shown and the
   // sats they are worth come from the same blocks.
-  const savedAt = (i) => Math.round(mean(use.map((r) => Math.max(0, lag(r.fees[0][1])) - Math.max(0, lag(r.fees[i][1])))));
+  const savedRaw = (i) => mean(use.map((r) => Math.max(0, lag(r.fees[0][1])) - Math.max(0, lag(r.fees[i][1]))));
+  // Only a rate above today's setting can be advised (R-0912-07: at 1 sat/vB
+  // it once said 0.75), and only one that saves the 20 ms worth a restart -
+  // checked before the best is picked, unrounded.
+  const above = (i) => i > 0 && (minfee == null || rates[i] > minfee + 1e-9);
+  const can = (i) => above(i) && savedRaw(i) >= MIN_SAVED_MS;
+  let best = 0;
+  gain.forEach((g, i) => { if (can(i) && g > gain[best]) best = i; });
+  const median = (xs) => xs.slice().sort((a, b) => a - b)[xs.length >> 1];
+  const txAt = (i) => median(use.map((r) => r.fees[i][1]));
+  const savedAt = (i) => Math.round(savedRaw(i));
   const savedMs = savedAt(best);
   // All the numbers behind it, so the reader can follow it and decide
   // (03.12.2026), per block and on average: the fees a rate leaves out, and
   // what the sooner job is worth - the gain is the one less the other. One
   // row per rate that changes something, the first the whole template; the
   // advised rate always has its row (review).
-  const lost = (i) => Math.round(mean(use.map((r) => r.fees[0][2] - r.fees[i][2])));
+  // As the table shows it: the difference of its two rounded means, so the
+  // tile and the table never differ by a sat (R-0912-07).
+  const feesAt = (i) => Math.round(mean(use.map((r) => r.fees[i][2])));
+  const lost = (i) => feesAt(0) - feesAt(i);
   const table = [];
   rates.forEach((rate, i) => {
-    const row = { rate, tx: txAt(i), fees: Math.round(mean(use.map((r) => r.fees[i][2]))), savedMs: savedAt(i), net: Math.round(gain[i] / use.length) };
+    const row = { rate, tx: txAt(i), fees: feesAt(i), savedMs: savedAt(i), net: Math.round(gain[i] / use.length) };
     const last = table[table.length - 1];
     if (last && i !== best && row.tx === last.tx && row.fees === last.fees) return;
     table.push(row);
   });
   // What one second of a miner on the old block costs on average: 1/600 of
   // the reward, the whole template's fees included - to check the rest by.
-  const secondSats = Math.round(mean(use.map((r) => (subsidy(r.height) + r.fees[0][2]) / (BLOCK_MS / 1000))));
+  const secondSats = Math.round(mean(use.map((r) => (nextSubsidy(r.height) + r.fees[0][2]) / (BLOCK_MS / 1000))));
   const seen = { smallest: sizes[0], largest: sizes[sizes.length - 1], secondSats, ...setting };
   // Why not: a higher rate loses more than it saves, or saves too little to
   // be worth restarting Core for (review: the text must not contradict a
   // plus in the table).
-  if (best === 0 || gain[best] <= 0) return { state: 'keep', why: 'worse', blocks: use.length, table, ...seen };
-  if (savedMs < MIN_SAVED_MS) return { state: 'keep', why: 'small', blocks: use.length, table, ...seen };
+  if (best === 0 || gain[best] <= 0) {
+    // A plus there is, but only from rates that save too little.
+    const small = gain.some((g, i) => above(i) && g > 0);
+    return { state: 'keep', why: small ? 'small' : 'worse', blocks: use.length, table, ...seen };
+  }
   let lo = best;
   let hi = best;
-  while (lo > 0 && gain[lo - 1] >= NEAR * gain[best]) lo -= 1;
-  while (hi < rates.length - 1 && gain[hi + 1] >= NEAR * gain[best]) hi += 1;
+  while (can(lo - 1) && gain[lo - 1] >= NEAR * gain[best]) lo -= 1;
+  while (hi < rates.length - 1 && can(hi + 1) && gain[hi + 1] >= NEAR * gain[best]) hi += 1;
   const lostSats = lost(best);
   return {
     state: 'ok',
