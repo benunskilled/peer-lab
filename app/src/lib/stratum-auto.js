@@ -518,6 +518,25 @@ function needsBackfill() {
 // meet the stratum worker's write and fail at once (SQLITE_BUSY_SNAPSHOT).
 const backfill = () => db.instance.transaction(() => { fillBehindFirst(readState()); }).immediate();
 
+// The owner's choice from before the run, as it was (R-0312-03).
+function restoreBefore(s) {
+  if (!Array.isArray(s.before)) return;
+  const was = new Map(s.before.map((r) => [r.id, r]));
+  const set = db.instance.prepare('UPDATE stratum_pool SET chosen = ?, enabled = ? WHERE id = ?');
+  for (const r of db.instance.prepare('SELECT id FROM stratum_pool').all()) {
+    const b = was.get(r.id);
+    set.run(b ? b.chosen : 0, b ? b.enabled : 0, r.id);
+  }
+}
+
+// Done: the result stays on the page, and the race goes on with the owner's
+// choice from before the run - not the local pool alone until someone looks
+// (09.12.2026). "Use the top 5" still replaces it.
+function finish(s, now, races) {
+  restoreBefore(s);
+  writeState({ ...s, state: 'done', finishedAt: now, ownMs: ownScore(s.ownId, races), ownFirstMs: behindFirstOn(s.ownId, races) });
+}
+
 /**
  * Off. With `use`, the five fastest of a finished run join the race; else
  * the choice from before the run comes back (R-0312-03). Returns how
@@ -531,6 +550,11 @@ function stop({ use = false } = {}) {
     let added = 0;
     if (use && s.state !== 'done') return null;
     if (use) {
+      // They replace the public pools raced before (back since the run ended,
+      // 09.12.2026); the local ones stay.
+      for (const r of chosenRows()) {
+        if (!isLocalHost(r.host)) db.instance.prepare('UPDATE stratum_pool SET chosen = 0, enabled = 0 WHERE id = ?').run(r.id);
+      }
       // Five, or what is left of the race's twenty (review).
       const racingNow = db.instance.prepare('SELECT COUNT(*) AS n FROM stratum_pool WHERE chosen = 1 AND enabled = 1').get().n;
       for (const f of fastest(Math.max(0, Math.min(5, MAX_RACING - racingNow)))) {
@@ -546,14 +570,7 @@ function stop({ use = false } = {}) {
       }
     }
     // Stopped or closed without "Use the top 5": the choice from before the run.
-    if (!use && Array.isArray(s.before)) {
-      const was = new Map(s.before.map((r) => [r.id, r]));
-      const set = db.instance.prepare('UPDATE stratum_pool SET chosen = ?, enabled = ? WHERE id = ?');
-      for (const r of db.instance.prepare('SELECT id FROM stratum_pool').all()) {
-        const b = was.get(r.id);
-        set.run(b ? b.chosen : 0, b ? b.enabled : 0, r.id);
-      }
-    }
+    if (!use) restoreBefore(s);
     db.instance.prepare('DELETE FROM meta WHERE key = ?').run(META_KEY);
     return added;
   }).immediate();
@@ -629,8 +646,7 @@ function endFinal(s, finalists, now) {
     set.run(finalBehind(f.pool_id, blocks), firstsOn(f.pool_id, blocks), blocks.length, answered(f.pool_id), f.host, f.port);
     db.instance.prepare('UPDATE stratum_pool SET chosen = 0, enabled = 0 WHERE id = ?').run(f.pool_id);
   }
-  const races = coreRaces({ since: s.startedAt, now });
-  writeState({ ...s, state: 'done', finishedAt: now, ownMs: ownScore(s.ownId, races), ownFirstMs: behindFirstOn(s.ownId, races) });
+  finish(s, now, coreRaces({ since: s.startedAt, now }));
   return true;
 }
 
@@ -675,7 +691,7 @@ function step(now = Date.now()) {
     if (!left) {
       // The local pool's number is kept with the result: the races are not
       // read again for it, and later blocks do not change it.
-      writeState({ ...s, state: 'done', finishedAt: now, ownMs: ownScore(s.ownId, races), ownFirstMs: behindFirstOn(s.ownId, races) });
+      finish(s, now, races);
       changed = true;
     }
     return changed;

@@ -604,6 +604,30 @@ test('stopped without "Use the top 5", the choice from before the run comes back
   assert.deepEqual([p.chosen, p.enabled], [1, 0], 'a paused pick stays picked and paused');
 });
 
+test('done: the choice from before the run races again at once; "Use the top 5" replaces it, the local pool stays (09.12.2026)', () => {
+  reset();
+  const own = addPool('GoBrrr', 'gobrrr', 3333);
+  const fav = addPool('Mine', 'pool.example.org', 3333);
+  const paused = addPool(list[0].name, list[0].host, list[0].port, 1, 0);
+  auto.start(0, () => 0.5);
+  let i = 1;
+  while (auto.readState().state === 'running' && i < 1000) {
+    block(i * 10 * MIN, (id) => (id === own ? 100 : 0));
+    auto.step(i * 10 * MIN + 1);
+    i += 1;
+  }
+  assert.equal(auto.readState().state, 'done');
+  const ids = () => racing().map((p) => p.id).sort((a, b) => a - b);
+  assert.deepEqual(ids(), [own, fav].sort((a, b) => a - b), 'not the local pool alone until someone looks');
+  const p = db.instance.prepare('SELECT chosen, enabled FROM stratum_pool WHERE id = ?').get(paused);
+  assert.deepEqual([p.chosen, p.enabled], [1, 0], 'a paused pick stays picked and paused');
+  assert.equal(auto.status().fastest.length, 5, 'the result stays');
+  assert.equal(auto.stop({ use: true }), 5);
+  const now = ids();
+  assert.ok(now.includes(own) && !now.includes(fav), 'the five replace the choice, the local pool stays');
+  assert.equal(now.length, 6);
+});
+
 test('"Run again" and then stopped: the choice from before the first run comes back (R-0712-06)', () => {
   reset();
   const own = addPool('GoBrrr', 'gobrrr', 3333);
