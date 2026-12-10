@@ -1853,7 +1853,7 @@ const connectBox = (p) => (p.host && p.port ? `<span class="auto-connect"><code>
 function poolList(pools, isFinal) {
   if (!pools.length) return '';
   // On a phone only the time stays, beside the name (03.12.2026).
-  const behind = (p) => (isFinal
+  const behind = (p) => (isFinal && p.finalMs != null
     ? `<span class="at-behind hint">${fmtMs(p.finalMs)}<span class="at-words"> behind the first</span></span><span class="at-firsts hint">first on ${num(p.finalFirsts ?? 0)} of ${num(p.finalBlocks ?? 0)}</span>`
     : `<span class="at-behind hint">${fmtMs(p.firstMs)}<span class="at-words"> behind the first</span></span><span class="at-firsts hint">first on ${num(p.firsts ?? 0)} of ${num(p.blocks ?? 0)}</span>`);
   const items = pools.map((p, i) => `<li${isFinal && i >= 5 ? ' class="at-more"' : ''}><div class="at-row"><span class="at-name">${pickFlag(p.country)} ${escapeHtml(p.name)}${p.emptyFirst ? EMPTY_SHORT : ''}${p.sv2 ? SV2_TAG : ''}</span>${behind(p)}${connectBox(p)}</div></li>`).join('');
@@ -2004,9 +2004,13 @@ function renderAuto(s) {
       ? `<p class="auto-big">${own} is #${s.rank} of ${s.of}</p>
         <p class="hint">${hl(s.faster)} ${s.faster === 1 ? 'pool was' : 'pools were'} faster than yours, ${hl(s.even)} about even, ${hl(s.slower)} slower${s.silent ? `, ${hl(s.silent)} never sent work` : ''}.</p>`
       : `<p class="hint">No local pool to compare with: ranked by how far behind the first job for each block each pool's job came.${s.silent ? ` ${hl(s.silent)} pools never sent work.` : ''}</p>`;
-    const inFinal = (s.ranking || []).filter((p) => p.finalMs != null);
-    const finalists = inFinal.length;
-    const list = poolList(finalists ? inFinal : s.fastest, finalists > 0);
+    // The top five are the ones the button takes (R-1012-03); the rest of the
+    // final with enough answers follows behind "Show all".
+    const top = s.fastest || [];
+    const inTop = new Set(top.map((p) => `${p.host}:${p.port}`));
+    const inFinal = (s.ranking || []).filter((p) => p.finalMs != null && !p.fewReports && !inTop.has(`${p.host}:${p.port}`));
+    const finalists = top.filter((p) => p.finalMs != null).length + inFinal.length;
+    const list = poolList(finalists ? [...top, ...inFinal] : top, finalists > 0);
     // What the button adds: the five fastest, or fewer when fewer were measured.
     // As many as the server takes: never one with too few answers (R-0912-01).
     const topN = Math.min(5, (s.fastest || []).length);
@@ -2103,7 +2107,9 @@ async function setAuto(on, use = false) {
   const box = document.getElementById('auto-toggle');
   box.disabled = true;
   try {
-    const r = await api('/api/pools/auto', { method: 'POST', body: JSON.stringify(on ? { on, kind: autoKind } : { on, use }) });
+    // Which run's five: a tab left open on an earlier run is refused (R-1012-03).
+    const run = autoStatus && autoStatus.startedAt;
+    const r = await api('/api/pools/auto', { method: 'POST', body: JSON.stringify(on ? { on, kind: autoKind } : { on, use, ...(use ? { run } : {}) }) });
     // As many as joined: fewer when the race was nearly full (R-2911-01).
     const added = r && r.added;
     const usedText = !added ? 'No pool was added: none had enough answers, or the race is full.'

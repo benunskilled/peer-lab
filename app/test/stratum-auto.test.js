@@ -277,7 +277,9 @@ test('review: no Core announcements, ranking behind the first job, "Use the top 
   assert.equal(s.faster, 1);
   assert.equal(s.slower, 0);
   assert.equal(s.even, 3);
-  assert.deepEqual(s.fastest.map((p) => p.name), [list[3].name, list[2].name, list[1].name, list[0].name]);
+  assert.deepEqual(s.ranking.map((p) => p.name), [list[3].name, list[2].name, list[1].name, list[0].name]);
+  // The page's top: just what the button takes - two beside eighteen local pools (R-1012-03).
+  assert.deepEqual(s.fastest.map((p) => p.name), [list[3].name, list[2].name]);
   // The winner's server for the copy line in the card.
   assert.deepEqual([s.fastest[0].host, s.fastest[0].port], [list[3].host, list[3].port]);
   assert.equal(s.ranking.length, 4, 'the whole ranking');
@@ -663,4 +665,52 @@ test('no block counted for over an hour: the status says for how long', () => {
   assert.equal(auto.status().stalledMin, 70);
   block(t - 5 * MIN, () => 0);
   assert.equal(auto.status().stalledMin, null);
+});
+
+test('R-1012-03: a favourite added just before a test, and its own name, come back after it', () => {
+  reset();
+  addPool('GoBrrr', 'gobrrr', 3333);
+  // A list pool under a name of the owner's, with no race of its own yet.
+  const fav = addPool('My alias', list[0].host, list[0].port);
+  auto.start(Date.now(), () => 0.5);
+  assert.equal(db.instance.prepare('SELECT chosen FROM stratum_pool WHERE id = ?').get(fav).chosen === 0
+    || db.instance.prepare('SELECT label FROM stratum_pool WHERE id = ?').get(fav).label !== 'My alias', true, 'the test took it over');
+  // The daily clean-up runs during the test.
+  require('../src/lib/queries').pruneOldData();
+  assert.ok(db.instance.prepare('SELECT 1 FROM stratum_pool WHERE id = ?').get(fav), 'kept through the clean-up');
+  auto.stop();
+  const row = db.instance.prepare('SELECT chosen, enabled, label FROM stratum_pool WHERE id = ?').get(fav);
+  assert.deepEqual([row.chosen, row.enabled, row.label], [1, 1, 'My alias']);
+});
+
+test('R-1012-03: "Use the top 5" from a page showing an earlier run takes nothing', async () => {
+  reset();
+  addPool('GoBrrr', 'gobrrr', 3333);
+  db.instance.prepare(`INSERT INTO meta (key, value) VALUES ('stratum_auto', ?)`).run(JSON.stringify({ state: 'done', startedAt: 5000, finishedAt: 6000, kind: 'all', places: 2 }));
+  const ins = db.instance.prepare(`INSERT INTO stratum_auto_pool (host, port, status, pos, blocks, misses, reports, score_ms, first_ms, firsts) VALUES (?, ?, 'done', 0, 10, 0, 10, 100, 0, 5)`);
+  ins.run(list[0].host, list[0].port);
+  const stale = await api('/api/pools/auto', { on: false, use: true, run: 1000 });
+  assert.equal(stale.status, 409);
+  assert.equal(auto.readState().state, 'done', 'the newer run is left as it is');
+  const fresh = await api('/api/pools/auto', { on: false, use: true, run: 5000 });
+  assert.equal(fresh.status, 200);
+  assert.equal(fresh.body.added, 1);
+});
+
+test('R-1012-03: the page\'s top five are the button\'s, not finalists with too few answers', () => {
+  reset();
+  addPool('GoBrrr', 'gobrrr', 3333);
+  db.instance.prepare(`INSERT INTO meta (key, value) VALUES ('stratum_auto', ?)`).run(JSON.stringify({ state: 'done', startedAt: 0, finishedAt: 1, kind: 'all', places: 15 }));
+  const ins = db.instance.prepare(`INSERT INTO stratum_auto_pool (host, port, status, pos, blocks, misses, reports, score_ms, first_ms, firsts, final_ms, final_firsts, final_blocks, final_reports)
+    VALUES (?, ?, 'done', ?, 10, 0, 10, 100, ?, 1, ?, 1, ?, ?)`);
+  // Three finalists that answered all ten, three that answered one; two not in the final.
+  for (let i = 0; i < 3; i += 1) ins.run(list[i].host, list[i].port, i, 10, 10 + i, 10, 10);
+  for (let i = 3; i < 6; i += 1) ins.run(list[i].host, list[i].port, i, 10, 0, 10, 1);
+  for (let i = 6; i < 8; i += 1) ins.run(list[i].host, list[i].port, i, 20 + i, null, null, null);
+  const s = auto.status();
+  const shown = s.fastest.map((p) => p.host);
+  assert.deepEqual(shown, [list[0].host, list[1].host, list[2].host, list[6].host, list[7].host]);
+  auto.stop({ use: true });
+  const racing = db.instance.prepare('SELECT host FROM stratum_pool WHERE chosen = 1 AND enabled = 1 AND host != ?').all('gobrrr').map((r) => r.host);
+  assert.deepEqual(racing.sort(), [...shown].sort(), 'the button takes the pools the page shows');
 });

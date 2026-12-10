@@ -439,7 +439,7 @@ function start(now = Date.now(), random = Math.random, kind = 'all') {
     // from before that run is kept (R-0712-06: a favourite was lost).
     const prev = readState();
     const before = prev.state !== 'off' && Array.isArray(prev.before) ? prev.before
-      : db.instance.prepare('SELECT id, chosen, enabled FROM stratum_pool').all();
+      : db.instance.prepare('SELECT id, chosen, enabled, label FROM stratum_pool').all();
     const ins = db.instance.prepare(`INSERT INTO stratum_auto_pool
       (host, port, pool_id, status, pos, joined_at, ended_at, blocks, misses, reports, score_ms, vs_own_ms, paired, first_ms, firsts)
       VALUES (@host, @port, @pool_id, @status, @pos, @joined_at, @ended_at, @blocks, @misses, @reports, @score_ms, @vs_own_ms, @paired, @first_ms, @firsts)`);
@@ -523,9 +523,13 @@ function restoreBefore(s) {
   if (!Array.isArray(s.before)) return;
   const was = new Map(s.before.map((r) => [r.id, r]));
   const set = db.instance.prepare('UPDATE stratum_pool SET chosen = ?, enabled = ? WHERE id = ?');
+  // The name the owner gave it: a test names a list pool as the list does
+  // (fill), and "Mein Alias" stayed "CKPool Solo Australia" (R-1012-03).
+  const name = db.instance.prepare('UPDATE stratum_pool SET label = ? WHERE id = ?');
   for (const r of db.instance.prepare('SELECT id FROM stratum_pool').all()) {
     const b = was.get(r.id);
     set.run(b ? b.chosen : 0, b ? b.enabled : 0, r.id);
+    if (b && typeof b.label === 'string' && b.label) name.run(b.label, r.id);
   }
 }
 
@@ -543,12 +547,14 @@ function finish(s, now, races) {
  * many joined. `use` on a run that is not finished (a page left open from an
  * earlier run) changes nothing (R-2911-01).
  */
-function stop({ use = false } = {}) {
+function stop({ use = false, run = null } = {}) {
   if (use) backfill();
   return db.instance.transaction(() => {
     const s = readState();
     let added = 0;
     if (use && s.state !== 'done') return null;
+    // A page still showing an earlier run: not this run's five (R-1012-03).
+    if (use && run != null && run !== s.startedAt) return null;
     // The five, or what is left of the race's twenty beside the local pools
     // (review) - still on the list.
     const locals = chosenRows().filter((r) => r.enabled && isLocalHost(r.host)).length;
@@ -709,6 +715,14 @@ function status() {
   return db.instance.transaction(() => statusNow())();
 }
 
+// The pools stop({ use }) would take now, as the page's rows.
+function picksNow(ranking) {
+  const locals = chosenRows().filter((r) => r.enabled && isLocalHost(r.host)).length;
+  const key = (p) => `${String(p.host).toLowerCase()}:${p.port}`;
+  const byKey = new Map(ranking.map((p) => [key(p), p]));
+  return fastest(Math.max(0, Math.min(5, MAX_RACING - locals))).map((f) => byKey.get(key(f))).filter(Boolean);
+}
+
 function statusNow() {
   const s = readState();
   if (s.state === 'off') return { state: 'off', ...preview() };
@@ -741,9 +755,11 @@ function statusNow() {
   // Pools whose first job was coinbase-only on most blocks they answered in
   // this test: its own blocks only, not the whole pool history on each call.
   const emptyFirst = new Set(db.instance.prepare(`SELECT pool_id AS id FROM stratum_observation
-      WHERE race_id IN (SELECT id FROM stratum_race WHERE created_at >= ?) GROUP BY pool_id
+      WHERE race_id IN (SELECT id FROM stratum_race WHERE created_at >= ? AND created_at <= ?) GROUP BY pool_id
       HAVING SUM(CASE WHEN with_txs = 0 AND latency_ms IS NOT NULL THEN 1 ELSE 0 END) * 2
-        > SUM(CASE WHEN with_txs IS NOT NULL AND latency_ms IS NOT NULL THEN 1 ELSE 0 END)`).all(s.startedAt || 0).map((r) => r.id));
+        > SUM(CASE WHEN with_txs IS NOT NULL AND latency_ms IS NOT NULL THEN 1 ELSE 0 END)`)
+    // Up to the end of the run: a finished report does not change (R-1012-03).
+    .all(s.startedAt || 0, s.finishedAt || Number.MAX_SAFE_INTEGER).map((r) => r.id));
   const pools = [];
   const left = [];
   let queued = 0;
@@ -853,7 +869,9 @@ function statusNow() {
     silent: pools.filter((p) => p.status === 'done' && p.blocks && !p.reports).length,
     fewReports: ranking.filter((p) => p.fewReports).length,
     minReports: MIN_REPORTS,
-    fastest: measured.slice(0, 5),
+    // Exactly the pools "Use the top 5" takes, in its order (R-1012-03): the
+    // final's list showed finalists the button passes over for too few answers.
+    fastest: picksNow(ranking),
     ranking,
     screenBlocks: SCREEN_BLOCKS,
     // For "Run again": how long the next run would take.

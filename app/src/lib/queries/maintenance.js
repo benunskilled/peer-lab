@@ -26,9 +26,17 @@ function pruneOldData({
       .run(stratumCutoff);
     const stratumRacesDeleted = db.instance.prepare(`DELETE FROM stratum_race WHERE created_at < ?`).run(stratumCutoff).changes;
     // An unticked pool (chosen 0) whose numbers have all aged out keeps nothing.
+    // Not one a running pools test unticked: it comes back when the test ends,
+    // and a favourite added just before the test had no numbers yet (R-1012-03).
+    let keep = [];
+    try {
+      const auto = JSON.parse((db.instance.prepare(`SELECT value FROM meta WHERE key = 'stratum_auto'`).get() || {}).value || '{}');
+      if (auto.state === 'running' && Array.isArray(auto.before)) keep = auto.before.map((r) => r.id).filter(Number.isInteger);
+    } catch { /* no state: nothing to keep */ }
     db.instance
-      .prepare(`DELETE FROM stratum_pool WHERE chosen = 0 AND id NOT IN (SELECT DISTINCT pool_id FROM stratum_observation)`)
-      .run();
+      .prepare(`DELETE FROM stratum_pool WHERE chosen = 0 AND id NOT IN (SELECT DISTINCT pool_id FROM stratum_observation)
+                AND id NOT IN (SELECT value FROM json_each(?))`)
+      .run(JSON.stringify(keep));
 
     // Only a CLOSED session (ended_at IS NOT NULL - a currently-live one is
     // never touched regardless of age) belonging to a "feeler" peer - one

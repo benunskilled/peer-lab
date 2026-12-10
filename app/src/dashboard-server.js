@@ -1215,7 +1215,7 @@ const routes = {
   // { on: true, kind } starts a run over all, solo or shared pools (the race must be on), { on: false } ends it
   // and keeps the pools racing now - "Use the top 5" is the same.
   'POST /api/pools/auto': async (req, res, url) => {
-    const { on, kind = 'all', use = false } = await readBody(req);
+    const { on, kind = 'all', use = false, run = null } = await readBody(req);
     if (typeof on !== 'boolean') return sendJson(res, 400, { ok: false, error: 'on must be true or false' });
     if (!stratumAuto.KINDS.includes(kind)) return sendJson(res, 400, { ok: false, error: 'kind must be all, solo or shared' });
     let added = null;
@@ -1223,8 +1223,8 @@ const routes = {
       if (!on) {
         // "Use the top 5": the five fastest of a finished run join the race - from
         // a page left open on an earlier run it would end a newer one instead.
-        added = stratumAuto.stop({ use: use === true });
-        if (use === true && added === null) return sendJson(res, 409, { ok: false, error: 'the test is not finished' });
+        added = stratumAuto.stop({ use: use === true, run: Number.isFinite(run) ? run : null });
+        if (use === true && added === null) return sendJson(res, 409, { ok: false, error: 'the test is not finished, or a newer one ran since - reload the page' });
       } else {
         if (!stratumRace.isEnabled()) return sendJson(res, 409, { ok: false, error: 'switch Stratum Race on first' });
         if (stratumAuto.readState().state === 'running') return sendJson(res, 409, { ok: false, error: 'already running' });
