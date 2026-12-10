@@ -94,7 +94,7 @@ async function main() {
     }
     const peers = await (await fetch(base + '/peers/api/peers')).json();
     assert.ok(peers.peers.length > 0, 'the peers service returns its demo peers');
-    for (const resource of ['/app.js', '/style.css', '/favicon.png', '/peers/app.js', '/peers/world.json', '/api/widget/traffic']) {
+    for (const resource of ['/app.js', '/style.css', '/design.css', '/favicon.png', '/peers/app.js', '/peers/world.json', '/api/widget/traffic']) {
       assert.equal((await fetch(base + resource)).status, 200, resource);
     }
     // What the service answers the dashboard and the profiler is not passed on:
