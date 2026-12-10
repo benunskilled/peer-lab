@@ -1868,8 +1868,10 @@ details.card.panel summary::before { margin: 0 2px 0 1px; width: 6px; height: 6p
   /* The name takes what the numbers and the address leave (10.12.2026): with
      a fixed 15em a long name and its "empty" broke onto a second line while
      the row had room to its right. The address column is as wide as the
-     widest address (--at-addr), so the columns still line up row by row. */
-  .auto-top .at-row { grid-template-columns: minmax(15em, 1fr) 10em 8em auto; gap: 0 14px; }
+     widest address (--at-addr) plus its button, fixed, so the columns line up
+     row by row even while one button says "Copied" or a pool has no address. */
+  .auto-top .at-row { grid-template-columns: minmax(15em, 1fr) 10em 8em calc(var(--at-addr, 22em) + 6.5em); gap: 0 14px; }
+  .auto-top .auto-connect button { min-width: 5.5em; }
   .auto-top .at-words { display: inline; }
   .auto-top .at-firsts { display: block; }
   .auto-top .at-name { overflow-wrap: anywhere; }
