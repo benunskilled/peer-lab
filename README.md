@@ -46,7 +46,7 @@ A name is easy to fake. Behaviour is harder. Peer Lab catches, for example, an a
 
 Every peer gets a label, from Core and Knots nodes to pool nodes, wallets, crawlers, research scanners and disguised peers. Open a peer to see why it got its label. Some disguised peers even have a name: [LinkingLion](https://b10c.me/observations/06-linkinglion/), which may link transactions to the IP addresses they came from, gets its own red pill.
 
-![Inbound peers filtered to the disguised ones. The open one claims to be Bitcoin Core 0.16.1, but speaks a protocol that version never did, and is on 0xB10C's LinkingLion list.](docs/images/disguised.png)
+![Inbound peers filtered to the disguised ones. The open one claims to be Bitcoin Core 32.1.0, but offers no services and left out wtxidrelay, which every Core sends.](docs/images/disguised.png)
 
 It is a best guess from what one node can see, so a label can be wrong. Know better about one? [Open an issue](https://github.com/benunskilled/peer-lab/issues) and I will happily fix it.
 
@@ -67,7 +67,7 @@ Peers spread across the world can still all live at one hosting company. If that
 
 For each new block, Peer Lab names the pool that mined it, when it can tell, and the peer that brought it to you. Core doesn't say who delivered a block, so Peer Lab works it out from Core's per-peer block times. When more than one peer matches, nobody gets the point. On my node that is rare. Open the details and you see how often Core had to ask for missing transactions, with a tip on a setting that can spare some of these requests. With Stratum Race on, you also see the whole way with times: from the pool to your peer, to Core (that hop estimated from the peer's ping), and to your own pool's mining job.
 
-![A block's way: mined by AntPool, brought by a high-bandwidth peer in Florida, then Core, a template of 1,635 transactions and the job of the local pool](docs/images/block.png)
+![A block's way: mined by Foundry USA, brought by a high-bandwidth peer in the Netherlands, then Core, a template of 7,560 transactions and the job of the local pool](docs/images/block.png)
 
 *First/Blocks* counts the blocks a peer brought first, out of all the blocks it was connected for: 38/208 means 38 of 208, and a green address has brought at least one. ⚡ marks your high-bandwidth peers: the up to three that Core has asked to send new blocks straight away.
 
