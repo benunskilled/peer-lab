@@ -94,12 +94,12 @@ function fmtPct(p) {
 // decimal above it, and the number never apart from its unit.
 function fmtBytes(bytes) {
   if (bytes == null) return NONE;
-  const steps = [['B', 1], ['kB', 1e3], ['MB', 1e6], ['GB', 1e9]];
+  const steps = [['B', 1], ['kB', 1e3], ['MB', 1e6], ['GB', 1e9], ['TB', 1e12]];
   let i = 0;
   // Step up where rounding would write 1000 of the smaller unit.
-  while (i < 3 && Math.round(bytes / steps[i][1]) >= 1000) i += 1;
+  while (i < 4 && Math.round(bytes / steps[i][1]) >= 1000) i += 1;
   const [unit, size] = steps[i];
-  const v = unit === 'GB' ? (bytes / size).toFixed(1) : num(Math.round(bytes / size));
+  const v = unit === 'GB' || unit === 'TB' ? (bytes / size).toFixed(1) : num(Math.round(bytes / size));
   return `${v}\u00a0${unit}`;
 }
 
@@ -2344,6 +2344,10 @@ async function refreshTraffic() {
       .map(([l, v]) => `<div class="t"><div class="l">${l}</div><div class="v">${arrows(v)}</div></div>`)
       .join('')
     : '<p class="hint">Nothing recorded yet - the first numbers appear within an hour of the app starting.</p>');
+  const h = t.helped;
+  document.getElementById('traffic-helped').textContent = h && h.since
+    ? `Helped ${num(h.nodes)} ${h.nodes === 1 ? 'node' : 'nodes'} sync · ${fmtBytes(h.bytes)} of blocks since ${utcDay(h.since, true).replace(/ /g, '\u00a0')}`
+    : '';
   // From the first day recorded on, in a frame as long as the server's days.
   lastTrafficDays = t.since ? { days: t.days.filter((d) => d.day >= t.since), slots: t.days.length } : null;
   drawTrafficChart();

@@ -17,6 +17,7 @@ const { syncTrustedToAddnode, adoptExternalManualPeers } = require('./lib/peer-s
 const queries = require('./lib/queries');
 const traffic = require('./lib/traffic');
 const txSupply = require('./lib/tx-supply');
+const syncHelp = require('./lib/sync-help');
 const peerRotation = require('./lib/peer-rotation');
 const peersService = require('./lib/peers-service');
 
@@ -349,6 +350,12 @@ async function pollOnce() {
     // obvious from the outside.
     logger.error('failed to record peer snapshot', { error: err.stack || err.message });
     return true;
+  }
+  // Who synced from this node (sync-help.js): a write only for those few.
+  try {
+    syncHelp.note(peers, atMs);
+  } catch (err) {
+    logger.debug('sync count failed', { error: err.message });
   }
   // Counted in memory, written every few minutes (tx-supply.js); test build only.
   if (TX_SUPPLY) {

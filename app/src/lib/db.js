@@ -320,6 +320,17 @@ CREATE TABLE IF NOT EXISTS traffic_day (
   recv INTEGER NOT NULL DEFAULT 0,
   sent INTEGER NOT NULL DEFAULT 0
 );
+
+-- Connections that synced from this node and the bytes of blocks they took
+-- (see lib/sync-help.js). No address: Core's connection id and start time,
+-- "id|conntime", only tell connections apart. Never pruned; a row per sync.
+CREATE TABLE IF NOT EXISTS sync_help (
+  conn        TEXT PRIMARY KEY,
+  network     TEXT,
+  started_at  INTEGER NOT NULL,
+  block_bytes INTEGER NOT NULL,
+  seen_at     INTEGER NOT NULL
+);
 `;
 
 // A fresh install starts with no pool at all (25.11.2026): the user picks
@@ -427,6 +438,8 @@ function openOnce(cacheKiB) {
   guardDeleteTrigger();
   // Which Bitcoin network this file belongs to (config resolveSqlitePath).
   db.prepare(`INSERT OR IGNORE INTO meta (key, value) VALUES ('network', ?)`).run(config.bitcoin.network);
+  // The UTC day the sync count began (lib/sync-help.js): "since 11 Dec 2026".
+  db.prepare(`INSERT OR IGNORE INTO meta (key, value) VALUES ('sync_help_since', ?)`).run(new Date().toISOString().slice(0, 10));
   endOldRun();
   logger.info('database ready', { path: config.sqlitePath });
   return db;

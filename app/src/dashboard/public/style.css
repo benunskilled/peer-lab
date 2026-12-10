@@ -1339,6 +1339,8 @@ details.card.panel > *:not(summary) { margin-top: 14px; }
 .panel .traffic-totals .hint { grid-column: 1 / -1; }
 /* An amount and its unit stay together: "GB" alone on a line read as a typo. */
 .panel .traffic-totals .v span { white-space: nowrap; display: inline-block; }
+.panel .traffic-helped { margin: 0 0 8px; }
+.panel .traffic-helped:empty { display: none; }
 .panel .traffic-chart { margin-bottom: 10px; }
 .panel .traffic-chart svg { display: block; width: 100%; height: auto; }
 .panel .traffic-chart .sent { fill: url(#traffic-sent); }
