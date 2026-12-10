@@ -131,12 +131,16 @@ function acceptsGzip(header) {
   return gzipQ >= 0 ? gzipQ > 0 : starQ > 0;
 }
 
+// body: a string or Buffer, or a static file's cache entry ({ data, gz }),
+// whose compressed copy is made once and kept.
 function sendBody(res, status, headers, body) {
-  let out = Buffer.from(body);
+  const cached = body && Buffer.isBuffer(body.data) ? body : null;
+  let out = cached ? cached.data : Buffer.from(body);
   const extra = { Vary: 'Accept-Encoding' };
   const takesGzip = acceptsGzip(res.req?.headers['accept-encoding']);
   if (takesGzip && out.length >= GZIP_MIN_BYTES && !/^image\/(png|jpeg|webp)/.test(headers['Content-Type'])) {
-    out = zlib.gzipSync(out);
+    if (cached) out = cached.gz || (cached.gz = zlib.gzipSync(out));
+    else out = zlib.gzipSync(out);
     extra['Content-Encoding'] = 'gzip';
   }
   res.writeHead(status, { ...headers, ...extra, 'Content-Length': out.length });
@@ -198,8 +202,23 @@ function readAddress(res, address) {
   return address;
 }
 
+// Bodies read at once, at most (R-1012-02): each may hold up to 1 MB until it
+// is parsed. The page sends one at a time; past this many it is told to wait.
+const MAX_BODIES = 8;
+let bodiesOpen = 0;
+
 function readBody(req) {
+  if (bodiesOpen >= MAX_BODIES) {
+    req.resume(); // read and dropped, so the answer arrives intact
+    return Promise.reject(new Error('too many requests'));
+  }
+  bodiesOpen += 1;
+  let released = false;
+  const release = () => { if (!released) { released = true; bodiesOpen -= 1; } };
+  req.once('close', release);
   return new Promise((resolve, reject) => {
+    req.once('end', release);
+    req.once('error', release);
     // Bytes first, text at the end: a chunk can end in the middle of a
     // multi-byte character, which decoding each chunk on its own would break.
     const chunks = [];
@@ -282,6 +301,8 @@ const WRITE_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 // The app's own services carry PEERS_TOKEN (the peers service asks for the
 // block card with it). Compared in constant time; no token set, no pass.
 let lastRefusedReadLogAt = 0;
+let lastRefusedWriteLogAt = 0;
+let refusedWritesSinceLog = 0;
 
 function hasAppToken(req) {
   const want = process.env.PEERS_TOKEN;
@@ -316,6 +337,25 @@ function refuseWrite(req) {
   return hosts.includes(originHost) ? null : [403, 'cross-site requests are not accepted'];
 }
 
+// The page's files, read once and compressed once (R-1012-02): gzipSync on
+// every request held up the thread that answers the API and the event
+// streams. Kept while the file's time and size stay the same, so a local
+// run still picks up an edit.
+const staticCache = new Map(); // filePath -> { mtimeMs, size, data, gz }
+function staticFile(filePath, done) {
+  fs.stat(filePath, (err, st) => {
+    if (err || !st.isFile()) return done(err || new Error('not a file'));
+    const hit = staticCache.get(filePath);
+    if (hit && hit.mtimeMs === st.mtimeMs && hit.size === st.size) return done(null, hit);
+    fs.readFile(filePath, (readErr, data) => {
+      if (readErr) return done(readErr);
+      const entry = { mtimeMs: st.mtimeMs, size: st.size, data, gz: null };
+      staticCache.set(filePath, entry);
+      done(null, entry);
+    });
+  });
+}
+
 function serveStatic(res, pathname) {
   const rel = pathname === '/' ? '/index.html' : pathname;
   const filePath = path.normalize(path.join(PUBLIC_DIR, rel));
@@ -323,7 +363,7 @@ function serveStatic(res, pathname) {
     res.writeHead(403, SECURITY_HEADERS).end();
     return;
   }
-  fs.readFile(filePath, (err, data) => {
+  staticFile(filePath, (err, data) => {
     if (err) {
       res.writeHead(404, { ...SECURITY_HEADERS, 'Content-Type': 'text/plain' }).end('not found');
       return;
@@ -1400,7 +1440,18 @@ const server = http.createServer(async (req, res) => {
       // refuseWrite lets it through; only Umbrel's proxy may write.
       if (WRITE_METHODS.has(req.method) && !(await writeAllowedFrom(req.socket.remoteAddress))) {
         const seen = { ...writeAllowedFrom.describe(req.socket.remoteAddress), forwardedFor: req.headers['x-forwarded-for'] || null };
-        logger.warn('refused a write from outside the app', { path: pathname, ...seen });
+        // Once a minute at most, like the reads above (R-1012-02): another
+        // app that keeps trying would push everything else out of the log.
+        // The header is the caller's own text: cut short.
+        refusedWritesSinceLog += 1;
+        if (Date.now() - lastRefusedWriteLogAt > 60_000) {
+          lastRefusedWriteLogAt = Date.now();
+          logger.warn('refused a write from outside the app', {
+            path: pathname.slice(0, 100), ...seen, forwardedFor: seen.forwardedFor && String(seen.forwardedFor).slice(0, 100),
+            refusedSinceLastLog: refusedWritesSinceLog,
+          });
+          refusedWritesSinceLog = 0;
+        }
         sendJson(res, 403, {
           error: 'writes are only accepted through the app\'s own page',
           ...(process.env.WRITE_SOURCE_DEBUG === '1' ? { seen } : {}),
@@ -1422,6 +1473,10 @@ const server = http.createServer(async (req, res) => {
     // A malformed request body is the caller's mistake, not ours - answering
     // 500 "internal error" sends whoever is debugging it looking in the wrong
     // place entirely.
+    if (/^too many requests$/.test(err.message || '')) {
+      if (!res.headersSent) sendJson(res, 503, { error: 'busy - try again in a moment' });
+      return;
+    }
     if (/invalid JSON body|body too large/i.test(err.message || '')) {
       logger.debug('rejected a malformed request body', { path: pathname, error: err.message });
       // The rest of an oversize body is read and dropped (readBody), so the

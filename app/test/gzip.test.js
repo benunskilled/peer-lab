@@ -69,3 +69,20 @@ test('the event stream is never packed', async () => {
     }).on('error', reject);
   });
 });
+
+test('a page file is packed once and the packed copy reused (R-1012-02)', async () => {
+  const zlibMod = require('zlib');
+  const real = zlibMod.gzipSync;
+  let calls = 0;
+  zlibMod.gzipSync = (...a) => { calls += 1; return real(...a); };
+  try {
+    await get('/style.css', { 'Accept-Encoding': 'gzip' }); // fills the cache if it was empty
+    calls = 0;
+    const a = await get('/style.css', { 'Accept-Encoding': 'gzip' });
+    const b = await get('/style.css', { 'Accept-Encoding': 'gzip' });
+    assert.equal(calls, 0, 'no new packing for a file already packed');
+    assert.deepEqual(a.body, b.body);
+  } finally {
+    zlibMod.gzipSync = real;
+  }
+});

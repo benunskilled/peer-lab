@@ -10,6 +10,11 @@ const { tokenHeaders } = require('./peers-service');
 // /peers itself is no page: it leads to the page, at /.
 const PAGE_PATHS = new Set(['/peers/app.js', '/peers/world.json', '/peers/api/peers']);
 
+// Requests on their way to the service at once, at most (R-1012-02): each one
+// can wait up to 70 s. The page has one or two out at a time.
+const MAX_UPSTREAM = 16;
+let upstreamOpen = 0;
+
 function proxyPeers(req, res, url, target = process.env.PEERS_URL || 'http://peers:8789') {
   if (url.pathname !== '/peers' && !url.pathname.startsWith('/peers/')) return false;
   if (req.method !== 'GET' && req.method !== 'HEAD') {
@@ -26,6 +31,11 @@ function proxyPeers(req, res, url, target = process.env.PEERS_URL || 'http://pee
   // path, so a list of what is NOT passed on could be spelled around.
   if (!PAGE_PATHS.has(url.pathname)) {
     res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' }).end('Not found');
+    return true;
+  }
+  if (upstreamOpen >= MAX_UPSTREAM) {
+    res.writeHead(503, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store', 'Retry-After': '5' });
+    res.end('Busy - try again in a moment.');
     return true;
   }
   const upstream = new URL(target);
@@ -49,8 +59,10 @@ function proxyPeers(req, res, url, target = process.env.PEERS_URL || 'http://pee
     reply.on('error', () => res.destroy());
     reply.pipe(res);
   });
+  upstreamOpen += 1;
+  let released = false;
   const deadline = setTimeout(() => request.destroy(new Error('peers timeout')), 70_000);
-  const clear = () => clearTimeout(deadline);
+  const clear = () => { clearTimeout(deadline); if (!released) { released = true; upstreamOpen -= 1; } };
   res.on('close', () => { clear(); request.destroy(); });
   request.on('error', () => {
     clear();
