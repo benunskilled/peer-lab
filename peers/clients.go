@@ -589,14 +589,6 @@ var clients = []client{
 	{re: regexp.MustCompile(`(?i)/neutrino:0\.12\.0-beta/`), text: "Older lnd, without a node of its own (neutrino), e.g. Blixt or an older Zeus", label: "Older lnd (neutrino)", name: "older lnd"},
 	// Source: lightninglabs/neutrino neutrino.go L52 @55dc1ec (checked 2026-11-24)
 	{re: regexp.MustCompile(`(?i)/neutrino:`), text: "Neutrino: Lightning wallets on lnd, such as Blixt or Zeus", label: "lnd wallet (neutrino)"},
-	// neutrino's own start and version under a name of its own
-	// ("/btcwire:0.5.0/btcpost-neutrino:0.17.1/", 14.11.2026): its code,
-	// renamed, by someone who has not published it. Or another name before
-	// neutrino's own version 0.12.0-beta, which lnd keeps when an app sets
-	// --neutrino.useragentname ("/btcwire:0.5.0/paymoney:0.12.0-beta/" with
-	// neutrino's WITNESS + COMPACT_FILTERS and no tx relay, R-0912-04, 09.12.2026).
-	// Source: lightninglabs/neutrino neutrino.go L49 @7c6431a (checked 2026-12-09)
-	{re: regexp.MustCompile(`(?i)^/btcwire:[^/]*/(?:[^/]+-neutrino:|[^/:]+:0\.12\.0-beta/)`), text: "Probably neutrino, lnd's light client, under another name: its btcwire start and its version", label: "Probably renamed neutrino"},
 	// neutrino under a name its program sets, on btcd's wire library
 	// (/btcwire:<v>/ in front): Bisoncraft's wallets set UserAgentName in their
 	// copy of neutrino, Zap hands lnd --neutrino.useragentname.
@@ -608,6 +600,16 @@ var clients = []client{
 	{re: regexp.MustCompile(`^/btcwire:[^/]*/zap-desktop:`), text: "Zap, a Lightning wallet for the desktop, on lnd without a node of its own (neutrino)", label: "Zap desktop (neutrino)"},
 	// Source: LN-Zap/zap-iOS SwiftLnd/Lnd/LocalLndConfiguration.swift L77 @a1af8bf (checked 2026-11-24)
 	{re: regexp.MustCompile(`^/btcwire:[^/]*/zap-ios:`), text: "Zap for iPhone, a Lightning wallet on lnd without a node of its own (neutrino)", label: "Zap iPhone (neutrino)"},
+	// After the named ones above, which keep neutrino's version too (review
+	// 10.12.2026: Zap with 0.12.0-beta read as renamed neutrino).
+	// neutrino's own start and version under a name of its own
+	// ("/btcwire:0.5.0/btcpost-neutrino:0.17.1/", 14.11.2026): its code,
+	// renamed, by someone who has not published it. Or another name before
+	// neutrino's own version 0.12.0-beta, which lnd keeps when an app sets
+	// --neutrino.useragentname ("/btcwire:0.5.0/paymoney:0.12.0-beta/" with
+	// neutrino's WITNESS + COMPACT_FILTERS and no tx relay, R-0912-04, 09.12.2026).
+	// Source: lightninglabs/neutrino neutrino.go L49 @7c6431a (checked 2026-12-09)
+	{re: regexp.MustCompile(`(?i)^/btcwire:[^/]*/(?:[^/]+-neutrino:|[^/:]+:0\.12\.0-beta/)`), text: "Probably neutrino, lnd's light client, under another name: its btcwire start and its version", label: "Probably renamed neutrino"},
 	// Only the word in the name ("/neutrino-checker:0.1/", 14.11.2026): no
 	// source, so no wallet.
 	{re: regexp.MustCompile(`(?i)neutrino`), text: "Named like Neutrino, lnd's light client", label: "Named like Neutrino"},

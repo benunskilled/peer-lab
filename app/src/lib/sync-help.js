@@ -52,6 +52,10 @@ function note(peers, atMs = Date.now()) {
   if (!Array.isArray(peers)) return;
   const tip = tipOf(peers);
   const nowSec = Math.floor(atMs / 1000);
+  // Only inbound peers that took 20 MB can be or have been syncing; with none
+  // there is nothing to write, and no write lock is taken (review).
+  const big = peers.filter((p) => p && p.inbound && blockBytes(p) >= SYNC_MIN_BYTES && typeof p.conntime === 'number');
+  if (!big.length) return;
   const database = db.instance;
   const add = database.prepare(
     `INSERT INTO sync_help (conn, network, started_at, block_bytes, seen_at) VALUES (?, ?, ?, ?, ?)
@@ -60,9 +64,7 @@ function note(peers, atMs = Date.now()) {
   );
   const grow = database.prepare(`UPDATE sync_help SET block_bytes = ?, seen_at = ? WHERE conn = ? AND block_bytes < ?`);
   database.transaction(() => {
-    for (const p of peers) {
-      // Only inbound peers that took 20 MB can be or have been syncing.
-      if (!p || !p.inbound || blockBytes(p) < SYNC_MIN_BYTES || typeof p.conntime !== 'number') continue;
+    for (const p of big) {
       const conn = `${p.id}|${p.conntime}`;
       const b = blockBytes(p);
       if (isSyncing(p, tip, nowSec)) add.run(conn, p.network || null, p.conntime * 1000, b, atMs);

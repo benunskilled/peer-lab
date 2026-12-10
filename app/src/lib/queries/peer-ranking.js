@@ -70,8 +70,14 @@ let ipTotalsStmt;
 const likeEscape = (t) => t.replace(/[\\%_]/g, (c) => `\\${c}`);
 // The LIKE pattern for a user agent's software: its first name, any version.
 function softwarePattern(subver) {
-  const m = /^\/([^:/]*)[:/]/.exec(subver || '');
-  return m && m[1] ? `/${likeEscape(m[1])}:%` : likeEscape(subver || '');
+  const ua = subver || '';
+  // A program on btcd's library is named second (/btcwire:0.5.0/paymoney:…/):
+  // btcwire alone would put neutrino, utreexod and the rest together (review).
+  const lib = /^\/btcwire:[^/]*\/([^:/]+)([:/])/.exec(ua);
+  if (lib) return `/btcwire:%/${likeEscape(lib[1])}${lib[2]}%`;
+  // The name with the mark after it as written: /node-stratum/ has no ":".
+  const m = /^\/([^:/]*)([:/])/.exec(ua);
+  return m && m[1] ? `/${likeEscape(m[1])}${m[2]}%` : likeEscape(ua);
 }
 function addIpTotals(raw, rows) {
   if (!ipTotalsStmt) {
