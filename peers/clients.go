@@ -168,10 +168,10 @@ var clients = []client{
 	// Source: echennells/dns-seed-monitor config.toml L14 @28bc2e7 (checked 2026-11-24)
 	{re: regexp.MustCompile(`^/DCTRL-YVR-seed-monitor:`), text: "DCTRL YVR's DNS seed monitor: checks the nodes Bitcoin's DNS seeds hand out", label: "DCTRL seed monitor"},
 	// Only the word: no source for any of these names.
-	{re: regexp.MustCompile(`(?i)census|survey|observatory|monitor|sonar`), text: "Named like a node census, which counts and watches reachable nodes", label: "Named like a node census"},
+	{re: regexp.MustCompile(`(?i)census|survey|observatory|monitor|sonar`), text: "Named like a tool that watches the Bitcoin network", label: "Named like a monitor"},
 	// One address, 142 sessions in four days, each gone after its version
 	// message. Elastum was an exchange; elastum.io no longer resolves.
-	{re: regexp.MustCompile(`(?i)/Elastum:`), text: "Named like Elastum, a former exchange; talks to nodes through bitcoinj", label: "Named like Elastum"},
+	{re: regexp.MustCompile(`(?i)/Elastum:`), text: "Named like Elastum, a former exchange", label: "Named like Elastum"},
 	// 26-27.10.2026: one address, five sessions in 40 minutes under protocol
 	// 70001 with no services, saying our node is 127.0.0.1:8332. Two ended after
 	// the version message; three took 7 to 16 MB of blocks each.
@@ -398,7 +398,7 @@ var clients = []client{
 	// Source: horizontalsystems/bitcoin-kit-android bitcoincore/src/main/kotlin/io/horizontalsystems/bitcoincore/network/messages/VersionMessage.kt L18 @1f581d1 (checked 2026-11-24)
 	{re: regexp.MustCompile(`(?i)^/BitcoinKit:`), kind: "Wallet", text: "BitcoinKit, a wallet library (Unstoppable Wallet on Android and others)", label: "BitcoinKit wallet library"},
 	// Source: horizontalsystems/BitcoinCore.Swift Sources/BitcoinCore/Classes/Network/Peer/Peer.swift L71 @5b49f42 (checked 2026-11-24)
-	{re: regexp.MustCompile(`(?i)^/WalletKit:`), kind: "Wallet", text: "Unstoppable Wallet on iPhone", label: "Unstoppable Wallet iOS"},
+	{re: regexp.MustCompile(`(?i)^/WalletKit:`), kind: "Wallet", text: "Probably Unstoppable Wallet on iPhone", label: "Probably Unstoppable iOS"},
 	// CLIENT_NAME("Ladybug") (src/clientversion.cpp in rkarpuzov/Ladybug-pupa):
 	// the node of a coin of its own on Bitcoin Core, with Bitcoin's network
 	// magic. Its Android wallet says "Ladybug Wallet" on bitcoinj instead.
@@ -628,7 +628,7 @@ var clients = []client{
 	{re: regexp.MustCompile(`(?i)electrs`), text: "electrs, the address index behind Electrum-style wallets", label: "electrs address index"},
 	// UA_NAME("CKCoinD") (src/clientversion.cpp in ckolivas/ckcoind, branch ck29).
 	// Source: ckolivas/ckcoind src/clientversion.cpp L23 @4a0a9a2 (checked 2026-11-24)
-	{re: regexp.MustCompile(`(?i)^/CKCoinD:`), text: "ckcoind, a mining fork of Bitcoin Core used with ckpool", label: "ckcoind (ckpool fork)"},
+	{re: regexp.MustCompile(`(?i)^/CKCoinD:`), text: "ckcoind, a mining fork of Bitcoin Core used with ckpool", label: "ckcoind (Core fork)"},
 	// "/rust-bitcoin:0.18/bluematt-tokio-client:0.1/" (src/peer.rs in
 	// dongcarl/dnsseed-rust; TheBlueMatt/dnsseed-rust is gone).
 	// Source: dongcarl/dnsseed-rust src/peer.rs L124 @2cf23b8 (checked 2026-11-24)
@@ -696,7 +696,7 @@ var clients = []client{
 	// seconds earlier, then bumps their fee - "likely a sweeper bot for
 	// compromised keys". Never seen on the node this was written for.
 	// Source: bitcoin-noc/network-entities entities/btcsniper.toml L1-18 @2f02173 (checked 2026-12-08)
-	{re: regexp.MustCompile(`(?i)^/BTCSniper:`), text: "Probably a sweeper bot that races to spend coins from stolen keys the moment they move", label: "Probably a sweeper bot"},
+	{re: regexp.MustCompile(`(?i)^/BTCSniper:`), text: "Probably a sweeper bot that races to spend coins from compromised keys the moment they move", label: "Probably a sweeper bot"},
 	// 0xB10C on bnoc (#242, 07.12.2026): connects to every reachable node
 	// thousands of times a day, almost always cut off within seconds, and on
 	// the few connections that last relays nearly every transaction without
@@ -733,7 +733,7 @@ var clients = []client{
 	// download tool and does not speak Bitcoin's protocol, so a peer naming it
 	// borrows the name.
 	{re: regexp.MustCompile(`^urbit$`), text: "Named like Urbit's Bitcoin software (%btc-provider)", label: "Named like Urbit"},
-	{re: regexp.MustCompile(`/Symbiosis Bitcoin Bridge:`), text: "Named like the Bitcoin bridge of Symbiosis Finance, on btcd's Go library", label: "Named like Symbiosis"},
+	{re: regexp.MustCompile(`/Symbiosis Bitcoin Bridge:`), text: "Named like the Bitcoin bridge of Symbiosis Finance", label: "Named like Symbiosis"},
 	{re: regexp.MustCompile(`^/curl:`), text: "Named like curl, the download tool; curl itself does not speak Bitcoin's protocol", label: "Named like curl"},
 	{re: regexp.MustCompile(`(?i)^/dexcash-nodes:`), kind: "Other chain", text: "Named like DexCash Network, a blockchain of its own", label: "Named like DexCash"},
 	// Bitnodes' early crawler: user_agent = /getaddr.bitnodes.io:0.1/.
@@ -747,13 +747,15 @@ var clients = []client{
 	// Source: brunneis/btcnodes conf/crawl.conf.default L55 @f73ab93 (checked 2026-11-24)
 	{re: regexp.MustCompile(`^/bitnodes\.io:`), text: "Bitnodes' crawler, or one built from its code such as BTC Nodes: maps reachable nodes", label: "Bitnodes crawler"},
 	// alt-bitnodes: USER_AGENT in deploy/install.sh (ifuensan/alt-bitnodes),
-	// HackNodes' public node count. /bitnodes.earn.com:0.1/: the crawler of a
-	// LORIA/Inria study (conf/crawl.conf.default in jpeisenbarth/bitnodes,
-	// branch add_statistics; CONCORDIA, last run 2020).
+	// HackNodes' public node count. /bitnodes.earn.com:0.1/: Bitnodes' own name
+	// 2017-2020; copies kept it, such as a LORIA/Inria study
+	// (conf/crawl.conf.default in jpeisenbarth/bitnodes, branch add_statistics;
+	// CONCORDIA, last run 2020).
 	// Source: ifuensan/alt-bitnodes deploy/install.sh L27 @511a4de (checked 2026-11-24)
 	{re: regexp.MustCompile(`^/alt-bitnodes:`), text: "alt-bitnodes, HackNodes' crawler built on Bitnodes, counting reachable nodes", label: "alt-bitnodes crawler"},
+	// Bitnodes itself used this name from 2017-10 (1035ba3) to 2020-02 (7d7957b).
 	// Source: ayeowch/bitnodes conf/crawl.conf.default L44 @1035ba3 (checked 2026-11-24)
-	{re: regexp.MustCompile(`^/bitnodes\.earn\.com:`), text: "A Bitnodes crawler run for a LORIA/Inria research study", label: "Bitnodes (Inria study)"},
+	{re: regexp.MustCompile(`^/bitnodes\.earn\.com:`), text: "Bitnodes' crawler under its 2017–2020 name, or a copy of that code", label: "Bitnodes crawler (old)"},
 	{re: regexp.MustCompile(`(?i)bitnodes`), text: "Named like Bitnodes, the public node map", label: "Named like Bitnodes"},
 	// Seen from one netcup address, offering nothing and gone after a second;
 	// the name fits a node map, but nothing public says whose.
@@ -872,7 +874,7 @@ var clients = []client{
 	// dsn.kastel.kit.edu/bitcoin, the DSN group at KIT: the page says it
 	// measures the network for research, but names no user agent. The domain
 	// in the name points there.
-	{re: regexp.MustCompile(`(?i)^/dsn\.[a-z]+\.kit\.edu/`), text: "Probably KIT Karlsruhe's Bitcoin network monitoring", label: "Probably KIT monitoring", name: "KIT"},
+	{re: regexp.MustCompile(`(?i)^/dsn\.[a-z]+\.kit\.edu/`), text: "Named like KIT Karlsruhe's Bitcoin network monitoring", label: "Named like KIT", name: "KIT"},
 	// app/network/scanner.py in DogukanBaysal/DaeConn. The other two only from
 	// 0xB10C's list of 15.05.2023, what he saw, not their code (entities.toml
 	// in bitcoin-noc/network-entities, formerly banlist): "Names".
