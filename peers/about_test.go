@@ -21,7 +21,7 @@ func TestOtherAbouts(t *testing.T) {
 		{"", 70016, "Introduced itself without a name"},
 		{"", 0, "Has not said what it is"},
 		{"/bitcoinj:0.17/", 70013, "bitcoinj, a Java library"},
-		{"/dsn.kastel.kit.edu/bitcoin:28.0.0/", 70016, "Named like KIT Karlsruhe's Bitcoin network monitoring"},
+		{"/dsn.kastel.kit.edu/bitcoin:28.0.0/", 70016, "Probably KIT Karlsruhe's Bitcoin network monitoring"},
 		{"/btcwire:0.5.0/:/", 70016, "A program on btcd's Go library that left its own name empty"},
 		{"/GlobalNodeMap:2.1/", 70016, "Named like a node map; nothing public says whose"},
 		{"/pycoinnet/", 70016, "spruned, a Bitcoin client"},

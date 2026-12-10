@@ -191,11 +191,11 @@ var clients = []client{
 	// "c2pool-btc" in its version message, offering NETWORK and WITNESS.
 	// Source: frstrtr/c2pool src/impl/btc/coin/p2p_node.hpp L178-192 @cbc8b96 (checked 2026-11-29)
 	{re: regexp.MustCompile(`(?i)^/?c2pool-btc\b`), kind: "Pool node", text: "c2pool, a decentralised mining pool: its own Bitcoin node", label: "c2pool"},
-	// Source: forrestv/p2pool p2pool/bitcoin/p2p.py L35 @53c438b (checked 2026-11-24)
+	// Source: p2pool/p2pool p2pool/bitcoin/p2p.py L35 @53c438b (checked 2026-12-10)
 	{re: regexp.MustCompile(`^/P2Pool:`), text: "P2Pool, a peer-to-peer mining pool: miners share the work without a pool operator", label: "P2Pool mining pool"},
 	// node-stratum-pool (zone117x) listens for new blocks over P2P, offering
 	// NODE_NETWORK alone, and hands found blocks to its node by RPC.
-	// Source: zone117x/node-stratum-pool lib/peer.js L64 @d1e71da (checked 2026-11-24)
+	// Source: zone117x/node-stratum-pool lib/peer.js L63 @d1e71da (checked 2026-12-10)
 	{re: regexp.MustCompile(`^/node-stratum/`), kind: "Pool node", text: "node-stratum-pool, Node.js mining pool software listening for new blocks", label: "node-stratum-pool"},
 	// BitcoinRocks uses RocksDB and compressed block storage, retaining
 	// Bitcoin consensus (UA_NAME and CMakeLists.txt in BitcoinRocks-Core/BitcoinRocks).
@@ -205,7 +205,7 @@ var clients = []client{
 	// alexar76/symmartys (formerly emporion): symmartys/bitcoin_headers.py
 	// sends "/SYMMARTYS:0.3/"; EMPORION is the older name, still in
 	// emporion/bitcoin_headers.py at commit 922e4bc (17.10.2026).
-	// Source: alexar76/emporion emporion/bitcoin_headers.py L46 @v0.4.0 (checked 2026-11-24)
+	// Source: alexar76/symmartys emporion/bitcoin_headers.py L46 @v0.4.0 (checked 2026-12-10)
 	{re: regexp.MustCompile(`(?i)^/EMPORION:`), kind: "Other light client", text: "EMPORION, a Bitcoin header client for verifying OpenTimestamps proofs; later renamed SYMMARTYS", label: "EMPORION header client"},
 	// const ua = Buffer.from('/wuji-headers:0.1/') in indexer/bitcoin-p2p.mjs
 	// (MM-sheng/wuji, 15.11.2026).
@@ -551,10 +551,10 @@ var clients = []client{
 	// and CoinView (Main.java in vs-uulm/CoinView), see the sources further down.
 	// Source: bitcoinj/httpseed src/main/kotlin/crawler.kt L158 @40d2e88 (checked 2026-11-24)
 	{re: regexp.MustCompile(`/HTTPSeed:`), text: "Cartographer (HTTPSeed), bitcoinj's crawler behind an HTTP seed, archived", label: "HTTPSeed crawler"},
-	// Simple Bitcoin Wallet (btcontract/wallet, package com.btcontract.wallet):
+	// Simple Bitcoin Wallet (btcontract/wallet, now Tactical-Advantage-Trading/wallet, package com.btcontract.wallet):
 	// appName = "Bitcoin" (Utils.scala), peerGroup.setUserAgent(appName,
 	// "1.075") in WalletApp.scala; 1.072 and 1.074 in earlier commits.
-	// Source: btcontract/wallet app/src/main/java/com/btcontract/wallet/WalletApp.scala L121 @7ec01b1 (checked 2026-11-25)
+	// Source: Tactical-Advantage-Trading/wallet app/src/main/java/com/btcontract/wallet/WalletApp.scala L121 @7ec01b1 (checked 2026-12-10)
 	{re: regexp.MustCompile(`^/bitcoinj:[^/]*/Bitcoin:1\.07[0-9]`), text: "Simple Bitcoin Wallet by btcontract, an Android wallet", label: "Simple Bitcoin Wallet"},
 	// bitcoinj's own programs: peers.setUserAgent("WalletTool", "1.0") in its
 	// command-line wallet tool, and APP_NAME = "WalletTemplate" with "1.0" in
@@ -722,7 +722,7 @@ var clients = []client{
 	// PyBLOCK Crew's Knots app in their own Umbrel store sets
 	// -uaspoof=/Satoshi:.../Knots:.../PATUM:<v>(https://b.pyblock.xyz:8443)/
 	// and -uaappend=PyBLOCK Crew.
-	// Source: astrolexis-group1/pyblock-umbrel-store pyblock-bitcoinknots/docker-compose.yml L28 @e94b9da (checked 2026-11-25)
+	// Source: PyBLOCK-Bitcoin/PyBLOCK-Umbrel-Store pyblock-bitcoinknots/docker-compose.yml L28 @e94b9da (checked 2026-12-10)
 	{re: regexp.MustCompile(`/PATUM:[0-9.]+\(https://b\.pyblock\.xyz[^)]*\)/PyBLOCK Crew/?$`), text: "PyBLOCK's Bitcoin Knots app for Umbrel, from PyBLOCK Crew's own app store", label: "PyBLOCK Knots (Umbrel)"},
 	{re: regexp.MustCompile(`(?i)\(PyBLOCK|pyblock`), text: "Named like PyBLOCK, a node dashboard", label: "Named like PyBLOCK"},
 	// Projects whose name matches; none of them publishes the exact string,
@@ -803,6 +803,7 @@ var clients = []client{
 	// JWRD Computing's patch bitcoin_rebranding (jfxpt.com, part of its
 	// fetch-bitcoind-0003 release) sets strClientVersionName("jwrd.net") and
 	// 99999, sent as "/jwrd.net:0.9.99.99/"; -setverstring can change it.
+	// jfxpt.com did not answer on 2026-12-10; recheck before relying on it.
 	// Source: jfxpt.com/v bitcoin_rebranding.vpatch L48 @fetch-bitcoind-0003 (checked 2026-11-25)
 	{re: regexp.MustCompile(`^/jwrd\.net:`), text: "JWRD Computing's own bitcoind, a fork of an early version", label: "JWRD bitcoind"},
 	// btcd's wire library with "Satoshi" put after it: two monitors do that,
@@ -873,8 +874,8 @@ var clients = []client{
 	{re: regexp.MustCompile(`^/bip324-ts:`), text: "bip324-ts, a TypeScript library for encrypted v2 connections (its example code)", label: "bip324-ts library"},
 	// dsn.kastel.kit.edu/bitcoin, the DSN group at KIT: the page says it
 	// measures the network for research, but names no user agent. The domain
-	// in the name points there.
-	{re: regexp.MustCompile(`(?i)^/dsn\.[a-z]+\.kit\.edu/`), text: "Named like KIT Karlsruhe's Bitcoin network monitoring", label: "Named like KIT", name: "KIT"},
+	// in the name points there. Settled on "Probably" (2026-11-25): do not reword.
+	{re: regexp.MustCompile(`(?i)^/dsn\.[a-z]+\.kit\.edu/`), text: "Probably KIT Karlsruhe's Bitcoin network monitoring", label: "Probably KIT monitoring", name: "KIT"},
 	// app/network/scanner.py in DogukanBaysal/DaeConn. The other two only from
 	// 0xB10C's list of 15.05.2023, what he saw, not their code (entities.toml
 	// in bitcoin-noc/network-entities, formerly banlist): "Names".
@@ -950,7 +951,7 @@ var clients = []client{
 	// in p2pobservatory/bitcoin-crawler L35 ("/crawler:0.1/", checked
 	// 15.11.2026; no other sender found, 23.11.2026); src/main/kotlin/crawler.kt in
 	// bitcoinj/httpseed; netmine.cfg in jameslitton/coinscope (University of
-	// Maryland); setting.properties in Crepepepe/JBS (Chung-Ang University;
+	// Maryland); setting.properties in sedyn/JBS, formerly Crepepepe/JBS (Chung-Ang University;
 	// Judgegao/Bitcoin-Node-Scanner reuses it); Main.java in vs-uulm/CoinView
 	// (Ulm University); txecho.go in thickzero/TxEcho.
 	// Source: blakebjorn/opennodes crawler_config.yml L60 @b540e4f (checked 2026-11-24)
@@ -977,7 +978,7 @@ var clients = []client{
 	{re: regexp.MustCompile(`^/crawler:0\.1/$`), text: "The crawler of P2P Observatory (IMDEA Networks)", label: "P2P Observatory crawler"},
 	// Source: jameslitton/coinscope netmine.cfg L40 @7edb2a9 (checked 2026-11-24)
 	{re: regexp.MustCompile(`(?i)^/Coinscope-GH:`), kind: "Research scanner", text: "CoinScope, a University of Maryland study of Bitcoin's network", label: "CoinScope (UMD study)"},
-	// Source: Crepepepe/JBS setting.properties L3 @664d28c (checked 2026-11-24)
+	// Source: sedyn/JBS setting.properties L3 @664d28c (checked 2026-12-10)
 	{re: regexp.MustCompile(`(?i)^/JBS:`), kind: "Research scanner", text: "JBS, a Bitcoin node scanner from university studies", label: "JBS research scanner"},
 	// Source: thickzero/TxEcho txecho.go L748 @06ab7c2 (checked 2026-11-24)
 	{re: regexp.MustCompile(`^/txecho:`), text: "TxEcho, a payment monitor that watches nodes for transactions and blocks", label: "TxEcho payment monitor"},
@@ -1197,7 +1198,7 @@ var clients = []client{
 	// stays "Other"; on that node it stayed 52 minutes asking for headers and loading a bloom
 	// filter, and took compact filter headers (peer-observer, 27.10.2026).
 	// EMPORION, renamed SYMMARTYS, fetches headers to verify OpenTimestamps
-	// proofs (bitcoin_headers.py in alexar76/emporion, under the old and new
+	// proofs (bitcoin_headers.py in alexar76/symmartys, formerly alexar76/emporion, under the old and new
 	// package names). Both versions send their own name with version 0.3.
 	// Bitflash's wallet speaks Bitcoin P2P itself and loads only headers and
 	// compact filter hashes from peers that offer NODE_COMPACT_FILTERS
