@@ -1565,7 +1565,10 @@ const TAG_WHY = {
   shared: "Shared: the pool's miners split the reward.",
   routed: 'Routed: the closest server is chosen for you, so where it stands is not fixed.',
   relay: (pool) => `Relay: passes on ${pool}'s jobs from here, so you see what the extra hop costs.`,
+  sv2: 'SV2: this pool also offers Stratum V2. The race here measures its V1 server.',
 };
+// Beside a pool's name in the pools test's result (09.12.2026), not in the race table.
+const SV2_TAG = ' <span class="off-tag" title="This pool also offers Stratum V2. The race here measures its V1 server.">SV2</span>';
 // The tag sits inside the row's label: a tap on it must not tick the pool.
 document.getElementById('pool-pick-list').addEventListener('click', (e) => {
   const t = e.target.closest('.tag[data-why]');
@@ -1780,8 +1783,8 @@ function renderPoolPick() {
   const full = racing >= poolPick.max;
   setHtml('pool-pick-list', shown.length ? shown.map((p) => {
     const where = p.country ? [p.region, pickCountry(p.country)].filter(Boolean).join(', ') : 'closest server';
-    const tag = p.relay ? `relay → ${p.relay}` : p.routed ? `${p.kind} · routed` : p.kind;
-    const why = p.relay ? TAG_WHY.relay(p.relay) : [TAG_WHY[p.kind], p.routed ? TAG_WHY.routed : ''].filter(Boolean).join(' ');
+    const tag = (p.relay ? `relay → ${p.relay}` : p.routed ? `${p.kind} · routed` : p.kind) + (p.sv2 ? ' · SV2' : '');
+    const why = [p.relay ? TAG_WHY.relay(p.relay) : [TAG_WHY[p.kind], p.routed ? TAG_WHY.routed : ''].filter(Boolean).join(' '), p.sv2 ? TAG_WHY.sv2 : ''].filter(Boolean).join(' ');
     const off = full && !p.enabled;
     return `<li><label class="${p.enabled ? 'on' : ''}"${off ? ` title="At most ${poolPick.max} pools race at once - switch one off first"` : ''}>
       <span class="n">${pickFlag(p.country)} ${escapeHtml(p.name)}</span>
@@ -1853,7 +1856,7 @@ function poolList(pools, isFinal) {
   const behind = (p) => (isFinal
     ? `<span class="at-behind hint">${fmtMs(p.finalMs)}<span class="at-words"> behind the first</span></span><span class="at-firsts hint">first on ${num(p.finalFirsts ?? 0)} of ${num(p.finalBlocks ?? 0)}</span>`
     : `<span class="at-behind hint">${fmtMs(p.firstMs)}<span class="at-words"> behind the first</span></span><span class="at-firsts hint">first on ${num(p.firsts ?? 0)} of ${num(p.blocks ?? 0)}</span>`);
-  const items = pools.map((p, i) => `<li${isFinal && i >= 5 ? ' class="at-more"' : ''}><div class="at-row"><span class="at-name">${pickFlag(p.country)} ${escapeHtml(p.name)}${p.emptyFirst ? EMPTY_SHORT : ''}</span>${behind(p)}${connectBox(p)}</div></li>`).join('');
+  const items = pools.map((p, i) => `<li${isFinal && i >= 5 ? ' class="at-more"' : ''}><div class="at-row"><span class="at-name">${pickFlag(p.country)} ${escapeHtml(p.name)}${p.emptyFirst ? EMPTY_SHORT : ''}${p.sv2 ? SV2_TAG : ''}</span>${behind(p)}${connectBox(p)}</div></li>`).join('');
   const toggle = isFinal && pools.length > 5
     ? `<button type="button" class="link" data-action="final-all">${autoFinalOpen ? 'Show top 5 only' : `Show all ${pools.length} in the final`}</button>` : '';
   return `<ol class="auto-top${autoFinalOpen ? ' at-all' : ''}">${items}</ol>${toggle}`;
@@ -2027,7 +2030,7 @@ function renderAuto(s) {
       const empty = p.emptyFirst ? '<p>Empty job first: most of its first jobs had no transactions yet. The time is the empty job’s.</p>' : '';
       return `<tr class="ar-row${p.fewReports ? ' pool-off' : ''}${p.emptyFirst ? ' ar-more' : ''}${open ? ' ar-open' : ''}" data-key="${escapeHtml(key)}">
         <td class="c-rank">${p.fewReports ? '' : i + 1}</td>
-        <td class="c-name"><span class="ar-pool"><span class="ar-flag">${pickFlag(p.country)}</span><span class="ar-text">${name}${p.emptyFirst ? ' <span class="off-tag">empty</span>' : ''}${p.fewReports ? ' <span class="off-tag">few answers</span>' : ''}</span></span></td>
+        <td class="c-name"><span class="ar-pool"><span class="ar-flag">${pickFlag(p.country)}</span><span class="ar-text">${name}${p.emptyFirst ? ' <span class="off-tag">empty</span>' : ''}${p.sv2 ? SV2_TAG : ''}${p.fewReports ? ' <span class="off-tag">few answers</span>' : ''}</span></span></td>
         <td class="c-addr">${p.host && p.port ? `<span class="ar-copy"><code>${escapeHtml(stratumUrl(p))}</code><button type="button" class="secondary" data-action="copy-text" data-text="${escapeHtml(stratumUrl(p))}">Copy</button></span>` : ''}</td>
         <td class="c-ms">${fmtMs(p.firstMs)}</td>
         <td class="c-wins">${p.firsts ?? 0}</td>

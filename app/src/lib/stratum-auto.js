@@ -785,6 +785,7 @@ function statusNow() {
       country: entry ? entry.country : null,
       continent: entry ? continentOf(entry.country) : null,
       emptyFirst: e.pool_id != null && emptyFirst.has(e.pool_id),
+      sv2: Boolean(entry && entry.sv2),
       status: e.status === 'done' ? 'done' : e.status === 'final' ? 'final' : 'probe',
       ...st,
       ...fin,
