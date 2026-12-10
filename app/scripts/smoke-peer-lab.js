@@ -22,7 +22,8 @@ async function browserSmoke(base, peers) {
       const page = await browser.newPage({ viewport: { width, height: 900 } });
       page.on('pageerror', (e) => errors.push(`${width}px: ${e.message}`));
       await page.goto(base + '/');
-      await page.waitForSelector('#tables tr[data-anchor]', { timeout: 20000 });
+      // In the page, not on screen: every card starts folded on a first visit (3c8b4de).
+      await page.waitForSelector('#tables tr[data-anchor]', { state: 'attached', timeout: 20000 });
       const groups = { inbound: 0, outbound: 0, manual: 0 };
       for (const p of peers.peers) groups[p.group] += 1;
       const tiles = await page.$$eval('#live-stats .stat .n', (ns) => ns.map((n) => Number(n.textContent)));
