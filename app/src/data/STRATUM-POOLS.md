@@ -11,6 +11,7 @@ Public Bitcoin pools that send work to anyone over plain stratum V1 (TCP): they 
 - `relay`: for a relay, the name of the pool whose jobs it passes on (e.g. `"AntPool"`); `kind` is that pool's. The relay's own place is `country`/`region`, so the race shows what the extra hop costs from there.
 - `kind`: `solo` (the finder gets the block) or `shared`.
 - `source`: the pool's own page that lists the address.
+- `sv2`: the operator's page that says it also offers Stratum V2 for this pool (its own SV2 address or port). Shown as a tag beside the name in the picker and the pools test's result; the race still measures the V1 address. Checked on 09.12.2026 against the operators' pages, 30 entries of 16 pools; none of the six added that day.
 - `loginRefused`: the pool answers the login with "no" and sends jobs all the same. Only Braiins Pool (shared), on trial since 26.11.2026: a big name, kept while its jobs keep coming.
 
 One entry per server: names that led to the same address on the day of checking (a pool's "Asia" host that resolved to its European server, for example) are listed once. The check script does not test this again.
