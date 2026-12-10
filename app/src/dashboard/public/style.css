@@ -1865,7 +1865,11 @@ details.card.panel summary::before { margin: 0 2px 0 1px; width: 6px; height: 6p
 /* Wide: one line per pool, each part in its own column (03.12.2026). */
 @container (min-width: 720px) {
   .auto-top li { margin: 2px 0; }
-  .auto-top .at-row { grid-template-columns: minmax(0, 15em) 10em 8em minmax(0, 1fr); gap: 0 14px; }
+  /* The name takes what the numbers and the address leave (10.12.2026): with
+     a fixed 15em a long name and its "empty" broke onto a second line while
+     the row had room to its right. The address column is as wide as the
+     widest address (--at-addr), so the columns still line up row by row. */
+  .auto-top .at-row { grid-template-columns: minmax(15em, 1fr) 10em 8em auto; gap: 0 14px; }
   .auto-top .at-words { display: inline; }
   .auto-top .at-firsts { display: block; }
   .auto-top .at-name { overflow-wrap: anywhere; }
@@ -1877,6 +1881,7 @@ details.card.panel summary::before { margin: 0 2px 0 1px; width: 6px; height: 6p
 /* Not yet room for the address beside the numbers: it goes on the line
    below, the boxes still as wide as the longest (07.12.2026). */
 @container (min-width: 720px) and (max-width: 919px) {
+  .auto-top .at-row { grid-template-columns: minmax(0, 1fr) 10em 8em; }
   .auto-top .auto-connect { grid-column: 1 / -1; margin: 2px 0 4px; }
 }
 
