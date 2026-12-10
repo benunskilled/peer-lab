@@ -1224,7 +1224,7 @@ const routes = {
         // "Use the top 5": the five fastest of a finished run join the race - from
         // a page left open on an earlier run it would end a newer one instead.
         added = stratumAuto.stop({ use: use === true, run: Number.isFinite(run) ? run : null });
-        if (use === true && added === null) return sendJson(res, 409, { ok: false, error: 'the test is not finished, or a newer one ran since - reload the page' });
+        if (use === true && added === null) return sendJson(res, 409, { ok: false, error: 'This page shows an older test. Reload it.' });
       } else {
         if (!stratumRace.isEnabled()) return sendJson(res, 409, { ok: false, error: 'switch Stratum Race on first' });
         if (stratumAuto.readState().state === 'running') return sendJson(res, 409, { ok: false, error: 'already running' });
