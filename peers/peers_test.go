@@ -477,6 +477,17 @@ func TestTorExitPeer(t *testing.T) {
 
 func TestRPCWithoutResultIsNotEmpty(t *testing.T) {
 	// A reply with no list used to read as "no peers" and replace the last good map.
+	// And a list with a null in it is broken, not a peer without an address (R-0912-09).
+	for _, body := range []string{`{"result":[null],"error":null}`, `{"result":[{"id":1}],"error":null}`} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Write([]byte(body))
+		}))
+		c := &rpcClient{url: srv.URL + "/", http: srv.Client()}
+		if _, err := c.getPeerInfo(context.Background()); err == nil || !strings.Contains(err.Error(), "without an address") {
+			t.Errorf("%s: got %v", body, err)
+		}
+		srv.Close()
+	}
 	for _, body := range []string{`{"result":null,"error":null}`, `{}`} {
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			w.Write([]byte(body))
