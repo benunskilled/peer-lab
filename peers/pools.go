@@ -166,6 +166,8 @@ var poolLabels = []struct {
 	{regexp.MustCompile(`(?i)\(PyBLOCK-POOL\)`), "PyBLOCK"},
 	{regexp.MustCompile(`(?i)\(xbtpool\.io\)`), "ctrlpool"},
 	{regexp.MustCompile(`(?i)^/pydroid-pool:`), "pydroid"},
+	// bitpeer before it said /Satoshi:0.19.0.1/ (clients.go).
+	{regexp.MustCompile(`(?i)^/ViaBTC:bitpeer`), "ViaBTC"},
 }
 
 // poolOf says which pool a peer belongs to, and how that is known: from the

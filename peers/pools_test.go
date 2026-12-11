@@ -17,6 +17,7 @@ func TestPoolNodes(t *testing.T) {
 		{"91.145.114.152:60964", "/ckp2p:2.0/", "Pool node", "", "ckp2p, ckpool's block relay"},
 		// The user agent names the pool.
 		{"203.0.113.9:8333", "/Satoshi:29.1.0(PyBLOCK-POOL)/Knots:20250903/", "Pool node", "PyBLOCK", ""},
+		{"203.0.113.10:8333", "/ViaBTC:bitpeer.0.2.0/", "Pool node", "ViaBTC", ""},
 		{"203.0.113.9:8333", "/pydroid-pool:3/", "Pool node", "pydroid", ""},
 		// A name in brackets does not make an ordinary node a pool's.
 		{"203.0.113.9:8333", "/Satoshi:31.1.0/", "Node (Core)", "", ""},
