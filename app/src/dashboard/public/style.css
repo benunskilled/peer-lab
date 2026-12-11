@@ -1883,8 +1883,9 @@ details.card.panel summary::before { margin: 0 2px 0 1px; width: 6px; height: 6p
 .auto-top .at-probe { position: absolute; visibility: hidden; display: block; }
 .auto-top .at-probe code { white-space: nowrap; width: auto; }
 /* Not yet room for the address beside the numbers: it goes on the line
-   below, the boxes still as wide as the longest (07.12.2026). */
-@container (min-width: 720px) and (max-width: 919px) {
+   below, the boxes still as wide as the longest (07.12.2026). Up to 999 px:
+   with the longest listed address the row needs about 980 (review 11.12.2026). */
+@container (min-width: 720px) and (max-width: 999px) {
   .auto-top .at-row { grid-template-columns: minmax(0, 1fr) 10em 8em; }
   .auto-top .auto-connect { grid-column: 1 / -1; margin: 2px 0 4px; }
 }

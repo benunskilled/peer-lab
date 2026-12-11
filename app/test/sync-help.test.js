@@ -80,3 +80,12 @@ test('the rule has the same numbers as the peers service (peers/forks.go)', () =
   assert.equal(val('syncMinPerMin'), syncHelp.SYNC_MIN_PER_MIN);
   assert.equal(val('syncBehind'), syncHelp.SYNC_BEHIND);
 });
+
+test('nothing new to count: no write at all (review 11.12.2026)', () => {
+  // A long-lived inbound full node past 20 MB, at the tip: read, never written.
+  const full = syncing(40, 500, { synced_blocks: 899999, conntime: sec - 86400 * 3 });
+  const before = db.instance.prepare('SELECT total_changes() AS n').get().n;
+  syncHelp.note([tipPeer, full], at + 60000);
+  syncHelp.note([tipPeer, full], at + 75000);
+  assert.equal(db.instance.prepare('SELECT total_changes() AS n').get().n, before);
+});

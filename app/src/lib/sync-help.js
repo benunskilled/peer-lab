@@ -63,12 +63,24 @@ function note(peers, atMs = Date.now()) {
      WHERE excluded.block_bytes > block_bytes`,
   );
   const grow = database.prepare(`UPDATE sync_help SET block_bytes = ?, seen_at = ? WHERE conn = ? AND block_bytes < ?`);
+  // What is already counted, read first: a long-lived inbound full node is
+  // past 20 MB on every poll, and a write lock for nothing is still a lock
+  // (review 11.12.2026). Written only where a row is new or has grown.
+  const known = new Map();
+  const has = database.prepare('SELECT block_bytes AS b FROM sync_help WHERE conn = ?');
+  const todo = [];
+  for (const p of big) {
+    const conn = `${p.id}|${p.conntime}`;
+    const b = blockBytes(p);
+    const row = has.get(conn);
+    if (row) known.set(conn, row.b);
+    if (row ? b > row.b : isSyncing(p, tip, nowSec)) todo.push({ p, conn, b });
+  }
+  if (!todo.length) return;
   database.transaction(() => {
-    for (const p of big) {
-      const conn = `${p.id}|${p.conntime}`;
-      const b = blockBytes(p);
-      if (isSyncing(p, tip, nowSec)) add.run(conn, p.network || null, p.conntime * 1000, b, atMs);
-      else grow.run(b, atMs, conn, b);
+    for (const { p, conn, b } of todo) {
+      if (known.has(conn)) grow.run(b, atMs, conn, b);
+      else add.run(conn, p.network || null, p.conntime * 1000, b, atMs);
     }
   }).immediate();
 }

@@ -191,7 +191,9 @@ main { gap: 14px; }
    condition beside them - when the card is wide enough */
 @container autocard (min-width: 760px) {
   .auto-fee { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 28px; align-items: center; }
-  .auto-fee > p:first-child, .auto-fee > .fee-numbers { grid-column: 1 / -1; }
+  /* everything across, but the two tiles and their sentence (review: the
+     blockmintxfee note fell into the tiles' column and widened it) */
+  .auto-fee > * { grid-column: 1 / -1; }
   .auto-fee > .fee-tiles { grid-column: 1; margin: 10px 0 8px; }
   .auto-fee > .fee-tiles + p.hint { grid-column: 2; margin: 0; padding-left: 24px; border-left: 1px solid var(--border); }
 }
