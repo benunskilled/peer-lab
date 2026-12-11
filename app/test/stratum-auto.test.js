@@ -192,6 +192,36 @@ test('the run ends when every listed pool had its 10: only the local pool races,
   assert.deepEqual(racing().map((p) => p.id).sort((x, y) => x - y), [own, ...fast].sort((x, y) => x - y));
 });
 
+test('"Without empty" (11.12.2026): the five fastest without an empty job first, and the button takes those', async () => {
+  reset();
+  const own = addPool('GoBrrr', 'gobrrr', 3333);
+  auto.start(0, () => 0.5);
+  const fast = new Set(rows('probe').slice(0, 5).map((p) => p.pool_id));
+  let i = 1;
+  while (auto.readState().state === 'running' && i < 1000) {
+    block(i * 10 * MIN, (id) => (id === own ? 100 : fast.has(id) ? 10 : i <= 20 ? 300 : undefined));
+    auto.step(i * 10 * MIN + 1);
+    i += 1;
+  }
+  // Two of the fast five sent a coinbase-only job first on every block.
+  const empty = [...fast].slice(0, 2);
+  db.instance.prepare(`UPDATE stratum_observation SET with_txs = CASE WHEN pool_id IN (${empty.join(',')}) THEN 0 ELSE 1 END`).run();
+  const s = auto.status();
+  assert.equal(s.state, 'done');
+  assert.equal(s.fastest.length, 5);
+  assert.equal(s.fastest.filter((p) => p.emptyFirst).length, 2);
+  assert.equal(s.fastestNoEmpty.length, 5, 'the next ones move up');
+  assert.ok(s.fastestNoEmpty.every((p) => !p.emptyFirst));
+  const key = (p) => `${p.host}:${p.port}`;
+  const shown = s.fastestNoEmpty.map(key);
+  assert.deepEqual(shown.slice(0, 3).sort(), s.fastest.filter((p) => !p.emptyFirst).map(key).sort(), 'the three fast ones stay on top');
+  const r = await api('/api/pools/auto', { on: false, use: true, run: s.startedAt, noEmpty: true });
+  assert.equal(r.status, 200);
+  assert.equal(r.body.added, 5);
+  const now = db.instance.prepare('SELECT host, port FROM stratum_pool WHERE chosen = 1 AND enabled = 1 AND id != ?').all(own).map(key);
+  assert.deepEqual(now.sort(), shown.slice().sort(), 'exactly the five shown race');
+});
+
 test('pools racing before the run with 10 blocks count as tested; a paused one and a second spelling do not', () => {
   reset();
   const own = addPool('GoBrrr', 'gobrrr', 3333);

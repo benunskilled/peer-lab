@@ -1862,6 +1862,8 @@ function poolList(pools, isFinal) {
   return `<ol class="auto-top${autoFinalOpen ? ' at-all' : ''}">${items}</ol>${toggle}`;
 }
 let autoAllOpen = false;
+// "Without empty" is on for this run (its startedAt), else null (11.12.2026).
+let autoNoEmpty = null;
 // Rows of the whole ranking opened with a tap, by address: they stay open
 // when the card is drawn anew (07.12.2026).
 const autoRowsOpen = new Set();
@@ -2006,14 +2008,20 @@ function renderAuto(s) {
       : `<p class="hint">No local pool to compare with: ranked by how far behind the first job for each block each pool's job came.${s.silent ? ` ${hl(s.silent)} pools never sent work.` : ''}</p>`;
     // The top five are the ones the button takes (R-1012-03); the rest of the
     // final with enough answers follows behind "Show all".
-    const top = s.fastest || [];
+    // "Fastest 5" or "Without empty" (11.12.2026): the switch only when an
+    // empty one is among the five; the button takes the five shown.
+    const anyEmpty = (s.fastest || []).some((p) => p.emptyFirst);
+    const noEmpty = anyEmpty && autoNoEmpty === s.startedAt;
+    const top = (noEmpty ? s.fastestNoEmpty : s.fastest) || [];
+    const sw = anyEmpty ? `<div class="rt-switch auto-kind at-switch" role="group" aria-label="Which five">${[['', 'Fastest 5'], ['1', 'Without empty']].map(([v, t]) =>
+      `<button type="button" data-no-empty="${v}" class="${Boolean(v) === noEmpty ? 'on' : ''}" aria-pressed="${Boolean(v) === noEmpty}">${t}</button>`).join('')}</div>` : '';
     const inTop = new Set(top.map((p) => `${p.host}:${p.port}`));
     const inFinal = (s.ranking || []).filter((p) => p.finalMs != null && !p.fewReports && !inTop.has(`${p.host}:${p.port}`));
     const finalists = top.filter((p) => p.finalMs != null).length + inFinal.length;
     const list = poolList(finalists ? [...top, ...inFinal] : top, finalists > 0);
     // What the button adds: the five fastest, or fewer when fewer were measured.
     // As many as the server takes: never one with too few answers (R-0912-01).
-    const topN = Math.min(5, (s.fastest || []).length);
+    const topN = Math.min(5, top.length);
     // Every pool tested, in the same order (R-2911-01): behind the first job,
     // how often first, how many of its 10 blocks it answered and, with a
     // local pool, against yours.
@@ -2052,6 +2060,7 @@ function renderAuto(s) {
       ${head}
       ${(() => { const a = feeAdviceInReport(); return a ? `<div class="fee-advice auto-fee">${feeAdviceHtml(a)}</div>` : ''; })()}
       ${finalists ? `<p class="auto-sub">Final · the fastest ${finalists} head to head on the same ${s.finalBlocks} blocks</p>` : '<p class="auto-sub">Fastest for your node</p>'}
+      ${sw}
       ${list}
       ${all}
       <div class="auto-btns">${topN ? `<button type="button" data-action="auto-use">Use the top ${topN}</button>` : ''}<button type="button" class="secondary" data-action="auto-again">Run again</button></div>
@@ -2109,7 +2118,8 @@ async function setAuto(on, use = false) {
   try {
     // Which run's five: a tab left open on an earlier run is refused (R-1012-03).
     const run = autoStatus && autoStatus.startedAt;
-    const r = await api('/api/pools/auto', { method: 'POST', body: JSON.stringify(on ? { on, kind: autoKind } : { on, use, ...(use ? { run } : {}) }) });
+    const noEmpty = Boolean(run) && autoNoEmpty === run && (autoStatus.fastest || []).some((p) => p.emptyFirst);
+    const r = await api('/api/pools/auto', { method: 'POST', body: JSON.stringify(on ? { on, kind: autoKind } : { on, use, ...(use ? { run, noEmpty } : {}) }) });
     // As many as joined: fewer when the race was nearly full (R-2911-01).
     const added = r && r.added;
     const usedText = !added ? 'No pool was added: none had enough answers, or the race is full.'
@@ -2171,6 +2181,14 @@ document.getElementById('auto-card').addEventListener('click', (e) => {
   if (b.dataset.action === 'auto-use') setAuto(false, true);
   if (b.dataset.action === 'copy-text') copyText(b.dataset.text, b);
   if (b.dataset.action === 'auto-again') askAuto();
+});
+document.getElementById('auto-card').addEventListener('click', (e) => {
+  const b = e.target.closest('button[data-no-empty]');
+  if (!b || !autoStatus) return;
+  autoNoEmpty = b.dataset.noEmpty ? autoStatus.startedAt : null;
+  renderAuto(autoStatus);
+  // The card is drawn anew: the focus goes back to the switch (review).
+  document.querySelector(`#auto-card button[data-no-empty="${b.dataset.noEmpty}"]`)?.focus();
 });
 
 function renderPools(pools) {
