@@ -486,14 +486,27 @@ function fastest(n, skip = null) {
 }
 
 // Pools whose first job was coinbase-only on most blocks they answered in
-// the run: its own blocks only, up to its end (a finished report does not
-// change, R-1012-03).
+// the run's test blocks: up to the final (11.12.2026, review: one that turned
+// "empty" only in the final left "Without empty" a finalist short), or to
+// the end with no final - a finished report does not change (R-1012-03).
+// A pool taken over as already tested has its blocks from before the run:
+// its last SCREEN_BLOCKS answers then (review: counted as without, it filled
+// the final's places for those).
 function emptyFirstIds(s) {
-  return new Set(db.instance.prepare(`SELECT pool_id AS id FROM stratum_observation
+  const until = s.finalAt || s.finishedAt || Number.MAX_SAFE_INTEGER;
+  const out = new Set(db.instance.prepare(`SELECT pool_id AS id FROM stratum_observation
       WHERE race_id IN (SELECT id FROM stratum_race WHERE created_at >= ? AND created_at <= ?) GROUP BY pool_id
       HAVING SUM(CASE WHEN with_txs = 0 AND latency_ms IS NOT NULL THEN 1 ELSE 0 END) * 2
         > SUM(CASE WHEN with_txs IS NOT NULL AND latency_ms IS NOT NULL THEN 1 ELSE 0 END)`)
-    .all(s.startedAt || 0, s.finishedAt || Number.MAX_SAFE_INTEGER).map((r) => r.id));
+    .all(s.startedAt || 0, until).map((r) => r.id));
+  const before = db.instance.prepare(`SELECT o.with_txs AS tx FROM stratum_observation o JOIN stratum_race r ON r.id = o.race_id
+      WHERE o.pool_id = ? AND r.created_at < ? AND o.latency_ms IS NOT NULL AND o.with_txs IS NOT NULL
+      ORDER BY r.created_at DESC LIMIT ?`);
+  for (const { id } of db.instance.prepare(`SELECT pool_id AS id FROM stratum_auto_pool WHERE status IN ('done', 'final') AND joined_at IS NULL AND pool_id IS NOT NULL`).all()) {
+    const seen = before.all(id, s.startedAt || 0, SCREEN_BLOCKS);
+    if (seen.length && seen.filter((o) => o.tx === 0).length * 2 > seen.length) out.add(id);
+  }
+  return out;
 }
 
 /**
@@ -635,7 +648,7 @@ function finalBlocks(s, now) {
   return coreRaces({ since: s.finalAt, now }).filter((r) => r.at > s.finalAt + GRACE_MS).slice(0, FINAL_BLOCKS);
 }
 
-// Every pool has had its 10: the fastest ten race again, together. Fewer than
+// Every pool has had its 10: the fastest fifteen race again, together. Fewer than
 // two make no final. Returns whether it started.
 function startFinal(s, now) {
   const n = Math.min(FINAL_POOLS, placesOf(s));
@@ -657,10 +670,11 @@ function startFinal(s, now) {
 
 // The fastest n, but with FINAL_CLEAN of them (or as many as there are)
 // without an empty job first: the next such pools take the places of the
-// slowest empty ones (11.12.2026).
+// slowest empty ones (11.12.2026). The fastest five always stay: with few
+// places fewer are swapped in (review).
 function withClean(picks, n, empty) {
   const isEmpty = (p) => p.pool_id != null && empty.has(p.pool_id);
-  const want = Math.min(FINAL_CLEAN, n);
+  const want = Math.max(0, Math.min(FINAL_CLEAN, n - 5));
   const clean = picks.filter((p) => !isEmpty(p)).length;
   if (clean >= want) return picks;
   const key = (p) => `${String(p.host).toLowerCase()}:${p.port}`;

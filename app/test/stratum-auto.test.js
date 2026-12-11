@@ -647,6 +647,40 @@ test('the final holds five without an empty job first, so "Without empty" is mea
   assert.ok(s.fastestNoEmpty.every((p) => !p.emptyFirst && p.finalMs != null), 'all five without empty were in the final');
 });
 
+test('pools tested before the run count as empty by their own blocks, and empty only in the final does not count (review 11.12.2026)', () => {
+  reset();
+  const own = addPool('GoBrrr', 'gobrrr', 3333);
+  // Five racing before, fastest of all and always empty first.
+  const pre = [1, 2, 3, 4, 5].map((k) => addPool(list[k].name, list[k].host, list[k].port, 1));
+  for (let k = 12; k >= 1; k -= 1) block(-k * 10 * MIN, (id) => (id === own ? 100 : pre.includes(id) ? 0 : undefined));
+  db.instance.prepare('UPDATE stratum_observation SET with_txs = CASE WHEN pool_id = ? THEN 1 ELSE 0 END').run(own);
+  auto.start(0, () => 0.5);
+  assert.equal(rows('done').length, 5, 'the five count as tested');
+  // In the run, nine in ten are empty too; in the final every pool sends an empty job first.
+  const isEmpty = (id) => pre.includes(id) || (id !== own && id % 10 !== 0);
+  let i = 1;
+  let checked = 0;
+  while (auto.readState().state === 'running' && i < 1000) {
+    const inFinal = Boolean(auto.readState().finalAt);
+    block(i * 10 * MIN, (id) => (id === own ? 100 : isEmpty(id) ? 0 : 50 + (id % 40)));
+    // The ones without: empty on one block in five of the test, so the final's ten tip them over without the freeze.
+    db.instance.prepare(`UPDATE stratum_observation SET with_txs = CASE WHEN pool_id = ? THEN 1 WHEN ? THEN 0 WHEN pool_id % 10 = 0 THEN ? ELSE 0 END WHERE with_txs IS NULL`).run(own, inFinal ? 1 : 0, i % 5 === 0 ? 0 : 1);
+    auto.step(i * 10 * MIN + 1);
+    const finalists = racing().filter((p) => p.id !== own);
+    if (auto.readState().finalAt && finalists.length === auto.FINAL_POOLS) {
+      assert.equal(finalists.filter((p) => !isEmpty(p.id)).length, auto.FINAL_CLEAN, 'five without empty in the final');
+      checked += 1;
+    }
+    i += 1;
+  }
+  assert.ok(checked > 0);
+  const s = auto.status();
+  assert.equal(s.state, 'done');
+  assert.ok(s.fastest.every((p) => p.emptyFirst));
+  assert.equal(s.fastestNoEmpty.length, 5);
+  assert.ok(s.fastestNoEmpty.every((p) => p.finalMs != null), 'all five without empty were in the final');
+});
+
 test('stopped without "Use the top 5", the choice from before the run comes back', () => {
   // R-0312-03: a favourite added by hand stayed switched off, the pools
   // tested stayed in the race.
