@@ -52,7 +52,7 @@ function statusFor(r, trusted) {
   return 'OFFLINE';
 }
 
-function mapRankingRow(now, graceFrom = 0, liveTip = 0) {
+function mapRankingRow(now, liveTip = 0) {
   return (r) => {
     // "Trusted" isn't only what's in our own trusted_peer table - Core
     // itself reports connection_type 'manual' for ANY addnode'd peer,
@@ -137,14 +137,6 @@ function mapRankingRow(now, graceFrom = 0, liveTip = 0) {
       // Protected by hand: Slot Fill must not displace or retire it. Only
       // meaningful on a manual peer; false everywhere else.
       kept: Boolean(r.kept),
-      // Still inside the grace a new slot holder gets before it can be
-      // displaced. Measured from when this peer entered the manual set, which
-      // is what the dashboard has always claimed ("safe for its first 50
-      // blocks") - the rule used to read the peer's LIFETIME block count
-      // instead, so a peer with any history at all was displaceable the
-      // second it was promoted. That is how a peer promoted at 5h43m lost its
-      // slot again ten minutes later on a real node.
-      withinNewManualGrace: r.trustedSince != null && r.trustedSince > graceFrom,
       everManual: Boolean(r.everManual),
       eligible: r.eligible,
       first: r.first,

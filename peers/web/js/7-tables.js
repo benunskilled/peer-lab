@@ -46,8 +46,14 @@
       // A row removed or disconnected a moment ago stands where it was, as
       // it was last shown, saying so (see markLeaving in app.js).
       // Not under a filter: a slim row there would stand outside it.
-      const rows = state.place || state.group ? peers : peers.concat([...lastShown.values()].filter((r) => r.g === g && !peers.some((p) => p.addr === r.p.addr)
-        && dashboard().leaving && dashboard().leaving(r.p.addr)).map((r) => ({ ...r.p, leaving: dashboard().leaving(r.p.addr), leftAt: r.i })));
+      // A row with an action on its way holds its place too (11.12.2026): while
+      // Remove was under way the dashboard's numbers already left the peer
+      // out, the table sorted it five rows down with its panel open, and the
+      // slim row then stood there - the page was moved 300 px to follow it.
+      const held = (p) => dashboard().pending && dashboard().pending(p.addr) && lastShown.has(p.addr) && lastShown.get(p.addr).g === g
+        ? { ...p, held: true, leftAt: lastShown.get(p.addr).i } : p;
+      const rows = (state.place || state.group ? peers : peers.concat([...lastShown.values()].filter((r) => r.g === g && !peers.some((p) => p.addr === r.p.addr)
+        && dashboard().leaving && dashboard().leaving(r.p.addr)).map((r) => ({ ...r.p, leaving: dashboard().leaving(r.p.addr), leftAt: r.i })))).map(held);
       const card = document.createElement("section");
       card.className = "card group-card";
       card.id = "group-" + g;
@@ -188,9 +194,10 @@
     mix.className = "kinds chips";
     // How many are catching up from this node right now, and what they took.
     const syncing = kindPool.filter((p) => p.sync_mb);
+    let sc = null;
     // A chip that would pick every peer of the card picks nothing: left out.
     if (syncing.length && (state.group === SYNCING || (!state.group && syncing.length < kindPool.length))) {
-      const sc = document.createElement("button");
+      sc = document.createElement("button");
       sc.type = "button";
       sc.className = "chip kind-pick syncing" + (state.group === SYNCING ? " on" : "");
       const taken = `${syncing.length} syncing from this node, ${mbText(syncing.reduce((t, p) => t + p.sync_mb, 0))} of blocks taken so far`;
@@ -204,7 +211,6 @@
       ico.textContent = "\u21bb";
       sc.append(ico, si, " syncing");
       sc.addEventListener("click", () => steady(sc, () => setGroup(SYNCING)));
-      mix.appendChild(sc);
     }
     const forked = kindPool.filter(offChain);
     let fc = null;
@@ -223,15 +229,12 @@
     // Only one group here (Outbound and Manual are often all nodes): no chip
     // for it, and its kinds, or their names, show straight away instead.
     const only = kindPool.length ? renderKindMix(mix, kindPool) : null;
-    // Nodes of another chain are nodes too: beside "Nodes", else first.
-    if (fc) {
-      const nodes = mix.querySelector('[data-group="Nodes"]');
-      if (nodes) nodes.after(fc);
-      else {
-        const sync = mix.querySelector(".syncing");
-        if (sync) sync.after(fc); else mix.prepend(fc);
-      }
-    }
+    // "syncing" and "other chain" come and go as such a peer connects or
+    // leaves: at the end of the row, so the kinds before them stay put
+    // (11.12.2026: "other chain" beside "Nodes" moved every chip after it
+    // 22 px each time, several times an hour).
+    if (fc) mix.appendChild(fc);
+    if (sc) mix.appendChild(sc);
     summary.append(h, count);
     if (mix.childElementCount) summary.appendChild(mix);
     card.appendChild(summary);
@@ -263,10 +266,11 @@
       return (x < y ? -1 : x > y ? 1 : 0) * s.dir;
     });
     // A leaving row keeps its place, not where the sort would put it now:
-    // among equals it fell to the end of the group.
-    const back = peers.filter((p) => p.leaving).sort((a, b) => a.leftAt - b.leftAt);
+    // among equals it fell to the end of the group. So does a row with an
+    // action on its way (held).
+    const back = peers.filter((p) => p.leaving || p.held).sort((a, b) => a.leftAt - b.leftAt);
     if (back.length) {
-      const rest = peers.filter((p) => !p.leaving);
+      const rest = peers.filter((p) => !p.leaving && !p.held);
       for (const p of back) rest.splice(Math.min(p.leftAt, rest.length), 0, p);
       peers.splice(0, peers.length, ...rest);
     }
@@ -305,15 +309,16 @@
     return wrap;
   }
 
-  // A row removed or disconnected here comes to stand where its button was
-  // tapped: its open panel closing would otherwise pull what was below up
-  // under the finger, a screen's height on a phone (16.11.2026).
-  // `y`: the scroll position before this drawing. A reader who scrolled
-  // since the tap keeps their own place.
-  function placeLeaving(y) {
+  // A row removed or disconnected here stays where it stood on screen, slim,
+  // and the card with it (11.12.2026: it came to stand where its button was
+  // tapped, and with each removal the card jumped up to 433 px - deleting
+  // several, the reader lost their place). The next row stands right below.
+  // A reader who scrolled by hand since the tap keeps their own place; the
+  // page's own scrolling (scroll anchoring as the panel closes) does not count.
+  function placeLeaving() {
     const pl = dashboard().leavingPlace && dashboard().leavingPlace(false);
     if (!pl) return;
-    if (Math.abs(y - pl.y) > 2) { dashboard().leavingPlace(true); return; }
+    if (dashboard().scrolledSince && dashboard().scrolledSince(pl.at)) { dashboard().leavingPlace(true); return; }
     const tr = [...document.querySelectorAll("#tables tr.leaving")].find((t) => t.dataset.anchor.endsWith(" " + pl.address));
     if (!tr) return;
     dashboard().leavingPlace(true);

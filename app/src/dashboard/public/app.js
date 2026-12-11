@@ -646,11 +646,15 @@ async function refreshPeers() {
   const peers = await api('/api/peers/ranking');
   if (seq !== peerRequestSeq) return;
   // A peer just removed or disconnected is left out until the server no longer
-  // lists it as connected or manual, or the wait is over.
+  // lists it as connected or manual - nor the peer list, which asks Core on
+  // its own clock (11.12.2026: the ranking let go of a removed peer first,
+  // the list still had it, and its row came back for a moment, without its
+  // numbers, five rows further down with its panel open) - or the wait is over.
   const now = Date.now();
   for (const [address, at] of justGone) {
     const row = peers.find((p) => p.address === address);
-    if (now - at > GONE_MS || !row || (!row.live && !row.trusted)) justGone.delete(address);
+    const listed = peerListAddrs && peerListAddrs.has(address);
+    if (now - at > GONE_MS || (!listed && (!row || (!row.live && !row.trusted)))) justGone.delete(address);
   }
   lastPeerRanking = peers;
   rankingByAddress = new Map(peers.map((p) => [p.address, p]));
@@ -721,10 +725,16 @@ window.peerLab = {
   // Its row stays a moment with this word ("Removed"), or null.
   leaving: (address) => (leaving.get(address) || {}).text || null,
   // Its 5 s are over: drawn again in this last moment, it is already gliding.
-  leavingOut: (address) => { const l = leaving.get(address); return Boolean(l && Date.now() - l.at >= LEAVE_MS); },
+  leavingOut: (address) => { const l = leaving.get(address); return Boolean(l && leaveOutAt && l.at <= leaveOutAt); },
+  // The peer list's latest answer, before anything is left out of it.
+  listed: (addrs) => { peerListAddrs = addrs; },
+  // An action on this peer is on its way (Remove, Disconnect, the padlock).
+  pending: (address) => pendingPeers.has(address),
+  // Has the reader scrolled by hand since `t`?
+  scrolledSince: (t) => handScrollAt > t,
   // The place for the slim row, once: `take` says it has been used.
   leavingPlace: (take) => {
-    if (leavingPlace && Date.now() - leavingPlace.at > LEAVE_MS) leavingPlace = null;
+    if (leavingPlace && !leaving.has(leavingPlace.address)) leavingPlace = null;
     const p = leavingPlace;
     if (take) leavingPlace = null;
     return p;
@@ -932,31 +942,81 @@ const GONE_MS = 40000;
 // two seconds after its interval, which /api/status sends (15 s by default).
 let GONE_RECHECK_MS = 17000;
 const justGone = new Map(); // address -> time it was removed or disconnected
+let peerListAddrs = null; // the addresses in the peer list's last answer (listed())
 // The row of a peer removed or disconnected here stays a moment, closed and
 // slim, saying so, then glides out (16.11.2026: the row and its open panel
 // went at once, and on a phone everything below jumped a screen up under the
 // finger). The list keeps the row; this says how long and what it says.
+// Removing several one after another (11.12.2026: "I lose my bearings
+// when I delete many"): the slim rows all stay while the reader is still at
+// work in the tables and glide out together once it has been quiet for
+// LEAVE_MS, so the list does not move between two taps.
 const LEAVE_MS = 5000;
 const GLIDE_MS = 400;
 const leaving = new Map(); // address -> { at, text }
-// Where on screen the button was tapped: the slim row comes to stand there,
-// so the panel closing does not pull what was below up under the finger.
+let leaveBusyAt = 0; // the last tap in the tables while rows are leaving
+let leaveOutAt = 0; // when the slim rows started gliding out, or 0
+let leaveTimer = null; // waits for the quiet
+let glideTimer = null; // ends a glide; never cut short by a new removal (review)
+// Where the row stood on screen: the slim row comes to stand there, so the
+// card keeps its place and the next row stands right below (11.12.2026: it
+// came to stand at the tapped button instead, and the card jumped up to
+// 433 px with every removal).
 let leavingPlace = null; // { address, top, at }
-function markLeaving(address, text, top) {
+function leaveWhenQuiet() {
+  clearTimeout(leaveTimer);
+  const wait = leaveBusyAt + LEAVE_MS - Date.now();
+  if (wait > 0) { leaveTimer = setTimeout(leaveWhenQuiet, wait); return; }
+  if (glideTimer) return; // one glide at a time; it calls back when done
+  const out = Date.now();
+  leaveOutAt = out;
+  for (const tr of document.querySelectorAll('#tables tr.leaving')) tr.classList.add('out');
+  glideTimer = setTimeout(() => {
+    glideTimer = null;
+    for (const [address, l] of leaving) if (l.at <= out) leaving.delete(address);
+    leaveOutAt = 0;
+    window.dispatchEvent(new Event('peerlab:ranking'));
+    // A removal during the glide waits for its own quiet.
+    if (leaving.size) leaveWhenQuiet();
+  }, GLIDE_MS);
+}
+// `since`: when the button was pressed - a reader who scrolled by hand while
+// the request was on its way keeps their own place (review).
+function markLeaving(address, text, top, since = Date.now()) {
   const at = Date.now();
   leaving.set(address, { at, text });
-  leavingPlace = typeof top === 'number' ? { address, top, at, y: window.scrollY } : null;
+  leaveBusyAt = at;
+  leavingPlace = typeof top === 'number' ? { address, top, at: since, y: window.scrollY } : null;
   window.dispatchEvent(new Event('peerlab:ranking'));
-  setTimeout(() => {
-    for (const tr of document.querySelectorAll('#tables tr.leaving')) {
-      if (tr.dataset.anchor && tr.dataset.anchor.endsWith(' ' + address)) tr.classList.add('out');
-    }
-  }, LEAVE_MS);
-  setTimeout(() => {
-    if (leaving.get(address) && leaving.get(address).at === at) leaving.delete(address);
-    window.dispatchEvent(new Event('peerlab:ranking'));
-  }, LEAVE_MS + GLIDE_MS);
+  leaveWhenQuiet();
 }
+document.addEventListener('pointerdown', (e) => {
+  if (leaving.size && !leaveOutAt && e.target.closest && e.target.closest('#tables')) leaveBusyAt = Date.now();
+}, true);
+// The top of the peer's own row on screen, not of its open panel - and if
+// the reader scrolled down its panel to the button, so the row is above the
+// screen, the top of the screen: the next row then shows right below it,
+// in the same place for every removal.
+const LEAVE_TOP_MIN = 72;
+function rowTop(address) {
+  const tr = [...document.querySelectorAll('#tables tr[data-anchor]')].find((t) => t.dataset.anchor.endsWith(' ' + address));
+  return tr ? Math.max(tr.getBoundingClientRect().top, LEAVE_TOP_MIN) : undefined;
+}
+// The last time the reader scrolled by hand: the slim row is put in its
+// place only if they have not since. The page's own scrolling (a browser's
+// scroll anchoring, a panel closing) is not the reader's.
+// Also the glide after a flick on a phone (no touchmove any more) and
+// dragging the scrollbar (review).
+let handScrollAt = 0;
+let flickEndAt = 0;
+let flicked = false;
+let barDrag = false;
+for (const ev of ['wheel', 'touchmove']) window.addEventListener(ev, () => { handScrollAt = Date.now(); if (ev === 'touchmove') flicked = true; }, { passive: true });
+window.addEventListener('touchend', () => { if (flicked) flickEndAt = Date.now(); flicked = false; }, { passive: true });
+window.addEventListener('pointerdown', (e) => { if (e.target === document.documentElement) barDrag = true; }, true);
+window.addEventListener('pointerup', () => { barDrag = false; }, true);
+window.addEventListener('scroll', () => { if (barDrag || Date.now() - flickEndAt < 1500) handScrollAt = Date.now(); }, { passive: true });
+window.addEventListener('keydown', (e) => { if (/^(Arrow(Up|Down)|Page(Up|Down)|Home|End| )$/.test(e.key)) handScrollAt = Date.now(); });
 const recheckGone = () => setTimeout(() => refreshPeers().catch(() => {}), GONE_RECHECK_MS);
 
 // A counter, not a flag. A boolean only covered the time the POST was in
@@ -1622,6 +1682,7 @@ function putHtml(el, html) {
 // growing 718 -> 880 px pushed Traffic down step by step (02.12.2026,
 // Safari 26.6). There, the part of the page the reader is at is held where it
 // is on screen, the way Chrome and Firefox do it themselves.
+const LIVE_CARDS = '#slot-fill';
 (function holdReaderPlace() {
   if (!window.ResizeObserver || (window.CSS && CSS.supports('overflow-anchor', 'auto'))) return;
   const shown = (el) => !el.hidden && el.offsetParent !== null;
@@ -1657,7 +1718,11 @@ function putHtml(el, html) {
   let scrolled = 0; // window.scrollY when the tops in chain were taken
   const pick = () => {
     chain = [];
-    let el = firstOnScreen([...document.querySelectorAll('main > section, main > #tables')]);
+    // Not Slot Fill (11.12.2026): its log gains and loses rows every few
+    // minutes, and held by its last lines the card below moved with it
+    // (336 px in Safari 26). The card after it is held instead; style.css
+    // keeps Chrome's own anchoring off it the same way.
+    let el = firstOnScreen([...document.querySelectorAll('main > section, main > #tables')].filter((s) => !s.matches(LIVE_CARDS)));
     while (el && chain.length < 10) {
       chain.push({ el, at: el.parentElement ? [...el.parentElement.children].indexOf(el) : -1 });
       if (el.id === 'tables' || el.tagName === 'TR' || el.tagName === 'svg') break;
@@ -2811,8 +2876,7 @@ document.body.addEventListener('click', async (e) => {
     pendingPeers.add(address);
   }
   const originalLabel = btn.textContent;
-  // Where the button stands when the answer comes (the reader may have scrolled meanwhile).
-  const tapTop = () => (btn.isConnected && btn.getBoundingClientRect().height ? btn.getBoundingClientRect().top : undefined);
+  const actionAt = Date.now();
   if (isPeerOrPoolAction) {
     btn.disabled = true;
     // The lock is an icon, not a label - replacing its text with an ellipsis
@@ -2855,7 +2919,7 @@ document.body.addEventListener('click', async (e) => {
     if (action === 'untrust') {
       await api('/api/peers/untrust', { method: 'POST', body: JSON.stringify({ address }) });
       justGone.set(address, Date.now());
-      markLeaving(address, 'Removed', tapTop());
+      markLeaving(address, 'Removed', rowTop(address), actionAt);
       recheckGone();
       showToast(`Removed ${address} as manual peer and disconnected it.`, 'success');
     }
@@ -2863,7 +2927,7 @@ document.body.addEventListener('click', async (e) => {
       await api('/api/peers/disconnect', { method: 'POST', body: JSON.stringify({ address }) });
       // A manual peer stays manual and Core dials it again, so only a non-manual one leaves the tables.
       const was = (lastPeerRanking || []).find((p) => p.address === address);
-      if (!was || !was.trusted) { justGone.set(address, Date.now()); markLeaving(address, 'Disconnected', tapTop()); }
+      if (!was || !was.trusted) { justGone.set(address, Date.now()); markLeaving(address, 'Disconnected', rowTop(address), actionAt); }
       recheckGone();
       showToast(`Disconnected ${address}.`, 'success');
     }

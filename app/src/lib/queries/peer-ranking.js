@@ -21,27 +21,6 @@ const { mapRankingRow } = require('./ranking-row');
 let peerRankingStmt = null;
 let liveTipStmt = null;
 
-/**
- * When the new-slot-holder grace period starts: the moment the block
- * `newManualGraceBlocks` back was detected. A manual peer added after that has
- * not yet been through its grace.
- *
- * Counted in blocks rather than measured in hours because the thing being
- * granted is a fair sample, and a sample is blocks. Read as one row - the Nth
- * newest race - rather than counted per peer, which would be a scan of the
- * whole race table for every row of the ranking.
- *
- * Zero when the node has not seen that many blocks at all: nobody can have
- * been through a grace that has not elapsed, so everything with a start date
- * is still inside it.
- */
-function newManualGraceStartedAt() {
-  const row = db.instance
-    .prepare(`SELECT detected_at AS at FROM relay_race ORDER BY detected_at DESC, id DESC LIMIT 1 OFFSET ?`)
-    .get(Math.max(0, config.newManualGraceBlocks - 1));
-  return row ? row.at : 0;
-}
-
 // The slot fill's candidates on trial: a list, or one object as versions
 // with one trial at a time stored it.
 function slotFillTrialAddresses() {
@@ -116,10 +95,9 @@ function peerRanking() {
     liveTipStmt = db.instance.prepare(
       'SELECT MAX(synced_headers) AS tip FROM peer_session INDEXED BY idx_peer_session_live WHERE ended_at IS NULL');
   }
-  const graceFrom = newManualGraceStartedAt();
   const liveTip = liveTipStmt.get()?.tip || 0;
   const raw = peerRankingStmt.all();
-  const rows = raw.map(mapRankingRow(now, graceFrom, liveTip));
+  const rows = raw.map(mapRankingRow(now, liveTip));
   addIpTotals(raw, rows);
 
   // The manual peers the slot fill has on trial (peer-rotation/fill.js): in

@@ -42,7 +42,6 @@ On Umbrel, the dashboard is available at `<your-umbrel>:8797`. The default `8788
 | Variable | Purpose | Default |
 |---|---|---|
 | `MAX_MANUAL_PEERS` | Maximum size of the saved manual selection; allowed range: 1–8 | `8` |
-| `NEW_MANUAL_PEER_GRACE_BLOCKS` | Blocks a new manual peer is safe from being replaced by a peer added by hand | `50` |
 | `MANUAL_PER_REGION` | Outbound connections, Core's own included, below which a region (continent, Tor, I2P) counts as missing and may be filled from Core's "new" table | `1` |
 | `PEER_POLL_INTERVAL_MS` | Peer-profiler session poll interval | `15000` |
 

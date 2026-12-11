@@ -174,6 +174,10 @@
       const r = await fetch(BASE + "api/peers" + (wantBlock ? "?block=" + wantBlock : ""), { cache: "no-store" });
       if (!r.ok) throw new Error("HTTP " + r.status);
       state.data = await r.json();
+      // The dashboard keeps a removed peer out until this list lets go of it
+      // too: told here, from the answer itself, before render() leaves out
+      // what was just removed (review 11.12.2026).
+      if (window.peerLab && window.peerLab.listed) window.peerLab.listed(new Set(state.data.peers.map((p) => p.addr)));
       state.receivedAt = Date.now();
       markArrivals(state.data.peers);
       next = state.data.next_in || state.data.interval || 10;

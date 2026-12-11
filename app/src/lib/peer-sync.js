@@ -5,7 +5,6 @@ const rpc = require('./rpc');
 const config = require('./config');
 const queries = require('./queries');
 const { hostFromAddress, addressKey } = require('./address');
-const { evictableTrusted } = require('./peer-rotation/rules');
 const spread = require('./peer-rotation/spread');
 const { logAction } = require('./peer-rotation/log');
 const logger = require('./logger').make('peer-sync');
@@ -507,16 +506,19 @@ async function addTrustedPeer(address, label, options = {}) {
       if (!evictToFit) {
         return { ok: false, count, max: config.maxManualPeers, error: `all ${config.maxManualPeers} manual slots are taken` };
       }
-      // Only a peer Slot Fill itself could displace: not one with the
-      // padlock, not one still inside its new-slot grace. Typing an address in
-      // used to take the weakest of all eight, a protected one included - the
-      // one thing the padlock promises cannot happen. Of those, the one the
-      // spread misses least (spread.leastMissed).
+      // Never one with the padlock: typing an address in used to take the
+      // weakest of all eight, a protected one included - the one thing the
+      // padlock promises cannot happen. Any other may go, one Slot Fill has
+      // just added too (11.12.2026: a new-slot grace held those, and with
+      // Slot Fill busy all eight were inside it, so an address typed in was
+      // refused with no padlock anywhere - typing one in is a person's choice
+      // and comes first; the grace guarded nothing else and is gone). Of
+      // those, the one the spread misses least (spread.leastMissed).
       const ranking = queries.peerRanking();
       const trusted = ranking.filter((p) => p.trusted);
       toEvict = spread.leastMissed(
         { address },
-        evictableTrusted(trusted).filter((p) => p.address !== address),
+        trusted.filter((p) => !p.kept && p.address !== address),
         trusted,
         ranking,
         queries.weakestTrustedPeer,
@@ -526,7 +528,7 @@ async function addTrustedPeer(address, label, options = {}) {
           ok: false,
           count,
           max: config.maxManualPeers,
-          error: `all ${config.maxManualPeers} manual slots are taken by protected or newly added peers - release one with its padlock first`,
+          error: `all ${config.maxManualPeers} manual slots are locked - release one with its padlock first`,
         };
       }
     }
