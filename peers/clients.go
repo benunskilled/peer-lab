@@ -197,6 +197,16 @@ var clients = []client{
 	// NODE_NETWORK alone, and hands found blocks to its node by RPC.
 	// Source: zone117x/node-stratum-pool lib/peer.js L63 @d1e71da (checked 2026-12-10)
 	{re: regexp.MustCompile(`^/node-stratum/`), kind: "Pool node", text: "node-stratum-pool, Node.js mining pool software listening for new blocks", label: "node-stratum-pool"},
+	// Eloipool (luke-jr), the pool server Eligius ran: its Bitcoin connection
+	// says /BitcoinNode:0.1/ with Eloipool:0.1/ added.
+	// Source: luke-jr/eloipool bitcoin/node.py L148 @d488480 (checked 2026-12-11)
+	// Source: luke-jr/eloipool eloipool.py L86 @d488480 (checked 2026-12-11)
+	{re: regexp.MustCompile(`(?i)^/BitcoinNode:[^/]*/Eloipool:`), kind: "Pool node", text: "Eloipool, the mining pool server Eligius ran: its own Bitcoin connection", label: "Eloipool"},
+	// ViaBTC's bitpeer before it said /Satoshi:0.19.0.1/ (pools.go): seen with
+	// protocol 70012 (2016) and 70015 (2018) in Core logs (the 2018 one in
+	// bitcoin/bitcoin issue #12291), and in a public tally of user agents.
+	// Source: basvandorst/where-is-satoshi data/reddit/mb300sd.txt L415 @0b579f4 (checked 2026-12-11)
+	{re: regexp.MustCompile(`(?i)^/ViaBTC:bitpeer`), kind: "Pool node", text: "ViaBTC's own relay software (bitpeer), in an old version that still gave its name", label: "ViaBTC's relay (bitpeer)"},
 	// BitcoinRocks uses RocksDB and compressed block storage, retaining
 	// Bitcoin consensus (UA_NAME and CMakeLists.txt in BitcoinRocks-Core/BitcoinRocks).
 
@@ -658,7 +668,10 @@ var clients = []client{
 	// Source: TheBlueMatt/RelayNode c++/client.cpp L23 @c50d812 (checked 2026-11-24)
 	// Source: TheBlueMatt/RelayNode c++/server.cpp L16 @c50d812 (checked 2026-11-24)
 	// Source: TheBlueMatt/RelayNode c++/bitcoindterminator.cpp L17 @c50d812 (checked 2026-11-24)
-	{re: regexp.MustCompile(`^/RelayNetwork(Client|Server|Terminator):`), text: "Matt Corallo's old Relay Network, which ran until 2017", label: "Old Relay Network"},
+	// Source: TheBlueMatt/RelayNode c++/p2poutbound.cpp L21 @c50d812 (checked 2026-12-11)
+	{re: regexp.MustCompile(`^/RelayNetwork(Client|Server|Terminator|Outbound)[:/]`), text: "Matt Corallo's old Relay Network, which ran until 2017", label: "Old Relay Network"},
+	// Source: TheBlueMatt/RelayNode c++/p2p-bent-pipe.cpp L14 @c50d812 (checked 2026-12-11)
+	{re: regexp.MustCompile(`^/FIBRENetworkPipe:`), text: "A bridge into FIBRE, Matt Corallo's fast block relay network (until 2017)", label: "FIBRE pipe (old)"},
 	{re: regexp.MustCompile(`^/Cornell-Falcon-Network:`), text: "Named like Falcon, Cornell's block relay network from 2016", label: "Named like Falcon"},
 	// Before NBitcoin, whose name is inside "OpenBitcoin".
 	// USER_AGENT = '/OpenBitcoin-crawler:0.1/' (crawl.mjs in openbitcoincom/node-crawler).
