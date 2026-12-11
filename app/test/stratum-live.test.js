@@ -33,7 +33,8 @@ test.before(() => {
 
 test.after(async () => {
   await race.finalizeAllRaces();
-  fs.rmSync(tmpDir, { recursive: true, force: true });
+  // The live file may still be written as the folder goes: try again (CI, 11.12.2026: ENOTEMPTY).
+  fs.rmSync(tmpDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
 });
 
 test('each pool shows up in the live file as its job arrives, before the race is written', async () => {
