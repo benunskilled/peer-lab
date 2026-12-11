@@ -896,10 +896,11 @@ var clients = []client{
 	// the TypeScript library Blueberry's transport was ported from.
 	// Source: GladosBlueWallet/bip324 examples/signet-getaddr.ts L32 @8abbc6d (checked 2026-11-24)
 	{re: regexp.MustCompile(`^/bip324-ts:`), text: "bip324-ts, a TypeScript library for encrypted v2 connections (its example code)", label: "bip324-ts library"},
-	// dsn.kastel.kit.edu/bitcoin, the DSN group at KIT: the page says it
-	// measures the network for research, but names no user agent. The domain
-	// in the name points there. Settled on "Probably" (2026-11-25): do not reword.
-	{re: regexp.MustCompile(`(?i)^/dsn\.[a-z]+\.kit\.edu/`), text: "Probably KIT Karlsruhe's Bitcoin network monitoring", label: "Probably KIT monitoring", name: "KIT"},
+	// dsn.kastel.kit.edu/bitcoin, the DSN group at KIT: its page names no user
+	// agent ("Probably" until 2026-12-11); the bnoc entity added 2026-12-10
+	// names both, so it is said plainly now.
+	// Source: bitcoin-noc/network-entities entities/kit-dsn.toml L5 @7a06313 (checked 2026-12-11)
+	{re: regexp.MustCompile(`(?i)^/dsn\.[a-z]+\.kit\.edu/`), text: "KIT Karlsruhe's Bitcoin network monitoring", label: "KIT monitoring", name: "KIT"},
 	// app/network/scanner.py in DogukanBaysal/DaeConn. The other two only from
 	// 0xB10C's list of 15.05.2023, what he saw, not their code (entities.toml
 	// in bitcoin-noc/network-entities, formerly banlist): "Names".
