@@ -620,6 +620,33 @@ test('the final: the fastest fifteen race again on the same blocks, and that dec
   assert.ok(racing().some((p) => p.id === star));
 });
 
+test('the final holds five without an empty job first, so "Without empty" is measured on its blocks too (11.12.2026)', () => {
+  reset();
+  const own = addPool('GoBrrr', 'gobrrr', 3333);
+  auto.start(0, () => 0.5);
+  // Nine pools in ten send an empty job first and are fastest; the rest come 50+ ms later.
+  const isEmpty = (id) => id !== own && id % 10 !== 0;
+  const mark = () => db.instance.prepare(`UPDATE stratum_observation SET with_txs = CASE WHEN pool_id = ? OR pool_id % 10 = 0 THEN 1 ELSE 0 END WHERE with_txs IS NULL`).run(own);
+  let i = 1;
+  while (auto.readState().state === 'running' && i < 1000) {
+    block(i * 10 * MIN, (id) => (id === own ? 100 : isEmpty(id) ? 0 : 50 + (id % 40)));
+    mark();
+    auto.step(i * 10 * MIN + 1);
+    if (auto.readState().finalAt && i < 1000) {
+      const finalists = racing().filter((p) => p.id !== own);
+      if (finalists.length === auto.FINAL_POOLS) {
+        assert.equal(finalists.filter((p) => !isEmpty(p.id)).length, auto.FINAL_CLEAN, 'five without empty in the final');
+      }
+    }
+    i += 1;
+  }
+  const s = auto.status();
+  assert.equal(s.state, 'done');
+  assert.equal(s.fastest.filter((p) => p.emptyFirst).length, 5, 'the fastest five are all empty');
+  assert.equal(s.fastestNoEmpty.length, 5);
+  assert.ok(s.fastestNoEmpty.every((p) => !p.emptyFirst && p.finalMs != null), 'all five without empty were in the final');
+});
+
 test('stopped without "Use the top 5", the choice from before the run comes back', () => {
   // R-0312-03: a favourite added by hand stayed switched off, the pools
   // tested stayed in the race.

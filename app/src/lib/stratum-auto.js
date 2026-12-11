@@ -53,6 +53,9 @@ const SCREEN_BLOCKS = 10;
 // all on the same blocks, and that decides their order. As many blocks as
 // each had alone.
 const FINAL_POOLS = 15;
+// Finalists without an empty job first, at least (11.12.2026): "Without
+// empty" then has its five from the final too, measured on the same blocks.
+const FINAL_CLEAN = 5;
 const FINAL_BLOCKS = SCREEN_BLOCKS;
 const EVEN_MS = 50;
 // A pool just switched in needs a moment to connect and get its first job;
@@ -636,7 +639,7 @@ function finalBlocks(s, now) {
 // two make no final. Returns whether it started.
 function startFinal(s, now) {
   const n = Math.min(FINAL_POOLS, placesOf(s));
-  const picks = n >= 2 ? fastest(n) : [];
+  const picks = n >= 2 ? withClean(fastest(n), n, emptyFirstIds(s)) : [];
   if (picks.length < 2) return false;
   for (const f of picks) {
     const entry = catalog.find(f.host, f.port);
@@ -650,6 +653,26 @@ function startFinal(s, now) {
   }
   writeState({ ...s, finalAt: now });
   return true;
+}
+
+// The fastest n, but with FINAL_CLEAN of them (or as many as there are)
+// without an empty job first: the next such pools take the places of the
+// slowest empty ones (11.12.2026).
+function withClean(picks, n, empty) {
+  const isEmpty = (p) => p.pool_id != null && empty.has(p.pool_id);
+  const want = Math.min(FINAL_CLEAN, n);
+  const clean = picks.filter((p) => !isEmpty(p)).length;
+  if (clean >= want) return picks;
+  const key = (p) => `${String(p.host).toLowerCase()}:${p.port}`;
+  const inPicks = new Set(picks.map(key));
+  const extra = fastest(want, empty).filter((p) => !inPicks.has(key(p))).slice(0, want - clean);
+  if (!extra.length) return picks;
+  const out = picks.slice();
+  let drop = extra.length - (n - out.length);
+  for (let i = out.length - 1; i >= 0 && drop > 0; i -= 1) {
+    if (isEmpty(out[i])) { out.splice(i, 1); drop -= 1; }
+  }
+  return [...out, ...extra];
 }
 
 // Behind the first in the final: the same rule as the test blocks, over the
@@ -894,5 +917,5 @@ function statusNow() {
 module.exports = {
   KINDS, CORE_RECENT_MS, start, stop, step, status, locked, preview, isLocalHost, queueOrder, continentOf, readState,
   PROBES, SCREEN_BLOCKS, GRACE_MS, BLOCK_MS, META_KEY, MIN_REPORTS, UNRACED_AFTER_MS, estimateMs, markListening,
-  FINAL_POOLS, FINAL_BLOCKS,
+  FINAL_POOLS, FINAL_CLEAN, FINAL_BLOCKS,
 };
