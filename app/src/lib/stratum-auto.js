@@ -342,6 +342,15 @@ const byScore = (a, b) => (a.scoreMs ?? Infinity) - (b.scoreMs ?? Infinity);
  * Who the run would start with: the local pools, the listed pools racing
  * now that already have their 10 blocks, and the queue.
  */
+// An empty job first on most of these blocks it answered (11.12.2026).
+function emptyOn(poolId, races) {
+  if (!races.length) return false;
+  const seen = db.instance.prepare(`SELECT with_txs AS tx FROM stratum_observation
+      WHERE pool_id = ? AND latency_ms IS NOT NULL AND with_txs IS NOT NULL AND race_id IN (${races.map(() => '?').join(',')})`)
+    .all(poolId, ...races.map((r) => r.id));
+  return seen.filter((o) => o.tx === 0).length * 2 > seen.length;
+}
+
 function plan(kind = 'all') {
   const rows = chosenRows();
   const own = rows.filter((r) => isLocalHost(r.host));
@@ -369,7 +378,7 @@ function plan(kind = 'all') {
     if (mine.length < SCREEN_BLOCKS || !mine.every((race) => race.ms.has(r.id))) continue;
     done.add(k);
     tested.push({ row: r, entry: e, ...statsOn(r.id, mine), ...vsOwnOn(r.id, ownId, mine),
-      firstMs: behindFirstOn(r.id, mine), firsts: firstsOn(r.id, mine) });
+      firstMs: behindFirstOn(r.id, mine), firsts: firstsOn(r.id, mine), empty: emptyOn(r.id, mine) });
   }
   const queue = catalog.all().filter((p) => ofKind(kind)(p) && !done.has(`${p.host}:${p.port}`));
   const places = Math.min(PROBES, MAX_RACING - own.length);
@@ -460,7 +469,9 @@ function start(now = Date.now(), random = Math.random, kind = 'all') {
     const out = db.instance.prepare('UPDATE stratum_pool SET chosen = 0, enabled = 0 WHERE id = ?');
     for (const r of p.publicRows) out.run(r.id);
     for (const r of p.own) db.instance.prepare('UPDATE stratum_pool SET enabled = 1 WHERE id = ?').run(r.id);
-    writeState({ state: 'running', startedAt: now, ownId: p.ownId, kind, places: p.places, before });
+    const preKey = (t) => `${String(t.entry.host).toLowerCase()}:${t.entry.port}`;
+    writeState({ state: 'running', startedAt: now, ownId: p.ownId, kind, places: p.places, before,
+      preTested: p.tested.map(preKey), preEmpty: p.tested.filter((t) => t.empty).map(preKey) });
     fill(now, p.places);
     return true;
   }).immediate();
@@ -489,22 +500,28 @@ function fastest(n, skip = null) {
 // the run's test blocks: up to the final (11.12.2026, review: one that turned
 // "empty" only in the final left "Without empty" a finalist short), or to
 // the end with no final - a finished report does not change (R-1012-03).
-// A pool taken over as already tested has its blocks from before the run:
-// its last SCREEN_BLOCKS answers then (review: counted as without, it filled
-// the final's places for those).
+// A pool taken over as already tested is judged once, at the start, on the
+// blocks it was taken over on (s.preTested, s.preEmpty by host:port; review:
+// counted as without, it filled the final's places for those; a block caught
+// as the run began must not decide it).
 function emptyFirstIds(s) {
   const until = s.finalAt || s.finishedAt || Number.MAX_SAFE_INTEGER;
-  const out = new Set(db.instance.prepare(`SELECT pool_id AS id FROM stratum_observation
+  const key = (h, p) => `${String(h).toLowerCase()}:${p}`;
+  const preTested = new Set(s.preTested || []);
+  const preEmpty = new Set(s.preEmpty || []);
+  const pre = new Set();
+  const out = new Set();
+  for (const r of db.instance.prepare(`SELECT host, port, pool_id AS id FROM stratum_auto_pool WHERE pool_id IS NOT NULL`).all()) {
+    const k = key(r.host, r.port);
+    if (preTested.has(k)) pre.add(r.id);
+    if (preEmpty.has(k)) out.add(r.id);
+  }
+  for (const { id } of db.instance.prepare(`SELECT pool_id AS id FROM stratum_observation
       WHERE race_id IN (SELECT id FROM stratum_race WHERE created_at >= ? AND created_at <= ?) GROUP BY pool_id
       HAVING SUM(CASE WHEN with_txs = 0 AND latency_ms IS NOT NULL THEN 1 ELSE 0 END) * 2
         > SUM(CASE WHEN with_txs IS NOT NULL AND latency_ms IS NOT NULL THEN 1 ELSE 0 END)`)
-    .all(s.startedAt || 0, until).map((r) => r.id));
-  const before = db.instance.prepare(`SELECT o.with_txs AS tx FROM stratum_observation o JOIN stratum_race r ON r.id = o.race_id
-      WHERE o.pool_id = ? AND r.created_at < ? AND o.latency_ms IS NOT NULL AND o.with_txs IS NOT NULL
-      ORDER BY r.created_at DESC LIMIT ?`);
-  for (const { id } of db.instance.prepare(`SELECT pool_id AS id FROM stratum_auto_pool WHERE status IN ('done', 'final') AND joined_at IS NULL AND pool_id IS NOT NULL`).all()) {
-    const seen = before.all(id, s.startedAt || 0, SCREEN_BLOCKS);
-    if (seen.length && seen.filter((o) => o.tx === 0).length * 2 > seen.length) out.add(id);
+    .all(s.startedAt || 0, until)) {
+    if (!pre.has(id)) out.add(id);
   }
   return out;
 }
