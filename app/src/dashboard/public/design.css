@@ -195,3 +195,22 @@ main { gap: 14px; }
   .auto-fee > .fee-tiles { grid-column: 1; margin: 10px 0 8px; }
   .auto-fee > .fee-tiles + p.hint { grid-column: 2; margin: 0; padding-left: 24px; border-left: 1px solid var(--border); }
 }
+/* the fee card on its own (11.12.2026): the same line on top, and in the
+   fold the table with its explanations beside it, not under it */
+#fee-advice { container-name: feeadvice; }
+.fee-one + .fee-one { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--border); }
+@container feeadvice (min-width: 900px) {
+  .fee-one { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 28px; align-items: center; }
+  .fee-one > * { grid-column: 1 / -1; }
+  .fee-one > .fee-tiles { grid-column: 1; margin: 10px 0 8px; }
+  .fee-one > .fee-tiles + p.hint { grid-column: 2; margin: 0; padding-left: 24px; border-left: 1px solid var(--border); }
+  .fee-one .fee-body { display: grid; grid-template-columns: max-content minmax(0, 1fr); column-gap: 40px; align-items: start; }
+  /* its own size, not the cell's: the table is a container for phones */
+  .fee-one .fee-body > .fee-table { grid-column: 1; grid-row: 1 / span 6; margin-top: 6px; container-type: normal; }
+  .fee-one .fee-body > p { grid-column: 2; }
+}
+@container autocard (min-width: 1000px) {
+  .auto-fee .fee-body { display: grid; grid-template-columns: max-content minmax(0, 1fr); column-gap: 40px; align-items: start; }
+  .auto-fee .fee-body > .fee-table { grid-column: 1; grid-row: 1 / span 6; margin-top: 6px; container-type: normal; }
+  .auto-fee .fee-body > p { grid-column: 2; }
+}

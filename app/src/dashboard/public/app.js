@@ -1476,7 +1476,7 @@ function feeNumbersHtml(a, more = '') {
   const lo = Math.min(...ms);
   const hi = Math.max(...ms);
   const sooner = !ms.length ? '' : hl(lo === hi ? `${n(lo)} ms` : `${n(lo)}–${n(hi)} ms`);
-  return `<details class="fee-numbers" data-pool="${escapeHtml(String(a.id))}"${feeNumbersOpen.has(String(a.id)) ? ' open' : ''}><summary>Show the numbers</summary>
+  return `<details class="fee-numbers" data-pool="${escapeHtml(String(a.id))}"${feeNumbersOpen.has(String(a.id)) ? ' open' : ''}><summary>Show the numbers</summary><div class="fee-body">
     ${more}
     ${has ? `<div class="fee-table"><table>
       <thead><tr><th>Min fee<br><span class="unit">sat/vB</span></th><th>Tx</th><th>Fees<br><span class="unit">sat</span></th><th class="fee-x">Sooner<br><span class="unit">ms</span></th><th class="fee-x">Left out<br><span class="unit">sat</span></th><th class="fee-x">Worth<br><span class="unit">sat</span></th><th>Avg. gain<br><span class="unit">sat</span></th></tr></thead>
@@ -1484,7 +1484,7 @@ function feeNumbersHtml(a, more = '') {
     </table></div>
     <p class="hint">Per block found, on average over the last ${hl(n(a.blocks))} blocks. <span class="fee-sooner">The job comes ${sooner} sooner at every rate above now. </span>Avg. gain: what the better chance at a block is worth over many blocks, less the fees left out. A single block you find just earns the fees in the Fees column. The times are estimated from the template sizes seen here (${hl(n(a.smallest))} to ${hl(n(a.largest))} transactions).</p>
     <p class="hint">Each second your miner works on an old block costs on average about ${hl(`${n(a.secondSats)} sat`)} (1/600 of the block reward plus fees).</p>` : ''}
-  </details>`;
+  </div></details>`;
 }
 // Under every state: a node whose own setting is already high never sees the
 // cheaper transactions, so the advice can only look upward (03.12.2026).
@@ -1536,7 +1536,8 @@ function feeAdviceInReport() {
 function renderFeeAdvice(list) {
   feeAdviceList = list;
   const shown = feeAdviceInReport();
-  const html = list.filter((a) => a !== shown).map(feeAdviceHtml).join('');
+  // One block per pool app: on a wide card each lays out on its own (11.12.2026).
+  const html = list.filter((a) => a !== shown).map((a) => `<div class="fee-one">${feeAdviceHtml(a)}</div>`).join('');
   document.getElementById('fee-advice').hidden = !html;
   setHtml('fee-advice', html);
 }

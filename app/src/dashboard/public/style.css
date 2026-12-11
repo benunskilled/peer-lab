@@ -1697,7 +1697,7 @@ details.card.panel summary::before { margin: 0 2px 0 1px; width: 6px; height: 6p
    one line. */
 .fee-advice { container-type: inline-size; }
 @container (max-width: 250px) { .fee-tiles { grid-template-columns: minmax(0, 1fr); } }
-.fee-numbers > p { margin-top: 6px; }
+.fee-numbers > p, .fee-body > p { margin-top: 6px; }
 /* The numbers behind it, folded (03.12.2026). */
 .fee-numbers { margin-top: 8px; }
 .fee-numbers summary { cursor: pointer; font-weight: 600; width: fit-content; }
