@@ -62,8 +62,10 @@
         // "take blocks from you first": your node pushes to them unasked,
         // whoever else is faster.
         const fed = peers.filter((p) => p.hb_from).length;
-        spread.textContent = spreadText(peers) + (g === "manual" ? " \u00b7 " + dashboard().manualSummary() : "")
-          + (fed ? " \u00b7 \ud83d\udce1 " + fed + (fed === 1 ? " gets" : " get") + " new blocks from you unasked" : "");
+        // How spread the connections are now: a manual peer that is away
+        // holds its slot but is not counted here (11.12.2026).
+        spread.textContent = [spreadText(peers.filter((p) => !p.offline)), g === "manual" ? dashboard().manualSummary() : "",
+          fed ? "\ud83d\udce1 " + fed + (fed === 1 ? " gets" : " get") + " new blocks from you unasked" : ""].filter(Boolean).join(" \u00b7 ");
         card.appendChild(spread);
       }
 
