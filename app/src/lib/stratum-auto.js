@@ -437,8 +437,11 @@ function start(now = Date.now(), random = Math.random, kind = 'all') {
       err.code = 'NO_PLACES';
       throw err;
     }
+    // None yet - a fresh install before its first block (11.12.2026): it may
+    // start, the run waits for the next block anyway and says "Waiting for
+    // Core" if none comes. Blocks that stopped coming are what stops it.
     const core = lastCoreAt();
-    if (core == null || now - core > CORE_RECENT_MS) {
+    if (core != null && now - core > CORE_RECENT_MS) {
       const err = new Error('Core has not announced a block to Peer Lab lately (ZMQ hashblock) - the test is timed on it');
       err.code = 'NO_CORE';
       throw err;

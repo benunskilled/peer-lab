@@ -281,7 +281,9 @@ test('a run of solo or shared pools tests only those; many local pools leave few
 
 test('review: no Core announcements, ranking behind the first job, "Use the top 5" within twenty', async () => {
   reset();
+  // Core's last announcement long ago (none at all may start, 11.12.2026).
   db.instance.prepare('DELETE FROM relay_race').run();
+  db.instance.prepare(`INSERT INTO relay_race (block_hash, detected_at) VALUES ('old', ?)`).run(Date.now() - auto.CORE_RECENT_MS - 60_000);
   addPool('GoBrrr', 'gobrrr', 3333);
   assert.throws(() => auto.start(Date.now(), () => 0.5), /Core has not announced/);
   toggle.setEnabled(true);
@@ -679,6 +681,17 @@ test('pools tested before the run count as empty by their own blocks, and empty 
   assert.ok(s.fastest.every((p) => p.emptyFirst));
   assert.equal(s.fastestNoEmpty.length, 5);
   assert.ok(s.fastestNoEmpty.every((p) => p.finalMs != null), 'all five without empty were in the final');
+});
+
+test('a fresh install may start before its first block; blocks that stopped coming stop it (11.12.2026)', () => {
+  reset();
+  addPool('GoBrrr', 'gobrrr', 3333);
+  db.instance.prepare('DELETE FROM relay_race').run();
+  assert.doesNotThrow(() => auto.start(10 * MIN, () => 0.5), 'no block seen yet: it starts');
+  assert.equal(auto.readState().state, 'running');
+  auto.stop();
+  db.instance.prepare(`INSERT INTO relay_race (block_hash, detected_at) VALUES ('old', ?)`).run(0);
+  assert.throws(() => auto.start(auto.CORE_RECENT_MS + 1, () => 0.5), (e) => e.code === 'NO_CORE', 'blocks stopped coming: refused');
 });
 
 test('stopped without "Use the top 5", the choice from before the run comes back', () => {
