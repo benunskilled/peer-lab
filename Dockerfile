@@ -5,7 +5,7 @@
 # The Go release is the one go.mod names, pinned by digest - the multi-arch
 # index, so this stage resolves on any build machine - like the images the
 # store pins. toolchain_test.go keeps the two in step.
-FROM --platform=$BUILDPLATFORM golang:1.27.5-alpine@sha256:373193bcdbf03ded14f4fce730caddd5fd877bebf719d7829c50a75589e45c8d AS peers-build
+FROM --platform=$BUILDPLATFORM golang:1.27.5-alpine@sha256:116c17d8c68fa18fe4d06e6701246279c4640780f2b45d91282fa33b3bc8e3b1 AS peers-build
 ARG TARGETOS
 ARG TARGETARCH
 ARG VERSION=dev
