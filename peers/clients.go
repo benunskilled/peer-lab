@@ -672,6 +672,13 @@ var clients = []client{
 	{re: regexp.MustCompile(`^/RelayNetwork(Client|Server|Terminator|Outbound)[:/]`), text: "Matt Corallo's old Relay Network, which ran until 2017", label: "Old Relay Network"},
 	// Source: TheBlueMatt/RelayNode c++/p2p-bent-pipe.cpp L14 @c50d812 (checked 2026-12-11)
 	{re: regexp.MustCompile(`^/FIBRENetworkPipe:`), text: "A bridge into FIBRE, Matt Corallo's fast block relay network (until 2017)", label: "FIBRE pipe (old)"},
+	// The bent pipe passes a real node's version message on, with
+	// "FIBREBentPipe:43/" added to its user agent: the kind stays the node's.
+	// Source: TheBlueMatt/RelayNode c++/p2ppipe.cpp L94 @c50d812 (checked 2026-12-11)
+	{re: regexp.MustCompile(`/FIBREBentPipe:[^/]*/$`), text: "A node passed through FIBRE's bent pipe, an old bridge of Matt Corallo's relay network", label: "Through FIBRE pipe (old)"},
+	// TvdW's Bitpeer, not ViaBTC's bitpeer (that one is a pool's, above).
+	// Source: TvdW/bitpeer src/commands.c L43 @ebb0c96 (checked 2026-12-11)
+	{re: regexp.MustCompile(`(?i)^/Bitpeer:`), text: "Bitpeer, an old lightweight relay that passes blocks and transactions on", label: "Bitpeer relay (old)"},
 	{re: regexp.MustCompile(`^/Cornell-Falcon-Network:`), text: "Named like Falcon, Cornell's block relay network from 2016", label: "Named like Falcon"},
 	// Before NBitcoin, whose name is inside "OpenBitcoin".
 	// USER_AGENT = '/OpenBitcoin-crawler:0.1/' (crawl.mjs in openbitcoincom/node-crawler).

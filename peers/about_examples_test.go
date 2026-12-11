@@ -157,6 +157,8 @@ var aboutExamples = []struct{ ua, kind string }{
 	{"/RelayNetworkClient:42/", "Other"},
 	{"/RelayNetworkOutbound/", "Other"},
 	{"/FIBRENetworkPipe:42/", "Other"},
+	{"/Bitpeer:0.2.3/", "Other"},
+	{"/Satoshi:0.14.0/FIBREBentPipe:43/", "Node (Core)"},
 	{"/Cornell-Falcon-Network:0.1.0/", "Other"},
 	{"/OpenBitcoin-crawler:0.1/", "Crawler"},
 	{"/NBitcoin:9.0.0/", "Other"},
