@@ -300,6 +300,13 @@
       "relays": false
     },
     {
+      "kind": "Wallet",
+      "pattern": "^/vtorrent-btc:",
+      "flags": "i",
+      "reads": "bare",
+      "relays": false
+    },
+    {
       "kind": "Other light client",
       "pattern": "^/Notoshi/$",
       "flags": "i",
@@ -1499,6 +1506,7 @@
     "/twotbit:0.1.0/": "Wallet",
     "/txecho:0.1.0/": "Other",
     "/uni-goettingen.de/": "Research scanner",
+    "/vtorrent-btc:0.1.0/": "Wallet",
     "/wasabi:2.0/": "Wallet",
     "/winnow:0.1.0/": "Wallet",
     "/wuji-headers:0.1/": "Other light client",
