@@ -1148,6 +1148,7 @@ const routes = {
     // nobody can see (R-2911-01; the worker ends one it finds, too).
     if (!enabled && stratumAuto.locked()) stratumAuto.stop();
     stratumRace.setEnabled(enabled);
+    if (enabled) localPools.restart();
     // The worker closes or opens its sockets on its own 30-second check - this
     // process has no way to reach into it, and should not have one.
     return sendJson(res, 200, { ok: true, enabled: stratumRace.isEnabled() });

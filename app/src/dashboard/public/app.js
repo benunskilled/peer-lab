@@ -15,10 +15,11 @@ const ROTATION_TRIAL_REFRESH_MS = 20 * 1000;
 // Which pool apps are installed: asked when the page opens, then every five
 // minutes, the server's own pace (see refreshPools).
 const LOCAL_POOLS_EVERY_MS = 5 * 60 * 1000;
-// None installed yet: asked again after half a minute, as the server looks
-// again that soon then (lib/local-pools.js, 11.12.2026).
-const LOCAL_POOLS_EMPTY_MS = 30 * 1000;
+// None installed yet: asked again after 10, 20, 40 and 80 seconds, the
+// server's pace then (lib/local-pools.js, 11.12.2026), then every five minutes.
+const LOCAL_POOLS_EMPTY_STEPS_MS = [10_000, 20_000, 40_000, 80_000];
 let localPoolsAny = false;
+let localPoolsEmpty = 0;
 let localPoolsAtMs = 0;
 // The dashboard's word on each peer (/api/peers/ranking) is fetched on the
 // peer list's clock, not one of its own: with every second list (every 20s
@@ -1415,7 +1416,8 @@ async function refreshPools({ strict = false } = {}) {
   // the pool list below fails to load. Not on every poll: which pool apps are
   // installed changes only by hand, and the server looks only every five
   // minutes (lib/local-pools.js), so asking more often brings nothing new.
-  if (Date.now() - localPoolsAtMs >= (localPoolsAny ? LOCAL_POOLS_EVERY_MS : LOCAL_POOLS_EMPTY_MS)) refreshLocalPools();
+  const localWait = localPoolsAny ? LOCAL_POOLS_EVERY_MS : (LOCAL_POOLS_EMPTY_STEPS_MS[localPoolsEmpty - 1] ?? LOCAL_POOLS_EVERY_MS);
+  if (Date.now() - localPoolsAtMs >= localWait) refreshLocalPools();
   // Only the newest answer is drawn: an older one landing last would show its
   // range's numbers under the button just chosen.
   const seq = ++poolsSeq;
@@ -2729,6 +2731,7 @@ async function refreshLocalPools() {
   try { list = await api('/api/pools/local'); } catch { localPoolsAtMs = 0; return; }
   localPoolTemplates = Object.fromEntries(list.map((p) => [p.key, p]));
   localPoolsAny = list.some((p) => p.installed);
+  localPoolsEmpty = localPoolsAny ? 0 : localPoolsEmpty + 1;
   // Named in the folded line too: the buttons that say so are inside the fold.
   localPoolsFound = list.filter((p) => p.installed && !p.added).map((p) => p.label);
   renderPoolPick();
@@ -2978,6 +2981,8 @@ document.body.addEventListener('change', async (e) => {
       // What the server stored: the box keeps focus after a click, so the
       // status poll (applyStratumEnabled) would leave it as it is.
       if (box.isConnected) box.checked = Boolean(result.enabled);
+      // Switched on: the pool apps are looked for at once, then soon again.
+      if (result.enabled) { localPoolsAtMs = 0; localPoolsEmpty = 0; }
       const body = document.getElementById('stratum-body');
       foldInPlace({ anchor: e.target, box: body.closest('section') || body, open: Boolean(result.enabled), set: (on) => applyStratumEnabled(on) });
       showToast(

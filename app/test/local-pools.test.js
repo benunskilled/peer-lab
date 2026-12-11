@@ -38,26 +38,36 @@ test('the answer is cached between polls', async () => {
   assert.strictEqual(calls, localPools.LOCAL_POOLS.length);
 });
 
-test('none found is asked again after half a minute, a find only after five (11.12.2026)', async () => {
+test('none found is asked again after 10, 20, 40 and 80 s, then every five minutes; switching on starts over (11.12.2026)', async () => {
   const realNow = Date.now;
   let now = 1_000_000;
   Date.now = () => now;
   try {
-    let up = false;
     let calls = 0;
-    localPools._setLookup(async (host) => {
-      calls += 1;
-      if (up && host === 'gobrrr-pool_ckpool_1') return { address: '10.21.0.9', family: 4 };
-      throw Object.assign(new Error('not found'), { code: 'ENOTFOUND' });
-    });
-    assert.strictEqual((await localPools.installed()).size, 0, 'first look right after an install: nothing');
-    up = true;
-    now += localPools.RECHECK_EMPTY_MS - 1;
-    assert.strictEqual((await localPools.installed()).size, 0, 'still the cached answer');
-    now += 1;
-    assert.deepStrictEqual([...await localPools.installed()], ['gobrrr'], 'asked again after 30 s');
-    const before = calls;
-    now += localPools.RECHECK_EMPTY_MS;
+    localPools._setLookup(async () => { calls += 1; throw Object.assign(new Error('not found'), { code: 'ENOTFOUND' }); });
+    const n = localPools.LOCAL_POOLS.length;
+    await localPools.installed();
+    assert.strictEqual(calls, n, 'first look');
+    for (const step of [...localPools.RECHECK_EMPTY_STEPS_MS, localPools.RECHECK_MS]) {
+      const before = calls;
+      now += step - 1;
+      await localPools.installed();
+      assert.strictEqual(calls, before, `not before ${step} ms`);
+      now += 1;
+      await localPools.installed();
+      assert.strictEqual(calls, before + n, `again after ${step} ms`);
+    }
+    // Five minutes now; switching the race on looks at once and soon again.
+    localPools.restart();
+    let before = calls;
+    await localPools.installed();
+    assert.strictEqual(calls, before + n, 'at once after switching on');
+    // An app that comes up is found on the next quick look and kept five minutes.
+    localPools._setLookup(async (host) => { calls += 1; if (host === 'gobrrr-pool_ckpool_1') return { address: '10.21.0.9', family: 4 }; throw new Error('nf'); });
+    now += localPools.RECHECK_EMPTY_STEPS_MS[0];
+    assert.deepStrictEqual([...await localPools.installed()], ['gobrrr']);
+    before = calls;
+    now += localPools.RECHECK_EMPTY_STEPS_MS[3];
     await localPools.installed();
     assert.strictEqual(calls, before, 'a find is kept for five minutes');
   } finally {
