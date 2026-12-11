@@ -1515,7 +1515,7 @@ function feeAdviceBody(a) {
         <div class="fee-tile fee-gain"><span class="fee-tile-label">Sooner</span><span class="fee-tile-value">~${round(a.savedMs)} ms</span><span class="fee-tile-sub">worth ~${round(a.worthSats)} sat</span></div>
       </div>
       <p class="hint">${breakEven ? `Pays off if ${name} really gets new work at least ${hl(`~${round(breakEven)} ms`)} sooner. ` : ''}The ${hl(`~${round(a.savedMs)} ms`)} is worked out from what was measured over the last ${hl(n(a.blocks))} blocks, not tried yet. Your call.</p>
-      ${feeNumbersHtml(a, `<p class="hint">It leaves out about ${hl(n(a.tx - a.bestTx))} cheap transactions (under ${hl(`${satVb(a.best)} sat/vB`)}). The time saved is estimated from the template sizes of the last ${hl(n(a.blocks))} blocks.</p>
+      ${feeNumbersHtml(a, `<p class="hint">It leaves out about ${hl(n(a.tx - a.bestTx))} cheap transactions (under ${hl(`${satVb(a.best)} sat/vB`)}).</p>
       <p class="hint">Set it in the Bitcoin Node app: Settings → Optimization → blockmintxfee enter ${hl(satVb(a.best))}. Saving restarts Bitcoin Core.</p>`)}`;
   }
   if (a.state === 'keep') return `<p><b>Minimum fee for ${name} (blockmintxfee):</b> a higher one would not help now. ${a.why === 'small' ? 'It would save too little time to be worth restarting Bitcoin Core.' : 'The time it saves is worth less than the fees it leaves out.'}</p>
