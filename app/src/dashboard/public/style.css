@@ -1679,6 +1679,8 @@ details.card.panel summary::before { margin: 0 2px 0 1px; width: 6px; height: 6p
 .auto-ask { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 10px 0 0; padding: 10px 14px;
   border: 1px solid var(--border); border-radius: 10px; background: var(--panel-2); font-size: 14px; }
 .auto-ask-btns { display: flex; gap: 8px; }
+/* The question after the switch stands out: it is the step that starts it (11.12.2026). */
+.auto-ask { border-color: var(--accent); }
 .auto-card { margin: 10px 0 0; padding: 12px 14px; border: 1px solid var(--border); border-radius: 10px; background: var(--panel-2); }
 /* The blockmintxfee advice under the pool table: a card like the run's. */
 .fee-advice { margin: 12px 0 0; padding: 10px 14px; border: 1px solid var(--border); border-radius: 10px; background: var(--panel-2); font-size: 13px; }

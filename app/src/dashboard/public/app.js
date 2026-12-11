@@ -2090,6 +2090,8 @@ async function askAuto() {
   autoAsk = p;
   drawAsk();
   ask.hidden = false;
+  // On a phone the question may open below the screen's edge (11.12.2026).
+  ask.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
 }
 
 let autoAsk = null;
@@ -2143,17 +2145,20 @@ async function setAuto(on, use = false) {
   }
 }
 
+// The switch goes on at the tap, with the question under it: left off until
+// Start, it looked as if it did not work (11.12.2026). Cancel, or the switch
+// tapped again while asking, puts it back off; nothing has started then.
+function cancelAsk() {
+  document.getElementById('auto-ask').hidden = true;
+  document.getElementById('auto-toggle').checked = false;
+}
 document.getElementById('auto-toggle').addEventListener('change', (e) => {
-  if (e.target.checked) {
-    // Not on before the answer: the box shows the question's outcome.
-    e.target.checked = false;
-    askAuto();
-  } else {
-    setAuto(false);
-  }
+  if (e.target.checked) askAuto();
+  else if (!document.getElementById('auto-ask').hidden) cancelAsk();
+  else setAuto(false);
 });
 document.getElementById('auto-yes').addEventListener('click', () => setAuto(true));
-document.getElementById('auto-no').addEventListener('click', () => { document.getElementById('auto-ask').hidden = true; });
+document.getElementById('auto-no').addEventListener('click', cancelAsk);
 // At the click, not on 'toggle': that comes later, maybe on a card already
 // drawn anew (review).
 document.getElementById('auto-card').addEventListener('click', (e) => {
