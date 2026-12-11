@@ -1552,6 +1552,7 @@ function renderFeeAdvice(list) {
 
 let poolPick = null; // the last answer of /api/pools/catalog
 let localPoolsFound = []; // pool apps on this Umbrel not yet in the race
+let localPoolsSeen = new Set(); // found ones already shown this visit: the fold opens once per page load
 let poolPickBusy = 0; // ticks on their way: no redraw under the finger
 // Not remembered either (27.11.2026): every visit opens on "Racing" and all countries.
 let poolCountry = 'all';
@@ -2109,7 +2110,7 @@ function drawAsk() {
     : k && k.estimateMs != null ? `Takes about ${fmtLong(k.estimateMs)}. You can only watch while it runs.` : 'You can only watch while it runs.';
   // A pool app on this Umbrel that is not racing: said before the run starts,
   // so it is compared against. Nothing when there is none to add.
-  const found = `${localPoolsFound.join(', ')} ${localPoolsFound.length === 1 ? 'is' : 'are'} on this Umbrel: add it above to see where it stands.`;
+  const found = `${localPoolsFound.join(', ')} ${localPoolsFound.length === 1 ? 'is' : 'are'} on this Umbrel: add it below to see where it stands.`;
   const own = p && p.hasOwn === false && localPoolsFound.length ? `<br><b>${escapeHtml(found)}</b>` : '';
   putHtml(document.getElementById('auto-ask-text'), `${escapeHtml(est)}${full ? '' : own}`);
 }
@@ -2739,6 +2740,9 @@ async function refreshLocalPools() {
   localPoolsEmpty = localPoolsAny ? 0 : localPoolsEmpty + 1;
   // Named in the folded line too: the buttons that say so are inside the fold.
   localPoolsFound = list.filter((p) => p.installed && !p.added).map((p) => p.label);
+  // A pool app just found opens the fold, so its orange button is seen.
+  if (localPoolsFound.some((l) => !localPoolsSeen.has(l))) document.getElementById('pool-own').open = true;
+  localPoolsSeen = new Set(localPoolsFound);
   renderPoolPick();
   document.querySelectorAll('#pool-templates button[data-template]').forEach((btn) => {
     const t = localPoolTemplates[btn.dataset.template];

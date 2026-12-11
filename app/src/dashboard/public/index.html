@@ -260,7 +260,23 @@
         With a pool app on this Umbrel you also see where your own pool stands. Every pool app works right away, except DATUM: it needs a Bitcoin address first.<br>
         Pools are reached directly, not over Tor: each pool sees your public IP address, even if Bitcoin Core runs over Tor only.</p>
       <div id="stratum-body">
-      <div class="pick-own">
+      <!-- "Find your fastest pool" (lib/stratum-auto.js): a test run over the
+           whole public list. Right below the race switch (11.12.2026), so Start is in sight. While it is on the owner only watches; the choice
+           below and the table's switches are hidden. -->
+      <div class="auto-box">
+        <label class="switch-label" for="auto-toggle">
+          <input type="checkbox" id="auto-toggle" />
+          Find your fastest pool
+        </label>
+        <div class="auto-ask" id="auto-ask" hidden>
+          <div class="rt-switch auto-kind" id="auto-kind" role="group" aria-label="Pools to test"></div>
+          <span id="auto-ask-text"></span>
+          <span class="auto-ask-btns"><button type="button" id="auto-yes">Start</button><button type="button" class="secondary" id="auto-no">Cancel</button></span>
+        </div>
+        <div class="auto-card" id="auto-card" hidden></div>
+      </div>
+      <details class="pick-own how" id="pool-own">
+        <summary><span>Add your own pool</span></summary>
       <div class="inline-form" id="pool-templates">
         <span class="hint">Local Umbrel pool:</span>
         <button type="button" class="secondary" data-action="fill-pool-template" data-template="gobrrr">GoBrrr</button>
@@ -292,24 +308,7 @@
         <button type="submit">Add pool</button>
         <span id="pool-add-result" class="hint"></span>
       </form>
-      </div>
-      <!-- "Find your fastest pool" (lib/stratum-auto.js): a test run over the
-           whole public list. Below the own pool: that is entered first. While it is on the owner only watches; the choice
-           below and the table's switches are hidden. -->
-      <div class="auto-box">
-        <label class="switch-label" for="auto-toggle">
-          <input type="checkbox" id="auto-toggle" />
-          Find your fastest pool
-        </label>
-        <div class="auto-ask" id="auto-ask" hidden>
-          <div class="rt-switch auto-kind" id="auto-kind" role="group" aria-label="Pools to test"></div>
-          <span id="auto-ask-text"></span>
-          <span class="auto-ask-btns"><button type="button" id="auto-yes">Start</button><button type="button" class="secondary" id="auto-no">Cancel</button></span>
-        </div>
-        <div class="auto-card" id="auto-card" hidden></div>
-      </div>
-      <!-- Your own pool first, above the list (27.11.2026): a pool app on this
-           Umbrel, or any pool by hand. Below 128 rows it went unseen. -->
+      </details>
       <!-- The public pools to race, by country (data/stratum-pools.json). A
            fresh install has none ticked; older installs see theirs ticked. -->
       <details class="pool-pick how" id="pool-pick">

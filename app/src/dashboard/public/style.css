@@ -1658,8 +1658,18 @@ details.card.panel summary::before { margin: 0 2px 0 1px; width: 6px; height: 6p
 .plist input[type="checkbox"]:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .plist input[type="checkbox"].full { opacity: .4; cursor: not-allowed; }
 .plist li.hint { grid-column: 1 / -1; }
-.pick-own { margin: 4px 0 14px; padding-bottom: 12px; border-bottom: 1px solid var(--border); }
+/* Your own pool, folded below "Find your fastest pool" (11.12.2026) so
+   Start stays in sight; it opens by itself when a pool app is found. */
+.pick-own { margin: 0 0 14px; padding-bottom: 12px; border-bottom: 1px solid var(--border); }
+.pick-own > summary { font-weight: 600; }
 .pick-own .inline-form:last-child { margin-bottom: 0; }
+/* On a phone two rows instead of three: Label | Host, then Port | Add pool. */
+@media (max-width: 480px) {
+  .panel #pool-add-form { display: grid; grid-template-columns: 1fr 1fr; }
+  .panel #pool-add-form input, .panel .inline-form input#pool-port { width: auto; min-width: 0; }
+  .panel #pool-add-form #pool-add-result { grid-column: 1 / -1; }
+  .panel #pool-add-form #pool-add-result:empty { display: none; }
+}
 /* The pool apps of this Umbrel as pills, like Slot Fill's regions; one found
    here is filled orange like a picked one - a tap adds it. The line before
    them is a sub-heading like the others in the panels. */
