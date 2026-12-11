@@ -17,7 +17,7 @@ from the same ASN database (peers/asn/asn.bin); `sh refresh-data.sh` in
 the repository root builds both from one download, so they cannot disagree.
 
 The continent of each country comes from `pycountry-convert` at build time.
-Current table: database build 2026-12-09, 83,557 networks, 250 countries,
+Current table: database build 2026-12-11, 83,557 networks, 250 countries,
 13,617,492 bytes.
 
 ## Refresh

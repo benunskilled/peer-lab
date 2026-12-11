@@ -6,7 +6,7 @@ attribution link the licence asks for; it covers this table and `geo.bin`.
 
 Source: `dbip-asn-ipv4.mmdb` and `dbip-asn-ipv6.mmdb` from the `latest` release
 of <https://github.com/sapics/ip-location-db>, which republishes that data as
-`.mmdb`. Current table: database build 2026-12-09, 83,557 networks, 490,477
+`.mmdb`. Current table: database build 2026-12-11, 83,557 networks, 490,477
 IPv4 and 132,346 IPv6 ranges (each with the unknown space above the last one), 7,975,119 bytes.
 
 **Not from npm.** The same project publishes these databases as npm packages
