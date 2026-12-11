@@ -15,6 +15,10 @@ const ROTATION_TRIAL_REFRESH_MS = 20 * 1000;
 // Which pool apps are installed: asked when the page opens, then every five
 // minutes, the server's own pace (see refreshPools).
 const LOCAL_POOLS_EVERY_MS = 5 * 60 * 1000;
+// None installed yet: asked again after half a minute, as the server looks
+// again that soon then (lib/local-pools.js, 11.12.2026).
+const LOCAL_POOLS_EMPTY_MS = 30 * 1000;
+let localPoolsAny = false;
 let localPoolsAtMs = 0;
 // The dashboard's word on each peer (/api/peers/ranking) is fetched on the
 // peer list's clock, not one of its own: with every second list (every 20s
@@ -1411,7 +1415,7 @@ async function refreshPools({ strict = false } = {}) {
   // the pool list below fails to load. Not on every poll: which pool apps are
   // installed changes only by hand, and the server looks only every five
   // minutes (lib/local-pools.js), so asking more often brings nothing new.
-  if (Date.now() - localPoolsAtMs >= LOCAL_POOLS_EVERY_MS) refreshLocalPools();
+  if (Date.now() - localPoolsAtMs >= (localPoolsAny ? LOCAL_POOLS_EVERY_MS : LOCAL_POOLS_EMPTY_MS)) refreshLocalPools();
   // Only the newest answer is drawn: an older one landing last would show its
   // range's numbers under the button just chosen.
   const seq = ++poolsSeq;
@@ -2724,6 +2728,7 @@ async function refreshLocalPools() {
   localPoolsAtMs = Date.now();
   try { list = await api('/api/pools/local'); } catch { localPoolsAtMs = 0; return; }
   localPoolTemplates = Object.fromEntries(list.map((p) => [p.key, p]));
+  localPoolsAny = list.some((p) => p.installed);
   // Named in the folded line too: the buttons that say so are inside the fold.
   localPoolsFound = list.filter((p) => p.installed && !p.added).map((p) => p.label);
   renderPoolPick();

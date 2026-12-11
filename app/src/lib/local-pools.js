@@ -48,6 +48,9 @@ const LOCAL_POOLS = [
  * hand, and the dashboard polls far more often.
  */
 const RECHECK_MS = 5 * 60 * 1000;
+// None found: asked again sooner. Right after an install the first lookup
+// came back empty and "✓ found" took five minutes (11.12.2026).
+const RECHECK_EMPTY_MS = 30 * 1000;
 const TIMEOUT_MS = 2000;
 
 let lookup = (host) => dns.promises.lookup(host);
@@ -73,7 +76,7 @@ async function check() {
 /** Keys of the pool apps that answer on this Umbrel, from cache when fresh. */
 async function installed() {
   if (inFlight) return inFlight;
-  if (checkedAtMs && Date.now() - checkedAtMs < RECHECK_MS) return found;
+  if (checkedAtMs && Date.now() - checkedAtMs < (found.size ? RECHECK_MS : RECHECK_EMPTY_MS)) return found;
   inFlight = check().then((keys) => {
     found = keys;
     checkedAtMs = Date.now();
@@ -127,4 +130,4 @@ function canUseIpc(pool, isLocal) {
   return Boolean(l && l.ipc);
 }
 
-module.exports = { LOCAL_POOLS, list, installed, umbrelPool, canUseIpc, _setLookup };
+module.exports = { LOCAL_POOLS, RECHECK_MS, RECHECK_EMPTY_MS, list, installed, umbrelPool, canUseIpc, _setLookup };

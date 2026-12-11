@@ -38,6 +38,33 @@ test('the answer is cached between polls', async () => {
   assert.strictEqual(calls, localPools.LOCAL_POOLS.length);
 });
 
+test('none found is asked again after half a minute, a find only after five (11.12.2026)', async () => {
+  const realNow = Date.now;
+  let now = 1_000_000;
+  Date.now = () => now;
+  try {
+    let up = false;
+    let calls = 0;
+    localPools._setLookup(async (host) => {
+      calls += 1;
+      if (up && host === 'gobrrr-pool_ckpool_1') return { address: '10.21.0.9', family: 4 };
+      throw Object.assign(new Error('not found'), { code: 'ENOTFOUND' });
+    });
+    assert.strictEqual((await localPools.installed()).size, 0, 'first look right after an install: nothing');
+    up = true;
+    now += localPools.RECHECK_EMPTY_MS - 1;
+    assert.strictEqual((await localPools.installed()).size, 0, 'still the cached answer');
+    now += 1;
+    assert.deepStrictEqual([...await localPools.installed()], ['gobrrr'], 'asked again after 30 s');
+    const before = calls;
+    now += localPools.RECHECK_EMPTY_MS;
+    await localPools.installed();
+    assert.strictEqual(calls, before, 'a find is kept for five minutes');
+  } finally {
+    Date.now = realNow;
+  }
+});
+
 test('a pool app of this Umbrel: by container name, or Bassin by its published port on a local address', () => {
   const { umbrelPool } = require('../src/lib/local-pools');
   const { isLocalHost } = require('../src/lib/stratum-auto');
