@@ -242,9 +242,13 @@ function routeMedian(limit = ROUTE_MEDIAN_BLOCKS) {
 function deliveredEver() {
   return db.instance
     .prepare(
-      `SELECT p.address AS address FROM peer_relay_stats s JOIN peer p ON p.id = s.peer_id
-        WHERE s.first > 0
-          AND EXISTS (SELECT 1 FROM peer_session ps WHERE ps.peer_id = p.id AND ps.ended_at IS NULL)
+      // From the open sessions, not from every address ever seen (R-0912-09:
+      // that scanned all 143,000 on a node, 210 ms; this reads ~400, 0.2 ms).
+      `SELECT DISTINCT p.address AS address
+         FROM peer_session ps INDEXED BY idx_peer_session_live
+         JOIN peer_relay_stats s ON s.peer_id = ps.peer_id AND s.first > 0
+         JOIN peer p ON p.id = ps.peer_id
+        WHERE ps.ended_at IS NULL
         ORDER BY p.address`,
     )
     .all()

@@ -1339,6 +1339,8 @@ details.card.panel > *:not(summary) { margin-top: 14px; }
 .panel .traffic-totals .hint { grid-column: 1 / -1; }
 /* An amount and its unit stay together: "GB" alone on a line read as a typo. */
 .panel .traffic-totals .v span { white-space: nowrap; display: inline-block; }
+.panel .traffic-helped { margin: 0 0 8px; }
+.panel .traffic-helped:empty { display: none; }
 .panel .traffic-chart { margin-bottom: 10px; }
 .panel .traffic-chart svg { display: block; width: 100%; height: auto; }
 .panel .traffic-chart .sent { fill: url(#traffic-sent); }
@@ -1656,8 +1658,18 @@ details.card.panel summary::before { margin: 0 2px 0 1px; width: 6px; height: 6p
 .plist input[type="checkbox"]:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .plist input[type="checkbox"].full { opacity: .4; cursor: not-allowed; }
 .plist li.hint { grid-column: 1 / -1; }
-.pick-own { margin: 4px 0 14px; padding-bottom: 12px; border-bottom: 1px solid var(--border); }
+/* Your own pool, folded below "Find your fastest pool" (11.12.2026) so
+   Start stays in sight; it opens by itself when a pool app is found. */
+.pick-own { margin: 0 0 14px; padding-bottom: 12px; border-bottom: 1px solid var(--border); }
+.pick-own > summary { font-weight: 600; }
 .pick-own .inline-form:last-child { margin-bottom: 0; }
+/* On a phone two rows instead of three: Label | Host, then Port | Add pool. */
+@media (max-width: 480px) {
+  .panel #pool-add-form { display: grid; grid-template-columns: 1fr 1fr; }
+  .panel #pool-add-form input, .panel .inline-form input#pool-port { width: auto; min-width: 0; }
+  .panel #pool-add-form #pool-add-result { grid-column: 1 / -1; }
+  .panel #pool-add-form #pool-add-result:empty { display: none; }
+}
 /* The pool apps of this Umbrel as pills, like Slot Fill's regions; one found
    here is filled orange like a picked one - a tap adds it. The line before
    them is a sub-heading like the others in the panels. */
@@ -1677,6 +1689,8 @@ details.card.panel summary::before { margin: 0 2px 0 1px; width: 6px; height: 6p
 .auto-ask { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 10px 0 0; padding: 10px 14px;
   border: 1px solid var(--border); border-radius: 10px; background: var(--panel-2); font-size: 14px; }
 .auto-ask-btns { display: flex; gap: 8px; }
+/* The question after the switch stands out: it is the step that starts it (11.12.2026). */
+.auto-ask { border-color: var(--accent); }
 .auto-card { margin: 10px 0 0; padding: 12px 14px; border: 1px solid var(--border); border-radius: 10px; background: var(--panel-2); }
 /* The blockmintxfee advice under the pool table: a card like the run's. */
 .fee-advice { margin: 12px 0 0; padding: 10px 14px; border: 1px solid var(--border); border-radius: 10px; background: var(--panel-2); font-size: 13px; }
@@ -1695,7 +1709,7 @@ details.card.panel summary::before { margin: 0 2px 0 1px; width: 6px; height: 6p
    one line. */
 .fee-advice { container-type: inline-size; }
 @container (max-width: 250px) { .fee-tiles { grid-template-columns: minmax(0, 1fr); } }
-.fee-numbers > p { margin-top: 6px; }
+.fee-numbers > p, .fee-advice .fee-body > p { margin-top: 6px; }
 /* The numbers behind it, folded (03.12.2026). */
 .fee-numbers { margin-top: 8px; }
 .fee-numbers summary { cursor: pointer; font-weight: 600; width: fit-content; }
@@ -1737,6 +1751,8 @@ details.card.panel summary::before { margin: 0 2px 0 1px; width: 6px; height: 6p
 .auto-card .auto-big { font-size: 20px; font-weight: 700; margin-top: 10px; }
 .auto-card .auto-sub { font-weight: 600; font-size: 13px; margin-top: 12px; }
 .auto-top { margin: 6px 0 0; padding-left: 22px; line-height: 1.45; }
+/* "Fastest 5 / Without empty" between the final's heading and its list (11.12.2026). */
+.auto-card .at-switch { margin: 8px 0 2px; }
 .auto-top li { margin: 6px 0; }
 .auto-btns { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
 /* The whole ranking at the end, folded (R-2911-01). Not a .table-wrap: those
@@ -1863,7 +1879,13 @@ details.card.panel summary::before { margin: 0 2px 0 1px; width: 6px; height: 6p
 /* Wide: one line per pool, each part in its own column (03.12.2026). */
 @container (min-width: 720px) {
   .auto-top li { margin: 2px 0; }
-  .auto-top .at-row { grid-template-columns: minmax(0, 15em) 10em 8em minmax(0, 1fr); gap: 0 14px; }
+  /* The name takes what the numbers and the address leave (10.12.2026): with
+     a fixed 15em a long name and its "empty" broke onto a second line while
+     the row had room to its right. The address column is as wide as the
+     widest address (--at-addr) plus its button, fixed, so the columns line up
+     row by row even while one button says "Copied" or a pool has no address. */
+  .auto-top .at-row { grid-template-columns: minmax(15em, 1fr) 10em 8em calc(var(--at-addr, 22em) + 6.5em); gap: 0 14px; }
+  .auto-top .auto-connect button { min-width: 5.5em; }
   .auto-top .at-words { display: inline; }
   .auto-top .at-firsts { display: block; }
   .auto-top .at-name { overflow-wrap: anywhere; }
@@ -1873,8 +1895,10 @@ details.card.panel summary::before { margin: 0 2px 0 1px; width: 6px; height: 6p
 .auto-top .at-probe { position: absolute; visibility: hidden; display: block; }
 .auto-top .at-probe code { white-space: nowrap; width: auto; }
 /* Not yet room for the address beside the numbers: it goes on the line
-   below, the boxes still as wide as the longest (07.12.2026). */
-@container (min-width: 720px) and (max-width: 919px) {
+   below, the boxes still as wide as the longest (07.12.2026). Up to 999 px:
+   with the longest listed address the row needs about 980 (review 11.12.2026). */
+@container (min-width: 720px) and (max-width: 999px) {
+  .auto-top .at-row { grid-template-columns: minmax(0, 1fr) 10em 8em; }
   .auto-top .auto-connect { grid-column: 1 / -1; margin: 2px 0 4px; }
 }
 

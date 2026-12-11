@@ -20,7 +20,7 @@ Locations and network operators are looked up in databases bundled with the app,
 
 On Umbrel, the app proxy handles dashboard authentication. The dashboard has no login of its own, so direct access to its internal port also gives access to its peer-management controls.
 
-The dashboard only accepts changes from its own page. Every change, such as a reset, a disconnect or a switch, must arrive as a JSON request from the dashboard itself, so another website you have open cannot trigger it through your Umbrel login.
+The dashboard takes changes only as JSON requests from your browser through Umbrel, so another website you have open cannot trigger them. Other apps on your Umbrel that run on the host's network can still reach it: umbrelOS passes no proof of your login to the app.
 
 ## Connections to mining pools
 

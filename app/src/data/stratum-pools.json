@@ -1,5 +1,5 @@
 {
- "checked": "2026-12-05",
+ "checked": "2026-12-09",
  "note": "Public Bitcoin stratum V1 endpoints (plain TCP) that send jobs to an unregistered username. Each was connected to and sent a job for the current block on the date above; country and region from the server address (geo/), not from the pool. See STRATUM-POOLS.md.",
  "pools": [
   {
@@ -9,16 +9,18 @@
    "country": "AU",
    "region": "Queensland",
    "kind": "solo",
-   "source": "https://solo.ckpool.org/"
+   "source": "https://solo.ckpool.org/",
+   "sv2": "https://solo.ckpool.org/"
   },
   {
    "name": "SoloFury Brazil",
    "host": "lat-btc.solofury.com",
    "port": 6060,
    "country": "BR",
-   "region": "Rio de Janeiro",
+   "region": "Sao Paulo",
    "kind": "solo",
-   "source": "https://solofury.com/btc/"
+   "source": "https://solofury.com/btc/",
+   "sv2": "https://solofury.com/api-docs/api-reference.md"
   },
   {
    "name": "SoloPool.com Brazil",
@@ -63,7 +65,8 @@
    "country": "DE",
    "region": "Baden-Wurttemberg",
    "kind": "solo",
-   "source": "https://solofury.com/btc/"
+   "source": "https://solofury.com/btc/",
+   "sv2": "https://solofury.com/api-docs/api-reference.md"
   },
   {
    "name": "Bitaxe Pool",
@@ -72,7 +75,8 @@
    "country": "DE",
    "region": "Hesse",
    "kind": "solo",
-   "source": "https://stratum.bitaxe.de/en/"
+   "source": "https://stratum.bitaxe.de/en/",
+   "sv2": "https://pool.bitaxe.de/faq/"
   },
   {
    "name": "Noderunners",
@@ -154,7 +158,8 @@
    "region": null,
    "kind": "solo",
    "source": "https://nexuspool.io/docs/technical",
-   "routed": true
+   "routed": true,
+   "sv2": "https://nexuspool.io/docs/technical"
   },
   {
    "name": "WhitePool Solo",
@@ -173,7 +178,8 @@
    "region": "Hesse",
    "kind": "solo",
    "source": "https://solo.ckpool.org/",
-   "since": "1.0.0"
+   "since": "1.0.0",
+   "sv2": "https://solo.ckpool.org/"
   },
   {
    "name": "SoloHash DE",
@@ -323,7 +329,8 @@
    "country": "GB",
    "region": "England",
    "kind": "solo",
-   "source": "https://solofury.com/btc/"
+   "source": "https://solofury.com/btc/",
+   "sv2": "https://solofury.com/api-docs/api-reference.md"
   },
   {
    "name": "SoloHash UK",
@@ -396,7 +403,8 @@
    "country": "JP",
    "region": "Tokyo",
    "kind": "solo",
-   "source": "https://solofury.com/btc/"
+   "source": "https://solofury.com/btc/",
+   "sv2": "https://solofury.com/api-docs/api-reference.md"
   },
   {
    "name": "Kryptex Russia",
@@ -423,7 +431,8 @@
    "country": "SG",
    "region": null,
    "kind": "solo",
-   "source": "https://solo.ckpool.org/"
+   "source": "https://solo.ckpool.org/",
+   "sv2": "https://solo.ckpool.org/"
   },
   {
    "name": "2Miners Solo Singapore",
@@ -450,7 +459,8 @@
    "country": "SG",
    "region": null,
    "kind": "solo",
-   "source": "https://solofury.com/btc/"
+   "source": "https://solofury.com/btc/",
+   "sv2": "https://solofury.com/api-docs/api-reference.md"
   },
   {
    "name": "SoloLuck Singapore",
@@ -496,7 +506,8 @@
    "country": "US",
    "region": "Oregon",
    "kind": "solo",
-   "source": "https://solo.ckpool.org/"
+   "source": "https://solo.ckpool.org/",
+   "sv2": "https://solo.ckpool.org/"
   },
   {
    "name": "CKPool Solo US East",
@@ -505,7 +516,8 @@
    "country": "US",
    "region": "Virginia",
    "kind": "solo",
-   "source": "https://solo.ckpool.org/"
+   "source": "https://solo.ckpool.org/",
+   "sv2": "https://solo.ckpool.org/"
   },
   {
    "name": "2Miners Solo US",
@@ -523,7 +535,8 @@
    "country": "US",
    "region": "New Hampshire",
    "kind": "solo",
-   "source": "https://web.public-pool.io/"
+   "source": "https://web.public-pool.io/",
+   "sv2": "https://web.public-pool.io/"
   },
   {
    "name": "SoloFury US Chicago",
@@ -532,7 +545,8 @@
    "country": "US",
    "region": "Illinois",
    "kind": "solo",
-   "source": "https://solofury.com/btc/"
+   "source": "https://solofury.com/btc/",
+   "sv2": "https://solofury.com/api-docs/api-reference.md"
   },
   {
    "name": "SoloFury US Seattle",
@@ -541,7 +555,8 @@
    "country": "US",
    "region": "Washington",
    "kind": "solo",
-   "source": "https://solofury.com/btc/"
+   "source": "https://solofury.com/btc/",
+   "sv2": "https://solofury.com/api-docs/api-reference.md"
   },
   {
    "name": "SoloPool.com US Southwest",
@@ -624,7 +639,8 @@
    "country": "US",
    "region": "Arizona",
    "kind": "solo",
-   "source": "https://solo.cat/"
+   "source": "https://solo.cat/",
+   "sv2": "https://sv2.solo.cat/"
   },
   {
    "name": "LetsMine.it US",
@@ -786,7 +802,8 @@
    "kind": "shared",
    "routed": true,
    "source": "https://academy.braiins.com/braiins-pool/quick-start",
-   "loginRefused": true
+   "loginRefused": true,
+   "sv2": "https://academy.braiins.com/braiins-pool/quick-start"
   },
   {
    "name": "Blitzpool",
@@ -795,7 +812,8 @@
    "country": "CH",
    "region": "Bern",
    "kind": "solo",
-   "source": "https://blitzpool.yourdevice.ch/"
+   "source": "https://blitzpool.yourdevice.ch/",
+   "sv2": "https://blitzpool.yourdevice.ch/stratum-v2"
   },
   {
    "name": "HeliosPool",
@@ -950,7 +968,8 @@
    "country": "US",
    "region": "Illinois",
    "kind": "solo",
-   "source": "https://www.echopool.org/"
+   "source": "https://www.echopool.org/",
+   "sv2": "https://www.echopool.org/"
   },
   {
    "name": "BCMonster",
@@ -959,7 +978,8 @@
    "country": "US",
    "region": "North Carolina",
    "kind": "shared",
-   "source": "https://www.bcmonster.com/bitcoin-solo-mining-pool.html"
+   "source": "https://www.bcmonster.com/bitcoin-solo-mining-pool.html",
+   "sv2": "https://www.bcmonster.com/stratum-v2-mining-pool.html"
   },
   {
    "name": "Rabid Pool",
@@ -1032,7 +1052,8 @@
    "country": "US",
    "region": "Texas",
    "kind": "solo",
-   "source": "https://www.fenixpool.com/connect"
+   "source": "https://www.fenixpool.com/connect",
+   "sv2": "https://www.fenixpool.com/connect"
   },
   {
    "name": "BTC PoW Lab Pool",
@@ -1059,7 +1080,8 @@
    "country": "FR",
    "region": "Ile-de-France",
    "kind": "solo",
-   "source": "https://pool.sunnydecree.de/"
+   "source": "https://pool.sunnydecree.de/",
+   "sv2": "https://pool.sunnydecree.de/"
   },
   {
    "name": "Coinovo",
@@ -1095,7 +1117,8 @@
    "country": "GB",
    "region": "England",
    "kind": "shared",
-   "source": "https://cwi-themine.com/pplns-btc-sha256d/connect"
+   "source": "https://cwi-themine.com/pplns-btc-sha256d/connect",
+   "sv2": "https://cwi-themine.com/pplns-btc-sha256d/connect"
   },
   {
    "name": "CTRL Pool US St. Louis",
@@ -1239,7 +1262,8 @@
    "country": "US",
    "region": "California",
    "kind": "solo",
-   "source": "https://nexuspool.io/docs/technical"
+   "source": "https://nexuspool.io/docs/technical",
+   "sv2": "https://nexuspool.io/docs/technical"
   },
   {
    "name": "Zenithpool",
@@ -1405,7 +1429,8 @@
    "country": "US",
    "region": "Ohio",
    "kind": "shared",
-   "source": "https://bitcointalk.org/index.php?topic=5600524.0"
+   "source": "https://bitcointalk.org/index.php?topic=5600524.0",
+   "sv2": "https://splashpool.us/start"
   },
   {
    "name": "SoloMiners",
@@ -1526,7 +1551,8 @@
    "country": "DE",
    "region": "Hesse",
    "kind": "solo",
-   "source": "https://pool.powermining.io/"
+   "source": "https://pool.powermining.io/",
+   "sv2": "https://pool.powermining.io/"
   },
   {
    "name": "Go Brrr Pool",
@@ -1752,7 +1778,8 @@
    "country": "AU",
    "region": "New South Wales",
    "kind": "solo",
-   "source": "https://solofury.com/btc/"
+   "source": "https://solofury.com/btc/",
+   "sv2": "https://solofury.com/api-docs/api-reference.md"
   },
   {
    "name": "SoloFury Hong Kong",
@@ -1761,7 +1788,8 @@
    "country": "HK",
    "region": "Kowloon",
    "kind": "solo",
-   "source": "https://solofury.com/btc/"
+   "source": "https://solofury.com/btc/",
+   "sv2": "https://solofury.com/api-docs/api-reference.md"
   },
   {
    "name": "SoloFury Fujairah",
@@ -1770,7 +1798,8 @@
    "country": "AE",
    "region": "Fujairah",
    "kind": "solo",
-   "source": "https://solofury.com/btc/"
+   "source": "https://solofury.com/btc/",
+   "sv2": "https://solofury.com/api-docs/api-reference.md"
   },
   {
    "name": "BlockForge",
@@ -1779,7 +1808,8 @@
    "country": "US",
    "region": "Tennessee",
    "kind": "solo",
-   "source": "https://www.blockforgepool.com/btc.html?coin=BTC"
+   "source": "https://www.blockforgepool.com/btc.html?coin=BTC",
+   "sv2": "https://www.blockforgepool.com/btc.html?coin=BTC"
   },
   {
    "name": "Sigmapool Russia",
@@ -1834,6 +1864,63 @@
    "region": "North Denmark",
    "kind": "solo",
    "source": "https://blockhunter.org/?page_id=63"
+  },
+  {
+   "name": "Poolin Frankfurt",
+   "host": "btc-fra.ss.poolin.me",
+   "port": 443,
+   "country": null,
+   "region": null,
+   "kind": "shared",
+   "routed": true,
+   "source": "https://help.poolin.me/hc/en-us/articles/360006872672-BTC-Mining-URL"
+  },
+  {
+   "name": "Poolin Chengdu",
+   "host": "btc-cd.ss.poolin.me",
+   "port": 443,
+   "country": null,
+   "region": null,
+   "kind": "shared",
+   "routed": true,
+   "source": "https://help.poolin.me/hc/en-us/articles/360006872672-BTC-Mining-URL"
+  },
+  {
+   "name": "EMCD China",
+   "host": "cn.emcd.network",
+   "port": 3333,
+   "country": null,
+   "region": null,
+   "kind": "shared",
+   "routed": true,
+   "source": "https://help.emcd.io/en/articles/16613290-how-to-connect-to-the-emcd-pool-and-start-mining-bitcoin-btc"
+  },
+  {
+   "name": "CTRL Pool Asia",
+   "host": "asia.stratum.ctrlpool.com",
+   "port": 4334,
+   "country": "JP",
+   "region": "Tokyo",
+   "kind": "shared",
+   "source": "https://ctrlpool.com/mine"
+  },
+  {
+   "name": "WhitePool FPPS",
+   "host": "pool2-eu.whitebit.com",
+   "port": 9090,
+   "country": "DE",
+   "region": "Hesse",
+   "kind": "shared",
+   "source": "https://whitepool.tech/mining"
+  },
+  {
+   "name": "Hashrate Pool",
+   "host": "s7.hashrate.online",
+   "port": 3333,
+   "country": "NL",
+   "region": "North Holland",
+   "kind": "shared",
+   "source": "https://hashrate.online/"
   }
  ]
 }

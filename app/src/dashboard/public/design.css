@@ -1,0 +1,218 @@
+/* Design layer "Telemetry" (10.12.2026): one product instead of separately
+   made blocks. Loaded after style.css and only restyles - remove this file
+   and its <link> in index.html and the page is as before.
+   Rules of the layer:
+   - one set of tokens: surfaces, lines, three text levels, three radii;
+   - one card anatomy: chevron, title, summary; one small-caps label style;
+   - orange is Bitcoin and "yours" (block height, your node, your pool, the
+     main button); green and red only judge (gain/loss, disguised);
+   - no bars as decoration; numbers in tabular figures. */
+
+:root {
+  --bg: #080b0f;
+  --panel: #0f141a;
+  --panel-2: #0a0e13;
+  --raised: #151c24;
+  --border: #1b232d;
+  --border-strong: #27323f;
+  --edge-hi: rgba(255, 255, 255, .035);
+  --text: #e9eef3;
+  --muted: #97a4b1;
+  --faint: #7f8c99;
+  --row: #131a22;
+  --accent-tint: rgba(247, 147, 26, .14);
+  --r-s: 6px;
+  --r-l: 12px;
+  --pad: 20px;
+}
+@media (max-width: 600px) { :root { --pad: 16px; } }
+
+body { background: var(--bg); -webkit-font-smoothing: antialiased; }
+
+/* ---------- surfaces: every card the same ---------- */
+.card, .card.panel {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: var(--r-l);
+  box-shadow: inset 0 1px 0 var(--edge-hi);
+}
+.card.panel { padding: 18px var(--pad); }
+main { gap: 14px; }
+
+/* ---------- headings: one title style, one chevron ---------- */
+.card.panel h2, .group-head h2, details.card.panel summary h2, .map-head, .key-head {
+  font-size: 15px; font-weight: 650; letter-spacing: -.005em; color: var(--text);
+}
+.fold-sum, .card.panel h2 .hint, .group-head h2 .hint, #storage-total {
+  font-weight: 400; font-size: 13px; color: var(--muted); margin-left: 6px;
+}
+.fold-title::before, details.card.panel summary::before, .block-more > summary::before,
+.pool-fold > summary::before {
+  width: 6px; height: 6px; border-right-width: 1.5px; border-bottom-width: 1.5px;
+  border-color: var(--faint);
+}
+
+/* small caps labels: one style everywhere */
+.block-body h3, .hero-l, .hero-card .stat .l, .peers th, .fee-tile-label,
+.pool-fold > summary, .panel th {
+  font-size: 11px; font-weight: 500; letter-spacing: .08em; text-transform: uppercase; color: var(--faint);
+}
+
+/* ---------- header ---------- */
+.topbar { padding: 14px 24px; border-bottom: 1px solid var(--border); background: rgba(8, 11, 15, .9); }
+.topbar h1 { font-size: 16px; font-weight: 650; letter-spacing: -.01em; }
+.status-pill { color: var(--muted); }
+@media (max-width: 600px) { .topbar { padding: 12px 16px; } }
+
+/* ---------- hero: one instrument, not five boxes ---------- */
+.card.hero-card { background: var(--panel); border: 1px solid var(--border); border-radius: var(--r-l); overflow: hidden; box-shadow: inset 0 1px 0 var(--edge-hi); }
+.hero-card .hero-grid { gap: 0; }
+.hero-card .hero-stat {
+  border: 0; border-radius: 0; padding: 18px var(--pad);
+  background: radial-gradient(120% 140% at 0% 0%, var(--accent-tint), transparent 62%);
+}
+.hero-card .hero-n { font-weight: 650; letter-spacing: -.03em; }
+.hero-card .stat {
+  background: transparent; border: 0; border-radius: 0; padding: 18px var(--pad);
+  border-left: 1px solid var(--border); box-shadow: none !important;
+}
+.hero-card .stat .n { font-size: 24px; font-weight: 650; letter-spacing: -.02em; }
+.hero-card .stat .l { display: flex; align-items: center; gap: 6px; }
+.hero-card .stat:is(.s-inbound, .s-outbound, .s-manual) .l::before {
+  content: ""; flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--dot);
+}
+.hero-card .stat.s-inbound { --dot: var(--inbound); }
+.hero-card .stat.s-outbound { --dot: var(--outbound); }
+.hero-card .stat.s-manual { --dot: var(--manual); }
+@media (max-width: 900px) {
+  .hero-card .hero-stat { border-bottom: 1px solid var(--border); }
+  .hero-card .stat { border-top: 0; }
+  .hero-card .stat-grid > .stat:nth-child(odd) { border-left: 0; }
+  .hero-card .stat-grid > .stat:nth-child(n+3) { border-top: 1px solid var(--border); }
+}
+@media (max-width: 560px) {
+  .hero-card .hero-grid { gap: 0; }
+  .hero-card .stat { padding: 12px 14px; border-top: 0 !important; border-left: 1px solid var(--border) !important; }
+  .hero-card .stat-grid > .stat:nth-child(2) { border-left: 0 !important; }
+  .hero-card .hero-stat { padding: 16px; }
+}
+
+/* the demo banner: a quiet strip, no brown */
+.banner { border-radius: var(--r-l); background: var(--panel); }
+.banner-demo { border-color: var(--border); }
+
+/* ---------- buttons: primary orange, secondary raised, link ---------- */
+.btn, .panel button.secondary, .panel .secondary, button.secondary {
+  background: var(--raised); border: 1px solid var(--border-strong); color: var(--text);
+  border-radius: var(--r-s); font-weight: 500;
+}
+.btn:hover, .panel button.secondary:not(.danger):hover, button.secondary:not(.danger):hover { border-color: #3a4757; background: #19212b; }
+
+
+/* ---------- chips: one shape ---------- */
+.chip { min-height: 30px; padding: 4px 12px; border-color: var(--border-strong); background: transparent; font-size: 13px; }
+.chip:hover { border-color: #3a4757; }
+.chip b { color: var(--text); }
+
+/* ---------- peer tables: quieter ---------- */
+.group-card { padding-top: 16px; }
+.group-head { padding: 0 var(--pad); }
+.peers th, .peers td { border-bottom-color: var(--border); }
+.peers th:first-child, .peers td:first-child { padding-left: var(--pad); }
+.peers th:last-child, .peers td:last-child { padding-right: var(--pad); }
+.peers tbody tr:not(.delivered-now):not(.leaving):hover td { background: var(--row); }
+/* the peer that brought the newest block: raised row with an orange edge, no brown tint */
+.peers tr.delivered-now td { background: var(--raised); }
+.scroll:not(.cards) .peers tr.delivered-now td:first-child { box-shadow: inset 2px 0 0 var(--accent); }
+.cards.cards tr.delivered-now { background: var(--raised); box-shadow: inset 2px 0 0 var(--accent); }
+/* kind: a dot and the name instead of a filled pill */
+.peers .kind { background: transparent; border: 1px solid var(--border-strong); color: var(--text); padding: 1px 8px 1px 7px; }
+.peers .kind::before { content: ""; display: inline-block; width: 6px; height: 6px; border-radius: 50%; margin-right: 6px; vertical-align: 1px; background: var(--faint); }
+.peers .kind.first::before { background: var(--outbound); }
+.peers .kind.first { background: transparent; color: var(--text); }
+.peers .kind.disg, .peers .kind.lion { background: rgba(248, 81, 73, .08); border-color: rgba(248, 81, 73, .35); color: #f0726b; }
+.peers .kind.disg::before, .peers .kind.lion::before { background: var(--bad); }
+.peers tr:is(.delivered-ever, .delivered-now) .kind:is(.disg, .lion) { background: rgba(248, 81, 73, .08); }
+.peers .kind.never { background: transparent; }
+.peers .kind.never::before { display: none; }
+.peers .net { border-radius: 4px; }
+
+/* ---------- block card ---------- */
+.block-summary, .block-more > summary { padding: 14px var(--pad); }
+.block-route, .block-recon { padding-left: var(--pad); padding-right: var(--pad); }
+.block-body { padding: 0 var(--pad) var(--pad); }
+.block-more.minor > summary { padding: 0 var(--pad) 14px; }
+.rt-switch { border-color: var(--border-strong); }
+.rt-switch button.on { background: var(--raised); }
+.rt-track { border-top-color: #2b3744; }
+
+/* ---------- stratum race: pools test ---------- */
+.auto-card { background: transparent; border: 0; padding: 0; margin-top: 14px; }
+.auto-card .auto-big { font-size: 30px; font-weight: 650; letter-spacing: -.02em; margin-top: 6px; }
+/* fee advice: one unit, costs in the text colour (a cost is no error) */
+.fee-advice { background: var(--panel-2); border: 1px solid var(--border-strong); border-radius: var(--r-l); padding: 14px 16px; }
+.fee-cost .fee-tile-value { color: var(--text); }
+.fee-tile-value { font-size: 22px; font-weight: 650; letter-spacing: -.02em; }
+.fee-tiles { gap: 8px 40px; margin: 10px 0 6px; }
+
+/* the final's top five as tiles when five fit side by side (10.12.2026:
+   no hole in the middle of the list); narrower they stay rows */
+.auto-card { container: autocard / inline-size; }
+@container autocard (min-width: 1000px) {
+  .auto-top { display: grid !important; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; padding-left: 0 !important; margin-top: 10px !important; list-style: none; counter-reset: fin; }
+  .auto-top:not(.at-all) > li.at-more { display: none !important; }
+  .auto-top li { display: flex; flex-direction: column; margin: 0 !important; counter-increment: fin; background: var(--panel-2); border: 1px solid var(--border); border-radius: var(--r-l); padding: 14px; }
+  .auto-top li:first-child { background: var(--raised); border-color: var(--border-strong); }
+  .auto-top li::before { content: counter(fin); display: block; font-size: 20px; font-weight: 650; color: var(--faint); margin-bottom: 4px; font-variant-numeric: tabular-nums; }
+  .auto-top li:first-child::before { color: var(--text); }
+  .auto-top .at-row { display: flex !important; flex-direction: column; align-items: flex-start; gap: 2px; flex: 1 1 auto; }
+  .auto-top .at-name { margin-bottom: 6px; }
+  .auto-top .at-name { font-weight: 650; font-size: 14px; line-height: 1.3; }
+  .auto-top .at-behind { text-align: left !important; }
+  .auto-top .at-behind, .auto-top .at-firsts { display: block !important; }
+  .auto-top .at-firsts { color: var(--faint); font-size: 12px; }
+  .auto-top .auto-connect { flex-direction: column; align-items: stretch !important; gap: 6px; margin-top: auto !important; padding-top: 8px; width: 100%; }
+  .auto-top .auto-connect code { width: auto !important; font-size: 11px; }
+  .auto-top .auto-connect button { align-self: flex-start; }
+  .auto-top.at-all { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+}
+
+/* ---------- traffic: neutral upload, blue download (orange is for "yours") ---------- */
+
+
+@container autocard (min-width: 1000px) {
+  .auto-top .at-behind { color: var(--text); font-size: 14px; font-weight: 600; }
+  .auto-top .at-behind .at-words { color: var(--muted); font-weight: 400; font-size: 13px; }
+  .auto-top .at-firsts { margin-top: 0 !important; }
+}
+/* long explanations read better in a measure, not across 1300 px */
+.block-recon .recon-tip, .block-route .note, .fee-advice p, .panel p.hint { max-width: 96ch; }
+/* fee advice in the test report: the trade on one line - the two tiles, the
+   condition beside them - when the card is wide enough */
+@container autocard (min-width: 760px) {
+  .auto-fee { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 28px; align-items: center; }
+  /* everything across, but the two tiles and their sentence (review: the
+     blockmintxfee note fell into the tiles' column and widened it) */
+  .auto-fee > * { grid-column: 1 / -1; }
+  .auto-fee > .fee-tiles { grid-column: 1; margin: 10px 0 8px; }
+  .auto-fee > .fee-tiles + p.hint { grid-column: 2; margin: 0; padding-left: 24px; border-left: 1px solid var(--border); }
+}
+/* the fee card on its own (11.12.2026): the same line on top, and in the
+   fold the table with its explanations beside it, not under it */
+#fee-advice { container-name: feeadvice; }
+.fee-one + .fee-one { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--border); }
+@container feeadvice (min-width: 900px) {
+  .fee-one { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 28px; align-items: center; }
+  .fee-one > * { grid-column: 1 / -1; }
+  .fee-one > .fee-tiles { grid-column: 1; margin: 10px 0 8px; }
+  .fee-one > .fee-tiles + p.hint { grid-column: 2; margin: 0; padding-left: 24px; border-left: 1px solid var(--border); }
+  .fee-one .fee-body { display: grid; grid-template-columns: max-content minmax(0, 1fr); column-gap: 40px; align-items: start; }
+  /* its own size, not the cell's: the table is a container for phones */
+  .fee-one .fee-body > .fee-table { grid-column: 1; grid-row: 1 / span 6; margin-top: 6px; container-type: normal; }
+  .fee-one .fee-body > p { grid-column: 2; }
+}
+@container autocard (min-width: 1000px) {
+  .auto-fee .fee-body { display: grid; grid-template-columns: max-content minmax(0, 1fr); column-gap: 40px; align-items: start; }
+  .auto-fee .fee-body > .fee-table { grid-column: 1; grid-row: 1 / span 6; margin-top: 6px; container-type: normal; }
+  .auto-fee .fee-body > p { grid-column: 2; }
+}

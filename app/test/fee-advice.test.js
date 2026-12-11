@@ -209,3 +209,25 @@ test('today\'s setting comes from the node, not from the newest block the pool r
   assert.equal(a.blocks, 0);
   assert.equal(a.minfee, 2);
 });
+
+test('R-0912-07: only a rate above today\'s setting is advised, and a too small saving is passed over first', () => {
+  const rows = blocks({ perTx: 0.1, cheapFees: 20 });
+  const at1 = fa.advise(rows, { minfee: 1 });
+  assert.equal(at1.state, 'ok');
+  assert.ok(at1.best > 1 && at1.lo > 1, `advised ${at1.lo}-${at1.best}, at a setting of 1`);
+  // From 2 sat/vB only rates that cut deeper are left, and they lose more.
+  assert.equal(fa.advise(rows, { minfee: 2 }).why, 'worse');
+  // The best gain saves under 20 ms; a rate that saves more still pays: that one.
+  const mixed = [];
+  for (let i = 0; i < 60; i++) {
+    const tx = 2000 + (i % 6) * 1000;
+    mixed.push({ height: 930_000 + i, tx, lag: 100 + tx * 0.095,
+      fees: tf.RATES.map((r) => (r < 0.5 ? [r, tx, 3_000_000] : r < 2 ? [r, tx - 200, 3_000_000] : [r, tx - 300, 2_993_000])) });
+  }
+  const m = fa.advise(mixed);
+  const half = m.table.find((r) => r.rate === 0.5);
+  assert.ok(half.savedMs < 20 && half.net > m.table.find((r) => r.rate === 2).net, 'the best gain is the small saving');
+  assert.equal(m.state, 'ok');
+  assert.ok(m.savedMs >= 20, `saved ${m.savedMs}`);
+  assert.equal(m.best, 2);
+});

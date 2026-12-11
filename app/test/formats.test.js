@@ -54,13 +54,15 @@ test('durations in one form, without an empty second unit', () => {
   assert.equal(f.fmtLong(2 * d), '2d');
 });
 
-test('sizes step B, kB, MB, GB and never read 0.0 MB', () => {
+test('sizes step B, kB, MB, GB, TB and never read 0.0 MB', () => {
   assert.equal(sp(f.fmtBytes(512)), '512 B');
   assert.equal(sp(f.fmtBytes(24000)), '24 kB');
   assert.equal(sp(f.fmtBytes(700000)), '700 kB');
   assert.equal(sp(f.fmtBytes(999700)), '1 MB', 'never "1,000 kB"');
   assert.equal(sp(f.fmtBytes(12.3e6)), '12 MB');
   assert.equal(sp(f.fmtBytes(1.34e9)), '1.3 GB');
+  assert.equal(sp(f.fmtBytes(999.97e9)), '1.0 TB', 'never "1000.0 GB"');
+  assert.equal(sp(f.fmtBytes(2.44e12)), '2.4 TB');
 });
 
 test('percent whole, a small share as under 1%', () => {

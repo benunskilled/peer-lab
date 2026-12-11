@@ -53,6 +53,9 @@ const SCREEN_BLOCKS = 10;
 // all on the same blocks, and that decides their order. As many blocks as
 // each had alone.
 const FINAL_POOLS = 15;
+// Finalists without an empty job first, at least (11.12.2026): "Without
+// empty" then has its five from the final too, measured on the same blocks.
+const FINAL_CLEAN = 5;
 const FINAL_BLOCKS = SCREEN_BLOCKS;
 const EVEN_MS = 50;
 // A pool just switched in needs a moment to connect and get its first job;
@@ -339,6 +342,15 @@ const byScore = (a, b) => (a.scoreMs ?? Infinity) - (b.scoreMs ?? Infinity);
  * Who the run would start with: the local pools, the listed pools racing
  * now that already have their 10 blocks, and the queue.
  */
+// An empty job first on most of these blocks it answered (11.12.2026).
+function emptyOn(poolId, races) {
+  if (!races.length) return false;
+  const seen = db.instance.prepare(`SELECT with_txs AS tx FROM stratum_observation
+      WHERE pool_id = ? AND latency_ms IS NOT NULL AND with_txs IS NOT NULL AND race_id IN (${races.map(() => '?').join(',')})`)
+    .all(poolId, ...races.map((r) => r.id));
+  return seen.filter((o) => o.tx === 0).length * 2 > seen.length;
+}
+
 function plan(kind = 'all') {
   const rows = chosenRows();
   const own = rows.filter((r) => isLocalHost(r.host));
@@ -366,7 +378,7 @@ function plan(kind = 'all') {
     if (mine.length < SCREEN_BLOCKS || !mine.every((race) => race.ms.has(r.id))) continue;
     done.add(k);
     tested.push({ row: r, entry: e, ...statsOn(r.id, mine), ...vsOwnOn(r.id, ownId, mine),
-      firstMs: behindFirstOn(r.id, mine), firsts: firstsOn(r.id, mine) });
+      firstMs: behindFirstOn(r.id, mine), firsts: firstsOn(r.id, mine), empty: emptyOn(r.id, mine) });
   }
   const queue = catalog.all().filter((p) => ofKind(kind)(p) && !done.has(`${p.host}:${p.port}`));
   const places = Math.min(PROBES, MAX_RACING - own.length);
@@ -425,8 +437,11 @@ function start(now = Date.now(), random = Math.random, kind = 'all') {
       err.code = 'NO_PLACES';
       throw err;
     }
+    // None yet - a fresh install before its first block (11.12.2026): it may
+    // start, the run waits for the next block anyway and says "Waiting for
+    // Core" if none comes. Blocks that stopped coming are what stops it.
     const core = lastCoreAt();
-    if (core == null || now - core > CORE_RECENT_MS) {
+    if (core != null && now - core > CORE_RECENT_MS) {
       const err = new Error('Core has not announced a block to Peer Lab lately (ZMQ hashblock) - the test is timed on it');
       err.code = 'NO_CORE';
       throw err;
@@ -439,7 +454,7 @@ function start(now = Date.now(), random = Math.random, kind = 'all') {
     // from before that run is kept (R-0712-06: a favourite was lost).
     const prev = readState();
     const before = prev.state !== 'off' && Array.isArray(prev.before) ? prev.before
-      : db.instance.prepare('SELECT id, chosen, enabled FROM stratum_pool').all();
+      : db.instance.prepare('SELECT id, chosen, enabled, label FROM stratum_pool').all();
     const ins = db.instance.prepare(`INSERT INTO stratum_auto_pool
       (host, port, pool_id, status, pos, joined_at, ended_at, blocks, misses, reports, score_ms, vs_own_ms, paired, first_ms, firsts)
       VALUES (@host, @port, @pool_id, @status, @pos, @joined_at, @ended_at, @blocks, @misses, @reports, @score_ms, @vs_own_ms, @paired, @first_ms, @firsts)`);
@@ -457,17 +472,21 @@ function start(now = Date.now(), random = Math.random, kind = 'all') {
     const out = db.instance.prepare('UPDATE stratum_pool SET chosen = 0, enabled = 0 WHERE id = ?');
     for (const r of p.publicRows) out.run(r.id);
     for (const r of p.own) db.instance.prepare('UPDATE stratum_pool SET enabled = 1 WHERE id = ?').run(r.id);
-    writeState({ state: 'running', startedAt: now, ownId: p.ownId, kind, places: p.places, before });
+    const preKey = (t) => `${String(t.entry.host).toLowerCase()}:${t.entry.port}`;
+    writeState({ state: 'running', startedAt: now, ownId: p.ownId, kind, places: p.places, before,
+      preTested: p.tested.map(preKey), preEmpty: p.tested.filter((t) => t.empty).map(preKey) });
     fill(now, p.places);
     return true;
   }).immediate();
 }
 
 // The tested pools with a result, fastest first: behind the first job of
-// each block, the most firsts on a tie - the order the page shows.
-function fastest(n) {
-  return db.instance
-    .prepare(`SELECT host, port FROM stratum_auto_pool
+// each block, the most firsts on a tie - the order the page shows. With
+// `skip`, the pools in it are passed over and the next move up ("Without
+// empty", 11.12.2026).
+function fastest(n, skip = null) {
+  const rows = db.instance
+    .prepare(`SELECT host, port, pool_id FROM stratum_auto_pool
               WHERE status = 'done' AND reports * ? >= ? * blocks AND first_ms IS NOT NULL
                 -- and, after a final, enough answers in it (R-0312-03)
                 AND (final_blocks IS NULL OR final_reports IS NULL OR final_reports * ? >= ? * final_blocks)
@@ -475,8 +494,39 @@ function fastest(n) {
               -- 0 ms): after Core decides, timed from the same announcement on
               -- every block and so comparable across groups; then the queue order,
               -- never the database's whim (R-0312-03 C).
-              ORDER BY final_ms IS NULL, final_ms, final_firsts DESC, first_ms, firsts DESC, score_ms IS NULL, score_ms, pos LIMIT ?`)
-    .all(SCREEN_BLOCKS, MIN_REPORTS, FINAL_BLOCKS, MIN_REPORTS, n);
+              ORDER BY final_ms IS NULL, final_ms, final_firsts DESC, first_ms, firsts DESC, score_ms IS NULL, score_ms, pos`)
+    .all(SCREEN_BLOCKS, MIN_REPORTS, FINAL_BLOCKS, MIN_REPORTS);
+  return rows.filter((r) => !(skip && r.pool_id != null && skip.has(r.pool_id))).slice(0, n);
+}
+
+// Pools whose first job was coinbase-only on most blocks they answered in
+// the run's test blocks: up to the final (11.12.2026, review: one that turned
+// "empty" only in the final left "Without empty" a finalist short), or to
+// the end with no final - a finished report does not change (R-1012-03).
+// A pool taken over as already tested is judged once, at the start, on the
+// blocks it was taken over on (s.preTested, s.preEmpty by host:port; review:
+// counted as without, it filled the final's places for those; a block caught
+// as the run began must not decide it).
+function emptyFirstIds(s) {
+  const until = s.finalAt || s.finishedAt || Number.MAX_SAFE_INTEGER;
+  const key = (h, p) => `${String(h).toLowerCase()}:${p}`;
+  const preTested = new Set(s.preTested || []);
+  const preEmpty = new Set(s.preEmpty || []);
+  const pre = new Set();
+  const out = new Set();
+  for (const r of db.instance.prepare(`SELECT host, port, pool_id AS id FROM stratum_auto_pool WHERE pool_id IS NOT NULL`).all()) {
+    const k = key(r.host, r.port);
+    if (preTested.has(k)) pre.add(r.id);
+    if (preEmpty.has(k)) out.add(r.id);
+  }
+  for (const { id } of db.instance.prepare(`SELECT pool_id AS id FROM stratum_observation
+      WHERE race_id IN (SELECT id FROM stratum_race WHERE created_at >= ? AND created_at <= ?) GROUP BY pool_id
+      HAVING SUM(CASE WHEN with_txs = 0 AND latency_ms IS NOT NULL THEN 1 ELSE 0 END) * 2
+        > SUM(CASE WHEN with_txs IS NOT NULL AND latency_ms IS NOT NULL THEN 1 ELSE 0 END)`)
+    .all(s.startedAt || 0, until)) {
+    if (!pre.has(id)) out.add(id);
+  }
+  return out;
 }
 
 /**
@@ -523,9 +573,13 @@ function restoreBefore(s) {
   if (!Array.isArray(s.before)) return;
   const was = new Map(s.before.map((r) => [r.id, r]));
   const set = db.instance.prepare('UPDATE stratum_pool SET chosen = ?, enabled = ? WHERE id = ?');
+  // The name the owner gave it: a test names a list pool as the list does
+  // (fill), and "Mein Alias" stayed "CKPool Solo Australia" (R-1012-03).
+  const name = db.instance.prepare('UPDATE stratum_pool SET label = ? WHERE id = ?');
   for (const r of db.instance.prepare('SELECT id FROM stratum_pool').all()) {
     const b = was.get(r.id);
     set.run(b ? b.chosen : 0, b ? b.enabled : 0, r.id);
+    if (b && typeof b.label === 'string' && b.label) name.run(b.label, r.id);
   }
 }
 
@@ -538,21 +592,24 @@ function finish(s, now, races) {
 }
 
 /**
- * Off. With `use`, the five fastest of a finished run join the race; else
+ * Off. With `use`, the five fastest of a finished run join the race (with
+ * `noEmpty`, the five fastest without an empty job first); else
  * the choice from before the run comes back (R-0312-03). Returns how
  * many joined. `use` on a run that is not finished (a page left open from an
  * earlier run) changes nothing (R-2911-01).
  */
-function stop({ use = false } = {}) {
+function stop({ use = false, run = null, noEmpty = false } = {}) {
   if (use) backfill();
   return db.instance.transaction(() => {
     const s = readState();
     let added = 0;
     if (use && s.state !== 'done') return null;
+    // A page still showing an earlier run: not this run's five (R-1012-03).
+    if (use && run != null && run !== s.startedAt) return null;
     // The five, or what is left of the race's twenty beside the local pools
     // (review) - still on the list.
     const locals = chosenRows().filter((r) => r.enabled && isLocalHost(r.host)).length;
-    const picks = use ? fastest(Math.max(0, Math.min(5, MAX_RACING - locals))).map((f) => catalog.find(f.host, f.port)).filter(Boolean) : [];
+    const picks = use ? fastest(Math.max(0, Math.min(5, MAX_RACING - locals)), noEmpty ? emptyFirstIds(s) : null).map((f) => catalog.find(f.host, f.port)).filter(Boolean) : [];
     if (use && picks.length) {
       // They replace the public pools raced before (back since the run ended,
       // 09.12.2026); the local ones stay. None to take: the choice stays
@@ -611,11 +668,11 @@ function finalBlocks(s, now) {
   return coreRaces({ since: s.finalAt, now }).filter((r) => r.at > s.finalAt + GRACE_MS).slice(0, FINAL_BLOCKS);
 }
 
-// Every pool has had its 10: the fastest ten race again, together. Fewer than
+// Every pool has had its 10: the fastest fifteen race again, together. Fewer than
 // two make no final. Returns whether it started.
 function startFinal(s, now) {
   const n = Math.min(FINAL_POOLS, placesOf(s));
-  const picks = n >= 2 ? fastest(n) : [];
+  const picks = n >= 2 ? withClean(fastest(n), n, emptyFirstIds(s)) : [];
   if (picks.length < 2) return false;
   for (const f of picks) {
     const entry = catalog.find(f.host, f.port);
@@ -629,6 +686,27 @@ function startFinal(s, now) {
   }
   writeState({ ...s, finalAt: now });
   return true;
+}
+
+// The fastest n, but with FINAL_CLEAN of them (or as many as there are)
+// without an empty job first: the next such pools take the places of the
+// slowest empty ones (11.12.2026). The fastest five always stay: with few
+// places fewer are swapped in (review).
+function withClean(picks, n, empty) {
+  const isEmpty = (p) => p.pool_id != null && empty.has(p.pool_id);
+  const want = Math.max(0, Math.min(FINAL_CLEAN, n - 5));
+  const clean = picks.filter((p) => !isEmpty(p)).length;
+  if (clean >= want) return picks;
+  const key = (p) => `${String(p.host).toLowerCase()}:${p.port}`;
+  const inPicks = new Set(picks.map(key));
+  const extra = fastest(want, empty).filter((p) => !inPicks.has(key(p))).slice(0, want - clean);
+  if (!extra.length) return picks;
+  const out = picks.slice();
+  let drop = extra.length - (n - out.length);
+  for (let i = out.length - 1; i >= 0 && drop > 0; i -= 1) {
+    if (isEmpty(out[i])) { out.splice(i, 1); drop -= 1; }
+  }
+  return [...out, ...extra];
 }
 
 // Behind the first in the final: the same rule as the test blocks, over the
@@ -709,6 +787,15 @@ function status() {
   return db.instance.transaction(() => statusNow())();
 }
 
+// The pools stop({ use }) would take now, as the page's rows; with `skip`,
+// those stop({ use, noEmpty }) would take.
+function picksNow(ranking, skip = null) {
+  const locals = chosenRows().filter((r) => r.enabled && isLocalHost(r.host)).length;
+  const key = (p) => `${String(p.host).toLowerCase()}:${p.port}`;
+  const byKey = new Map(ranking.map((p) => [key(p), p]));
+  return fastest(Math.max(0, Math.min(5, MAX_RACING - locals)), skip).map((f) => byKey.get(key(f))).filter(Boolean);
+}
+
 function statusNow() {
   const s = readState();
   if (s.state === 'off') return { state: 'off', ...preview() };
@@ -738,12 +825,7 @@ function statusNow() {
   // coreSilent cannot see.
   const lastCounted = Math.max(races.length ? races[races.length - 1].at : 0, s.finalAt || 0, s.startedAt || 0);
   const stalledMin = running && Date.now() - lastCounted > STALL_MS ? Math.floor((Date.now() - lastCounted) / 60_000) : null;
-  // Pools whose first job was coinbase-only on most blocks they answered in
-  // this test: its own blocks only, not the whole pool history on each call.
-  const emptyFirst = new Set(db.instance.prepare(`SELECT pool_id AS id FROM stratum_observation
-      WHERE race_id IN (SELECT id FROM stratum_race WHERE created_at >= ?) GROUP BY pool_id
-      HAVING SUM(CASE WHEN with_txs = 0 AND latency_ms IS NOT NULL THEN 1 ELSE 0 END) * 2
-        > SUM(CASE WHEN with_txs IS NOT NULL AND latency_ms IS NOT NULL THEN 1 ELSE 0 END)`).all(s.startedAt || 0).map((r) => r.id));
+  const emptyFirst = emptyFirstIds(s);
   const pools = [];
   const left = [];
   let queued = 0;
@@ -785,6 +867,7 @@ function statusNow() {
       country: entry ? entry.country : null,
       continent: entry ? continentOf(entry.country) : null,
       emptyFirst: e.pool_id != null && emptyFirst.has(e.pool_id),
+      sv2: Boolean(entry && entry.sv2),
       status: e.status === 'done' ? 'done' : e.status === 'final' ? 'final' : 'probe',
       ...st,
       ...fin,
@@ -852,7 +935,11 @@ function statusNow() {
     silent: pools.filter((p) => p.status === 'done' && p.blocks && !p.reports).length,
     fewReports: ranking.filter((p) => p.fewReports).length,
     minReports: MIN_REPORTS,
-    fastest: measured.slice(0, 5),
+    // Exactly the pools "Use the top 5" takes, in its order (R-1012-03): the
+    // final's list showed finalists the button passes over for too few answers.
+    fastest: picksNow(ranking),
+    // What "Without empty" shows and takes (11.12.2026).
+    fastestNoEmpty: picksNow(ranking, emptyFirst),
     ranking,
     screenBlocks: SCREEN_BLOCKS,
     // For "Run again": how long the next run would take.
@@ -864,5 +951,5 @@ function statusNow() {
 module.exports = {
   KINDS, CORE_RECENT_MS, start, stop, step, status, locked, preview, isLocalHost, queueOrder, continentOf, readState,
   PROBES, SCREEN_BLOCKS, GRACE_MS, BLOCK_MS, META_KEY, MIN_REPORTS, UNRACED_AFTER_MS, estimateMs, markListening,
-  FINAL_POOLS, FINAL_BLOCKS,
+  FINAL_POOLS, FINAL_CLEAN, FINAL_BLOCKS,
 };

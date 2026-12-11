@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.4.0 – 2026-12-11
+
+- Pools test: a switch between the fastest 5 and the fastest 5 without "empty". The final always holds at least 5 pools without an empty job first, so both are measured head to head. "Use the top 5" takes the five shown.
+- Peers: more programs named, among them the vTorrent NG wallet, Eloipool, old relay networks and KIT's monitoring. An IP's blocks add up only over the same software.
+- Traffic: how many nodes synced from yours, and how many GB of blocks they took.
+- Pools: an "SV2" tag where the operator also offers Stratum V2. 206 pools in the list.
+- blockmintxfee advice: only rates above today's setting; says what the time saved is worked out from.
+- Peer list: pool nodes have a filter of their own, beside the nodes. Outbound and Manual show no filters; providers and countries count connected peers only.
+- Pools test: the page's five are the button's; a page still showing an older test says so.
+- New look: one style across the page – cards, labels and buttons alike, the top as one row of figures. The blockmintxfee advice and the pools test's final use the room of a wide screen.
+- Every card is folded the first time the page opens, once per device.
+- Operators as of 11 December 2026, Tor exits as of 11 December, locations as of 1 December.
+
 ## 1.3.0 – 2026-12-09
 
 - Pools test: "Use the top 5" puts the fastest pools into your race, in place of the public pools you raced before. Until you press it, your earlier pools race again as soon as the test ends.

@@ -79,6 +79,7 @@ var kindExamples = map[string]string{
 	"MagicalBitcoinWallet":                          "Wallet",
 	"Wallet v0.1":                                   "Wallet",
 	"/BitcoinSPV:0.7/":                              "Wallet",
+	"/vtorrent-btc:0.1.0/":                          "Wallet",
 	"/Notoshi/":                                     "Other light client",
 	"/pyspv:0.0.1-alpha1/":                          "Other light client",
 	"/chainhorn:0.04/":                              "Other light client",
@@ -321,7 +322,7 @@ func TestClientsFoundOn24October(t *testing.T) {
 		t.Errorf("Bisq about: %q", got)
 	}
 	for subver, want := range map[string]string{
-		"/WalletKit:0.1.0/":              "Unstoppable Wallet on iPhone",
+		"/WalletKit:0.1.0/":              "Probably Unstoppable Wallet on iPhone",
 		"/btcwire:0.4.1/Satoshi:0.19/":   "Pool Detective",
 		"/Denovo:0.7.0/":                 "Denovo",
 		"/programmingbitcoin:0.1/":       "Code from Jimmy Song",

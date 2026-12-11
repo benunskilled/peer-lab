@@ -192,6 +192,36 @@ test('the run ends when every listed pool had its 10: only the local pool races,
   assert.deepEqual(racing().map((p) => p.id).sort((x, y) => x - y), [own, ...fast].sort((x, y) => x - y));
 });
 
+test('"Without empty" (11.12.2026): the five fastest without an empty job first, and the button takes those', async () => {
+  reset();
+  const own = addPool('GoBrrr', 'gobrrr', 3333);
+  auto.start(0, () => 0.5);
+  const fast = new Set(rows('probe').slice(0, 5).map((p) => p.pool_id));
+  let i = 1;
+  while (auto.readState().state === 'running' && i < 1000) {
+    block(i * 10 * MIN, (id) => (id === own ? 100 : fast.has(id) ? 10 : i <= 20 ? 300 : undefined));
+    auto.step(i * 10 * MIN + 1);
+    i += 1;
+  }
+  // Two of the fast five sent a coinbase-only job first on every block.
+  const empty = [...fast].slice(0, 2);
+  db.instance.prepare(`UPDATE stratum_observation SET with_txs = CASE WHEN pool_id IN (${empty.join(',')}) THEN 0 ELSE 1 END`).run();
+  const s = auto.status();
+  assert.equal(s.state, 'done');
+  assert.equal(s.fastest.length, 5);
+  assert.equal(s.fastest.filter((p) => p.emptyFirst).length, 2);
+  assert.equal(s.fastestNoEmpty.length, 5, 'the next ones move up');
+  assert.ok(s.fastestNoEmpty.every((p) => !p.emptyFirst));
+  const key = (p) => `${p.host}:${p.port}`;
+  const shown = s.fastestNoEmpty.map(key);
+  assert.deepEqual(shown.slice(0, 3).sort(), s.fastest.filter((p) => !p.emptyFirst).map(key).sort(), 'the three fast ones stay on top');
+  const r = await api('/api/pools/auto', { on: false, use: true, run: s.startedAt, noEmpty: true });
+  assert.equal(r.status, 200);
+  assert.equal(r.body.added, 5);
+  const now = db.instance.prepare('SELECT host, port FROM stratum_pool WHERE chosen = 1 AND enabled = 1 AND id != ?').all(own).map(key);
+  assert.deepEqual(now.sort(), shown.slice().sort(), 'exactly the five shown race');
+});
+
 test('pools racing before the run with 10 blocks count as tested; a paused one and a second spelling do not', () => {
   reset();
   const own = addPool('GoBrrr', 'gobrrr', 3333);
@@ -251,7 +281,9 @@ test('a run of solo or shared pools tests only those; many local pools leave few
 
 test('review: no Core announcements, ranking behind the first job, "Use the top 5" within twenty', async () => {
   reset();
+  // Core's last announcement long ago (none at all may start, 11.12.2026).
   db.instance.prepare('DELETE FROM relay_race').run();
+  db.instance.prepare(`INSERT INTO relay_race (block_hash, detected_at) VALUES ('old', ?)`).run(Date.now() - auto.CORE_RECENT_MS - 60_000);
   addPool('GoBrrr', 'gobrrr', 3333);
   assert.throws(() => auto.start(Date.now(), () => 0.5), /Core has not announced/);
   toggle.setEnabled(true);
@@ -277,7 +309,9 @@ test('review: no Core announcements, ranking behind the first job, "Use the top 
   assert.equal(s.faster, 1);
   assert.equal(s.slower, 0);
   assert.equal(s.even, 3);
-  assert.deepEqual(s.fastest.map((p) => p.name), [list[3].name, list[2].name, list[1].name, list[0].name]);
+  assert.deepEqual(s.ranking.map((p) => p.name), [list[3].name, list[2].name, list[1].name, list[0].name]);
+  // The page's top: just what the button takes - two beside eighteen local pools (R-1012-03).
+  assert.deepEqual(s.fastest.map((p) => p.name), [list[3].name, list[2].name]);
   // The winner's server for the copy line in the card.
   assert.deepEqual([s.fastest[0].host, s.fastest[0].port], [list[3].host, list[3].port]);
   assert.equal(s.ranking.length, 4, 'the whole ranking');
@@ -588,6 +622,78 @@ test('the final: the fastest fifteen race again on the same blocks, and that dec
   assert.ok(racing().some((p) => p.id === star));
 });
 
+test('the final holds five without an empty job first, so "Without empty" is measured on its blocks too (11.12.2026)', () => {
+  reset();
+  const own = addPool('GoBrrr', 'gobrrr', 3333);
+  auto.start(0, () => 0.5);
+  // Nine pools in ten send an empty job first and are fastest; the rest come 50+ ms later.
+  const isEmpty = (id) => id !== own && id % 10 !== 0;
+  const mark = () => db.instance.prepare(`UPDATE stratum_observation SET with_txs = CASE WHEN pool_id = ? OR pool_id % 10 = 0 THEN 1 ELSE 0 END WHERE with_txs IS NULL`).run(own);
+  let i = 1;
+  while (auto.readState().state === 'running' && i < 1000) {
+    block(i * 10 * MIN, (id) => (id === own ? 100 : isEmpty(id) ? 0 : 50 + (id % 40)));
+    mark();
+    auto.step(i * 10 * MIN + 1);
+    if (auto.readState().finalAt && i < 1000) {
+      const finalists = racing().filter((p) => p.id !== own);
+      if (finalists.length === auto.FINAL_POOLS) {
+        assert.equal(finalists.filter((p) => !isEmpty(p.id)).length, auto.FINAL_CLEAN, 'five without empty in the final');
+      }
+    }
+    i += 1;
+  }
+  const s = auto.status();
+  assert.equal(s.state, 'done');
+  assert.equal(s.fastest.filter((p) => p.emptyFirst).length, 5, 'the fastest five are all empty');
+  assert.equal(s.fastestNoEmpty.length, 5);
+  assert.ok(s.fastestNoEmpty.every((p) => !p.emptyFirst && p.finalMs != null), 'all five without empty were in the final');
+});
+
+test('pools tested before the run count as empty by their own blocks, and empty only in the final does not count (review 11.12.2026)', () => {
+  reset();
+  const own = addPool('GoBrrr', 'gobrrr', 3333);
+  // Five racing before, fastest of all and always empty first.
+  const pre = [1, 2, 3, 4, 5].map((k) => addPool(list[k].name, list[k].host, list[k].port, 1));
+  for (let k = 12; k >= 1; k -= 1) block(-k * 10 * MIN, (id) => (id === own ? 100 : pre.includes(id) ? 0 : undefined));
+  db.instance.prepare('UPDATE stratum_observation SET with_txs = CASE WHEN pool_id = ? THEN 1 ELSE 0 END').run(own);
+  auto.start(0, () => 0.5);
+  assert.equal(rows('done').length, 5, 'the five count as tested');
+  // In the run, nine in ten are empty too; in the final every pool sends an empty job first.
+  const isEmpty = (id) => pre.includes(id) || (id !== own && id % 10 !== 0);
+  let i = 1;
+  let checked = 0;
+  while (auto.readState().state === 'running' && i < 1000) {
+    const inFinal = Boolean(auto.readState().finalAt);
+    block(i * 10 * MIN, (id) => (id === own ? 100 : isEmpty(id) ? 0 : 50 + (id % 40)));
+    // The ones without: empty on one block in five of the test, so the final's ten tip them over without the freeze.
+    db.instance.prepare(`UPDATE stratum_observation SET with_txs = CASE WHEN pool_id = ? THEN 1 WHEN ? THEN 0 WHEN pool_id % 10 = 0 THEN ? ELSE 0 END WHERE with_txs IS NULL`).run(own, inFinal ? 1 : 0, i % 5 === 0 ? 0 : 1);
+    auto.step(i * 10 * MIN + 1);
+    const finalists = racing().filter((p) => p.id !== own);
+    if (auto.readState().finalAt && finalists.length === auto.FINAL_POOLS) {
+      assert.equal(finalists.filter((p) => !isEmpty(p.id)).length, auto.FINAL_CLEAN, 'five without empty in the final');
+      checked += 1;
+    }
+    i += 1;
+  }
+  assert.ok(checked > 0);
+  const s = auto.status();
+  assert.equal(s.state, 'done');
+  assert.ok(s.fastest.every((p) => p.emptyFirst));
+  assert.equal(s.fastestNoEmpty.length, 5);
+  assert.ok(s.fastestNoEmpty.every((p) => p.finalMs != null), 'all five without empty were in the final');
+});
+
+test('a fresh install may start before its first block; blocks that stopped coming stop it (11.12.2026)', () => {
+  reset();
+  addPool('GoBrrr', 'gobrrr', 3333);
+  db.instance.prepare('DELETE FROM relay_race').run();
+  assert.doesNotThrow(() => auto.start(10 * MIN, () => 0.5), 'no block seen yet: it starts');
+  assert.equal(auto.readState().state, 'running');
+  auto.stop();
+  db.instance.prepare(`INSERT INTO relay_race (block_hash, detected_at) VALUES ('old', ?)`).run(0);
+  assert.throws(() => auto.start(auto.CORE_RECENT_MS + 1, () => 0.5), (e) => e.code === 'NO_CORE', 'blocks stopped coming: refused');
+});
+
 test('stopped without "Use the top 5", the choice from before the run comes back', () => {
   // R-0312-03: a favourite added by hand stayed switched off, the pools
   // tested stayed in the race.
@@ -663,4 +769,52 @@ test('no block counted for over an hour: the status says for how long', () => {
   assert.equal(auto.status().stalledMin, 70);
   block(t - 5 * MIN, () => 0);
   assert.equal(auto.status().stalledMin, null);
+});
+
+test('R-1012-03: a favourite added just before a test, and its own name, come back after it', () => {
+  reset();
+  addPool('GoBrrr', 'gobrrr', 3333);
+  // A list pool under a name of the owner's, with no race of its own yet.
+  const fav = addPool('My alias', list[0].host, list[0].port);
+  auto.start(Date.now(), () => 0.5);
+  assert.equal(db.instance.prepare('SELECT chosen FROM stratum_pool WHERE id = ?').get(fav).chosen === 0
+    || db.instance.prepare('SELECT label FROM stratum_pool WHERE id = ?').get(fav).label !== 'My alias', true, 'the test took it over');
+  // The daily clean-up runs during the test.
+  require('../src/lib/queries').pruneOldData();
+  assert.ok(db.instance.prepare('SELECT 1 FROM stratum_pool WHERE id = ?').get(fav), 'kept through the clean-up');
+  auto.stop();
+  const row = db.instance.prepare('SELECT chosen, enabled, label FROM stratum_pool WHERE id = ?').get(fav);
+  assert.deepEqual([row.chosen, row.enabled, row.label], [1, 1, 'My alias']);
+});
+
+test('R-1012-03: "Use the top 5" from a page showing an earlier run takes nothing', async () => {
+  reset();
+  addPool('GoBrrr', 'gobrrr', 3333);
+  db.instance.prepare(`INSERT INTO meta (key, value) VALUES ('stratum_auto', ?)`).run(JSON.stringify({ state: 'done', startedAt: 5000, finishedAt: 6000, kind: 'all', places: 2 }));
+  const ins = db.instance.prepare(`INSERT INTO stratum_auto_pool (host, port, status, pos, blocks, misses, reports, score_ms, first_ms, firsts) VALUES (?, ?, 'done', 0, 10, 0, 10, 100, 0, 5)`);
+  ins.run(list[0].host, list[0].port);
+  const stale = await api('/api/pools/auto', { on: false, use: true, run: 1000 });
+  assert.equal(stale.status, 409);
+  assert.equal(auto.readState().state, 'done', 'the newer run is left as it is');
+  const fresh = await api('/api/pools/auto', { on: false, use: true, run: 5000 });
+  assert.equal(fresh.status, 200);
+  assert.equal(fresh.body.added, 1);
+});
+
+test('R-1012-03: the page\'s top five are the button\'s, not finalists with too few answers', () => {
+  reset();
+  addPool('GoBrrr', 'gobrrr', 3333);
+  db.instance.prepare(`INSERT INTO meta (key, value) VALUES ('stratum_auto', ?)`).run(JSON.stringify({ state: 'done', startedAt: 0, finishedAt: 1, kind: 'all', places: 15 }));
+  const ins = db.instance.prepare(`INSERT INTO stratum_auto_pool (host, port, status, pos, blocks, misses, reports, score_ms, first_ms, firsts, final_ms, final_firsts, final_blocks, final_reports)
+    VALUES (?, ?, 'done', ?, 10, 0, 10, 100, ?, 1, ?, 1, ?, ?)`);
+  // Three finalists that answered all ten, three that answered one; two not in the final.
+  for (let i = 0; i < 3; i += 1) ins.run(list[i].host, list[i].port, i, 10, 10 + i, 10, 10);
+  for (let i = 3; i < 6; i += 1) ins.run(list[i].host, list[i].port, i, 10, 0, 10, 1);
+  for (let i = 6; i < 8; i += 1) ins.run(list[i].host, list[i].port, i, 20 + i, null, null, null);
+  const s = auto.status();
+  const shown = s.fastest.map((p) => p.host);
+  assert.deepEqual(shown, [list[0].host, list[1].host, list[2].host, list[6].host, list[7].host]);
+  auto.stop({ use: true });
+  const racing = db.instance.prepare('SELECT host FROM stratum_pool WHERE chosen = 1 AND enabled = 1 AND host != ?').all('gobrrr').map((r) => r.host);
+  assert.deepEqual(racing.sort(), [...shown].sort(), 'the button takes the pools the page shows');
 });

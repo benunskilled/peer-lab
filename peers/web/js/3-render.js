@@ -235,8 +235,11 @@
   // held the kind "Other", and picking it showed "Other" a second time. An
   // indexer (electrs, Fulcrum) is there for wallets, and alone it was a chip
   // for one peer, mostly the node's own.
+  // Pool nodes are a group of their own beside the nodes (09.12.2026): among
+  // 300 nodes the few of them were lost.
   const groupOf = (kind) =>
-    kind.startsWith("Node") || kind === POOL_KIND ? "Nodes"
+    kind.startsWith("Node") ? "Nodes"
+    : kind === POOL_KIND ? "Pool nodes"
     : kind === "Wallet" || kind === "Lightning wallet" || kind === "Other light client" || kind === "Indexer" ? "Wallets"
     : kind === "Crawler" || kind === "Research scanner" ? "Watchers"
     : kind;

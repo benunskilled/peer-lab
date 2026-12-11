@@ -58,7 +58,7 @@
   // The mix under a heading counts what is in the table - and each count is
   // the way to those peers. Clicking "5 Pool node" shows exactly those five,
   // here and on the map; clicking it again puts everyone back.
-  const KIND_ORDER = ["Nodes", "Wallets", "Watchers", "Disguised", "No name", "Other"];
+  const KIND_ORDER = ["Nodes", "Pool nodes", "Wallets", "Watchers", "Disguised", "No name", "Other"];
   function renderKindMix(el, peers) {
     const n = new Map();
     // Altcoins are in the "other chain" chip beside these, not a group of their own.
@@ -228,7 +228,7 @@
   // An inbound peer is counted over every port its IP came in from (byIp,
   // the dashboard's peer()): it comes back from a new one almost every time.
   const firstTitle = (r) => `First for ${r.first} of the ${r.eligible} blocks ` +
-    (r.byIp ? "this IP was connected for, over all its incoming connections." : "it was connected for.");
+    (r.byIp ? "this IP was connected for, over all its incoming connections with the same software." : "it was connected for.");
   // How often a peer was first, on a phone card under its pill (22.11.2026):
   // "82× first", which needs no key - a bar against the best peer did.
   // Nothing for a peer never first.

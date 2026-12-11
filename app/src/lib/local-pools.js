@@ -48,10 +48,17 @@ const LOCAL_POOLS = [
  * hand, and the dashboard polls far more often.
  */
 const RECHECK_MS = 5 * 60 * 1000;
+// None found: asked again soon at first, then as seldom as above. Right after
+// an install the first lookup came back empty and "✓ found" took five
+// minutes (11.12.2026); asking every half minute for good would send the five
+// names upstream all day on an Umbrel with no pool app. Starts over when the
+// race is switched on (restart()).
+const RECHECK_EMPTY_STEPS_MS = [10_000, 20_000, 40_000, 80_000];
 const TIMEOUT_MS = 2000;
 
 let lookup = (host) => dns.promises.lookup(host);
 let checkedAtMs = 0;
+let emptyLooks = 0;
 let found = new Set();
 let inFlight = null;
 
@@ -73,9 +80,11 @@ async function check() {
 /** Keys of the pool apps that answer on this Umbrel, from cache when fresh. */
 async function installed() {
   if (inFlight) return inFlight;
-  if (checkedAtMs && Date.now() - checkedAtMs < RECHECK_MS) return found;
+  const wait = found.size ? RECHECK_MS : (RECHECK_EMPTY_STEPS_MS[emptyLooks - 1] ?? RECHECK_MS);
+  if (checkedAtMs && Date.now() - checkedAtMs < wait) return found;
   inFlight = check().then((keys) => {
     found = keys;
+    emptyLooks = keys.size ? 0 : emptyLooks + 1;
     checkedAtMs = Date.now();
     inFlight = null;
     return keys;
@@ -101,10 +110,17 @@ async function list(configuredPools, { look = true } = {}) {
   }));
 }
 
+/** The race was switched on: look now, and soon again while none is found. */
+function restart() {
+  checkedAtMs = 0;
+  emptyLooks = 0;
+}
+
 /** For tests: replace the name lookup and forget the cache. */
 function _setLookup(fn) {
   lookup = fn;
   checkedAtMs = 0;
+  emptyLooks = 0;
   found = new Set();
   inFlight = null;
 }
@@ -127,4 +143,4 @@ function canUseIpc(pool, isLocal) {
   return Boolean(l && l.ipc);
 }
 
-module.exports = { LOCAL_POOLS, list, installed, umbrelPool, canUseIpc, _setLookup };
+module.exports = { LOCAL_POOLS, RECHECK_MS, RECHECK_EMPTY_STEPS_MS, list, installed, restart, umbrelPool, canUseIpc, _setLookup };

@@ -2,6 +2,7 @@
 
 const db = require('../db');
 const { dayOf } = require('../traffic');
+const syncHelp = require('../sync-help');
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -34,6 +35,8 @@ function trafficDays(days = 30, nowMs = Date.now()) {
     week: measured(7),
     month: measured(30),
     since: (db.instance.prepare(`SELECT MIN(day) AS day FROM traffic_day`).get() || {}).day || null,
+    // Nodes that synced from this one: null until the first.
+    helped: syncHelp.summary(),
   };
 }
 

@@ -41,6 +41,8 @@ function withRows(rows) {
       routed: Boolean(p.routed),
       // A relay passes on another pool's jobs (its name here), from its own place.
       relay: p.relay || null,
+      // The operator also offers Stratum V2 (its page in sv2, 09.12.2026).
+      sv2: Boolean(p.sv2),
       // Ticked: in the race table, running or paused by its switch there.
       // An unticked row (chosen 0) only keeps the numbers for a tick later.
       id: row && row.chosen ? row.id : null,

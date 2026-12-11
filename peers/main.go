@@ -187,6 +187,13 @@ func (c *rpcClient) getPeerInfo(ctx context.Context) ([]rawPeer, error) {
 	if out.Result == nil {
 		return nil, &shownError{line: "sent no peer list", err: fmt.Errorf("RPC reply without a result (HTTP %d)", resp.StatusCode)}
 	}
+	// A null or address-less entry is a broken reply, not a peer (R-0912-09):
+	// it showed as a peer with no address. The last good list stays.
+	for _, p := range out.Result {
+		if p.Addr == "" {
+			return nil, &shownError{line: "sent a peer without an address", err: fmt.Errorf("RPC reply with a peer without an address (HTTP %d)", resp.StatusCode)}
+		}
+	}
 	return out.Result, nil
 }
 

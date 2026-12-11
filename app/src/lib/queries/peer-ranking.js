@@ -62,7 +62,23 @@ function slotFillTrialAddresses() {
 // of its IP that ever connected in (ipFirst, ipEligible). Never over Tor,
 // I2P, CJDNS or a local address: there every peer comes in from the same
 // proxy address. The ranking and Slot Fill keep counting per address.
+// Only the same software adds up (09.12.2026): one IP ran a Core node that
+// brought blocks first and, beside it, a tool with no services - the tool's
+// row showed the node's blocks. "/Satoshi:31.1.0/" and "/Satoshi:31.0.0/" are
+// one software; "/btcwire:0.5.0/" is another.
 let ipTotalsStmt;
+const likeEscape = (t) => t.replace(/[\\%_]/g, (c) => `\\${c}`);
+// The LIKE pattern for a user agent's software: its first name, any version.
+function softwarePattern(subver) {
+  const ua = subver || '';
+  // A program on btcd's library is named second (/btcwire:0.5.0/paymoney:…/):
+  // btcwire alone would put neutrino, utreexod and the rest together (review).
+  const lib = /^\/btcwire:[^/]*\/([^:/]+)([:/])/.exec(ua);
+  if (lib) return `/btcwire:%/${likeEscape(lib[1])}${lib[2]}%`;
+  // The name with the mark after it as written: /node-stratum/ has no ":".
+  const m = /^\/([^:/]*)([:/])/.exec(ua);
+  return m && m[1] ? `/${likeEscape(m[1])}${m[2]}%` : likeEscape(ua);
+}
 function addIpTotals(raw, rows) {
   if (!ipTotalsStmt) {
     // A range on the address index: every "host:port" sorts between "host:"
@@ -71,15 +87,17 @@ function addIpTotals(raw, rows) {
       SELECT COALESCE(SUM(prs.eligible), 0) AS eligible, COALESCE(SUM(prs.first), 0) AS first
         FROM peer p JOIN peer_relay_stats prs ON prs.peer_id = p.id
        WHERE p.address >= ? AND p.address < ?
-         AND EXISTS (SELECT 1 FROM peer_session s WHERE s.peer_id = p.id AND s.direction = 'inbound')`);
+         AND EXISTS (SELECT 1 FROM peer_session s WHERE s.peer_id = p.id AND s.direction = 'inbound'
+                       AND COALESCE(s.subver, '') LIKE ? ESCAPE '\\')`);
   }
   const byHost = new Map();
   raw.forEach((r, i) => {
     if (r.liveDirection !== 'inbound' || !['ipv4', 'ipv6'].includes(r.coreNetwork)) return;
     const host = r.address.slice(0, r.address.lastIndexOf(':'));
     if (!host) return;
-    if (!byHost.has(host)) byHost.set(host, ipTotalsStmt.get(`${host}:`, `${host};`));
-    const t = byHost.get(host);
+    const key = `${host} ${softwarePattern(r.client)}`;
+    if (!byHost.has(key)) byHost.set(key, ipTotalsStmt.get(`${host}:`, `${host};`, softwarePattern(r.client)));
+    const t = byHost.get(key);
     if (t.eligible > rows[i].eligible) {
       rows[i].ipFirst = t.first;
       rows[i].ipEligible = t.eligible;

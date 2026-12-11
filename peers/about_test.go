@@ -21,7 +21,7 @@ func TestOtherAbouts(t *testing.T) {
 		{"", 70016, "Introduced itself without a name"},
 		{"", 0, "Has not said what it is"},
 		{"/bitcoinj:0.17/", 70013, "bitcoinj, a Java library"},
-		{"/dsn.kastel.kit.edu/bitcoin:28.0.0/", 70016, "Probably KIT Karlsruhe's Bitcoin network monitoring"},
+		{"/dsn.kastel.kit.edu/bitcoin:28.0.0/", 70016, "KIT Karlsruhe's Bitcoin network monitoring"},
 		{"/btcwire:0.5.0/:/", 70016, "A program on btcd's Go library that left its own name empty"},
 		{"/GlobalNodeMap:2.1/", 70016, "Named like a node map; nothing public says whose"},
 		{"/pycoinnet/", 70016, "spruned, a Bitcoin client"},
@@ -409,7 +409,7 @@ func TestAboutReadsTheBareName(t *testing.T) {
 // "Claims: the wallet Elastum", not "the wallet Named like Elastum".
 func TestWalletClaimDropsHedge(t *testing.T) {
 	for about, want := range map[string]string{
-		"Named like Elastum, a former exchange; talks to nodes through bitcoinj": "the wallet Elastum",
+		"Named like Elastum, a former exchange":         "the wallet Elastum",
 		"Probably Foo, a wallet":                        "the wallet Foo",
 		"Bitcoin Wallet, the Android app by Schildbach": "the wallet Bitcoin Wallet",
 	} {

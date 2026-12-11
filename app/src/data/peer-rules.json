@@ -125,6 +125,20 @@
       "relays": true
     },
     {
+      "kind": "Pool node",
+      "pattern": "^/BitcoinNode:[^/]*/Eloipool:",
+      "flags": "i",
+      "reads": "no-mempool",
+      "relays": true
+    },
+    {
+      "kind": "Pool node",
+      "pattern": "^/ViaBTC:bitpeer",
+      "flags": "i",
+      "reads": "no-mempool",
+      "relays": true
+    },
+    {
       "kind": "Node (BitcoinRocks)",
       "pattern": "^/BitcoinRocks:",
       "flags": "",
@@ -295,6 +309,13 @@
     {
       "kind": "Wallet",
       "pattern": "^/BitcoinSPV:",
+      "flags": "i",
+      "reads": "bare",
+      "relays": false
+    },
+    {
+      "kind": "Wallet",
+      "pattern": "^/vtorrent-btc:",
       "flags": "i",
       "reads": "bare",
       "relays": false
@@ -1209,6 +1230,7 @@
     "/BitcoinEcho:0.1.0/": "Node (other)",
     "/BitcoinKit:0.1.0/": "Wallet",
     "/BitcoinMachineCode:0.1.0/": "Node (other)",
+    "/BitcoinNode:0.1/Eloipool:0.1/": "Pool node",
     "/BitcoinRocks:31.1.1/": "Node (BitcoinRocks)",
     "/BitcoinSPV:0.7/": "Wallet",
     "/BitcoinSwift:0.0.1/": "Other light client",
@@ -1217,6 +1239,7 @@
     "/BitcoinWolfe:0.1.0/": "Node (other)",
     "/Bitflash:btc-light/": "Other light client",
     "/Bither:1.3.8/": "Wallet",
+    "/Bitpeer:0.2.3/": "Other",
     "/BlockSail:0.1/": "Other",
     "/CKCoinD:1.0/": "Pool node",
     "/CKCoinD:31.1.0/": "Pool node",
@@ -1230,6 +1253,7 @@
     "/DCTRL-YVR-seed-monitor:0.1.0/": "Crawler",
     "/Denovo:0.7.0/": "Other",
     "/EMPORION:0.3/": "Other light client",
+    "/FIBRENetworkPipe:42/": "Other",
     "/FavillaKEY:0.1/": "Other",
     "/Floptoshi:2.0.0/": "Other chain",
     "/Floresta:0.9.1/": "Node (Floresta)",
@@ -1264,6 +1288,7 @@
     "/Prometheus:30.4.1/": "Node (other)",
     "/RESET-Headers:1.0/": "Other",
     "/RelayNetworkClient:42/": "Other",
+    "/RelayNetworkOutbound/": "Other",
     "/Rust BIP-157:0.6.0/rust-bitcoin:0.32.8/": "Other light client",
     "/SYMMARTYS:0.3/": "Other light client",
     "/Sat0shi:31.0.0/": "Disguised",
@@ -1271,6 +1296,7 @@
     "/Satoshi-BTF(BitcoinFinance)-Main-DCR:0.15.1/": "Other chain",
     "/Satoshi2:0.18.3/": "Disguised",
     "/Satoshi:0.12.1(bitcore)/": "Node (Core)",
+    "/Satoshi:0.14.0/FIBREBentPipe:43/": "Node (Core)",
     "/Satoshi:0.14.2(EB8; AD6)/": "Other chain",
     "/Satoshi:0.14.2/UASF-Segwit:1.0(BIP148)/": "Node (Core)",
     "/Satoshi:1.15.1(2x)/": "Node (Core)",
@@ -1306,6 +1332,7 @@
     "/SuperBitcoin:0.16.0.2/": "Other chain",
     "/SwiftBitcoin:0.1.0/": "Node (other)",
     "/VerifiedX:9.0.1/": "Other light client",
+    "/ViaBTC:bitpeer.0.2.0/": "Pool node",
     "/WalletKit:0.1.0/": "Wallet",
     "/Wasabi:2.0.0.0/": "Wallet",
     "/Wasabi:2.0/": "Wallet",
@@ -1395,9 +1422,11 @@
     "/btcwire:0.5.0/neutrino:0.11.0-beta/": "Lightning wallet",
     "/btcwire:0.5.0/neutrino:0.12.0-beta/": "Lightning wallet",
     "/btcwire:0.5.0/neutrino:0.17.1/": "Lightning wallet",
+    "/btcwire:0.5.0/paymoney:0.12.0-beta/": "Other",
     "/btcwire:0.5.0/peer:1.0.0/": "Other",
     "/btcwire:0.5.0/spvwallet:0.1.0/": "Wallet",
     "/btcwire:0.5.0/utreexod:0.5.0/": "Node (other)",
+    "/btcwire:0.5.0/zap-desktop:0.12.0-beta/": "Lightning wallet",
     "/btcwire:0.5.0/zap-desktop:0.7.7-beta/": "Lightning wallet",
     "/btcwire:0.5.0/zap-ios:0.5.4-1/": "Lightning wallet",
     "/btz:0.1.0/": "Crawler",
@@ -1497,6 +1526,7 @@
     "/twotbit:0.1.0/": "Wallet",
     "/txecho:0.1.0/": "Other",
     "/uni-goettingen.de/": "Research scanner",
+    "/vtorrent-btc:0.1.0/": "Wallet",
     "/wasabi:2.0/": "Wallet",
     "/winnow:0.1.0/": "Wallet",
     "/wuji-headers:0.1/": "Other light client",

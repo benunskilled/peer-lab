@@ -101,6 +101,13 @@
       onOpening: id === "map" ? () => window.dispatchEvent(new Event("resize")) : null,
     });
   }
+  // The first time, every card is folded (09.12.2026), the tables' groups
+  // too: the page opens as a list of titles. Once, then as the reader left it.
+  if (store.get("peerlab.allFolded") == null) {
+    store.set("peerlab.allFolded", "1");
+    for (const id of ["map", "key", ...GROUPS.map((g) => "group-" + g)]) folded.add(id);
+    store.set(FOLD_KEY, JSON.stringify([...folded]));
+  }
   foldable($("mapCard"), $("mapHead"), "map");
   // The legend: folded the first time, on every width (14.11.2026: open, it
   // stood between the map and the tables on every visit); after that it stays

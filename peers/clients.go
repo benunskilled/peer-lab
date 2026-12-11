@@ -168,10 +168,10 @@ var clients = []client{
 	// Source: echennells/dns-seed-monitor config.toml L14 @28bc2e7 (checked 2026-11-24)
 	{re: regexp.MustCompile(`^/DCTRL-YVR-seed-monitor:`), text: "DCTRL YVR's DNS seed monitor: checks the nodes Bitcoin's DNS seeds hand out", label: "DCTRL seed monitor"},
 	// Only the word: no source for any of these names.
-	{re: regexp.MustCompile(`(?i)census|survey|observatory|monitor|sonar`), text: "Named like a node census, which counts and watches reachable nodes", label: "Named like a node census"},
+	{re: regexp.MustCompile(`(?i)census|survey|observatory|monitor|sonar`), text: "Named like a tool that watches the Bitcoin network", label: "Named like a monitor"},
 	// One address, 142 sessions in four days, each gone after its version
 	// message. Elastum was an exchange; elastum.io no longer resolves.
-	{re: regexp.MustCompile(`(?i)/Elastum:`), text: "Named like Elastum, a former exchange; talks to nodes through bitcoinj", label: "Named like Elastum"},
+	{re: regexp.MustCompile(`(?i)/Elastum:`), text: "Named like Elastum, a former exchange", label: "Named like Elastum"},
 	// 26-27.10.2026: one address, five sessions in 40 minutes under protocol
 	// 70001 with no services, saying our node is 127.0.0.1:8332. Two ended after
 	// the version message; three took 7 to 16 MB of blocks each.
@@ -191,12 +191,22 @@ var clients = []client{
 	// "c2pool-btc" in its version message, offering NETWORK and WITNESS.
 	// Source: frstrtr/c2pool src/impl/btc/coin/p2p_node.hpp L178-192 @cbc8b96 (checked 2026-11-29)
 	{re: regexp.MustCompile(`(?i)^/?c2pool-btc\b`), kind: "Pool node", text: "c2pool, a decentralised mining pool: its own Bitcoin node", label: "c2pool"},
-	// Source: forrestv/p2pool p2pool/bitcoin/p2p.py L35 @53c438b (checked 2026-11-24)
+	// Source: p2pool/p2pool p2pool/bitcoin/p2p.py L35 @53c438b (checked 2026-12-10)
 	{re: regexp.MustCompile(`^/P2Pool:`), text: "P2Pool, a peer-to-peer mining pool: miners share the work without a pool operator", label: "P2Pool mining pool"},
 	// node-stratum-pool (zone117x) listens for new blocks over P2P, offering
 	// NODE_NETWORK alone, and hands found blocks to its node by RPC.
-	// Source: zone117x/node-stratum-pool lib/peer.js L64 @d1e71da (checked 2026-11-24)
+	// Source: zone117x/node-stratum-pool lib/peer.js L63 @d1e71da (checked 2026-12-10)
 	{re: regexp.MustCompile(`^/node-stratum/`), kind: "Pool node", text: "node-stratum-pool, Node.js mining pool software listening for new blocks", label: "node-stratum-pool"},
+	// Eloipool (luke-jr), the pool server Eligius ran: its Bitcoin connection
+	// says /BitcoinNode:0.1/ with Eloipool:0.1/ added.
+	// Source: luke-jr/eloipool bitcoin/node.py L148 @d488480 (checked 2026-12-11)
+	// Source: luke-jr/eloipool eloipool.py L86 @d488480 (checked 2026-12-11)
+	{re: regexp.MustCompile(`(?i)^/BitcoinNode:[^/]*/Eloipool:`), kind: "Pool node", text: "Eloipool, the mining pool server Eligius ran: its own Bitcoin connection", label: "Eloipool"},
+	// ViaBTC's bitpeer before it said /Satoshi:0.19.0.1/ (pools.go): seen with
+	// protocol 70012 (2016) and 70015 (2018) in Core logs (the 2018 one in
+	// bitcoin/bitcoin issue #12291), and in a public tally of user agents.
+	// Source: basvandorst/where-is-satoshi data/reddit/mb300sd.txt L415 @0b579f4 (checked 2026-12-11)
+	{re: regexp.MustCompile(`(?i)^/ViaBTC:bitpeer`), kind: "Pool node", text: "ViaBTC's own relay software (bitpeer), in an old version that still gave its name", label: "ViaBTC's relay (bitpeer)"},
 	// BitcoinRocks uses RocksDB and compressed block storage, retaining
 	// Bitcoin consensus (UA_NAME and CMakeLists.txt in BitcoinRocks-Core/BitcoinRocks).
 
@@ -205,7 +215,7 @@ var clients = []client{
 	// alexar76/symmartys (formerly emporion): symmartys/bitcoin_headers.py
 	// sends "/SYMMARTYS:0.3/"; EMPORION is the older name, still in
 	// emporion/bitcoin_headers.py at commit 922e4bc (17.10.2026).
-	// Source: alexar76/emporion emporion/bitcoin_headers.py L46 @v0.4.0 (checked 2026-11-24)
+	// Source: alexar76/symmartys emporion/bitcoin_headers.py L46 @v0.4.0 (checked 2026-12-10)
 	{re: regexp.MustCompile(`(?i)^/EMPORION:`), kind: "Other light client", text: "EMPORION, a Bitcoin header client for verifying OpenTimestamps proofs; later renamed SYMMARTYS", label: "EMPORION header client"},
 	// const ua = Buffer.from('/wuji-headers:0.1/') in indexer/bitcoin-p2p.mjs
 	// (MM-sheng/wuji, 15.11.2026).
@@ -398,7 +408,7 @@ var clients = []client{
 	// Source: horizontalsystems/bitcoin-kit-android bitcoincore/src/main/kotlin/io/horizontalsystems/bitcoincore/network/messages/VersionMessage.kt L18 @1f581d1 (checked 2026-11-24)
 	{re: regexp.MustCompile(`(?i)^/BitcoinKit:`), kind: "Wallet", text: "BitcoinKit, a wallet library (Unstoppable Wallet on Android and others)", label: "BitcoinKit wallet library"},
 	// Source: horizontalsystems/BitcoinCore.Swift Sources/BitcoinCore/Classes/Network/Peer/Peer.swift L71 @5b49f42 (checked 2026-11-24)
-	{re: regexp.MustCompile(`(?i)^/WalletKit:`), kind: "Wallet", text: "Unstoppable Wallet on iPhone", label: "Unstoppable Wallet iOS"},
+	{re: regexp.MustCompile(`(?i)^/WalletKit:`), kind: "Wallet", text: "Probably Unstoppable Wallet on iPhone", label: "Probably Unstoppable iOS"},
 	// CLIENT_NAME("Ladybug") (src/clientversion.cpp in rkarpuzov/Ladybug-pupa):
 	// the node of a coin of its own on Bitcoin Core, with Bitcoin's network
 	// magic. Its Android wallet says "Ladybug Wallet" on bitcoinj instead.
@@ -464,6 +474,8 @@ var clients = []client{
 	{re: regexp.MustCompile(`(?i)^Wallet v0\.1$`), kind: "Wallet", text: "mSIGNA, a multisig desktop wallet", label: "mSIGNA wallet"},
 	// Source: keeshux/bitcoinspv BitcoinSPV/Sources/Global/WSConfig.m L30 @53ec533 (checked 2026-11-24)
 	{re: regexp.MustCompile(`(?i)^/BitcoinSPV:`), kind: "Wallet", text: "BitcoinSPV, a light wallet library for iPhone and Mac", label: "BitcoinSPV library"},
+	// Source: vtorrent/vtorrent-ng vtorrent-btc/src/p2p.rs L58 @218a809 (checked 2026-12-11)
+	{re: regexp.MustCompile(`(?i)^/vtorrent-btc:`), kind: "Wallet", text: "vTorrent NG's built-in light wallet, which asks nodes for bloom-filtered blocks", label: "vTorrent NG wallet"},
 	// Source: richardkiss/pycoinnet pycoinnet/helpers/standards.py L64 @7c354cb (checked 2026-11-24)
 	{re: regexp.MustCompile(`(?i)^/Notoshi/$`), kind: "Other light client", text: "pycoinnet, Richard Kiss's Python library for the Bitcoin protocol", label: "pycoinnet library"},
 	// Source: sarchar/pyspv pyspv/__init__.py L29-32 @33395ae (checked 2026-11-24)
@@ -551,10 +563,10 @@ var clients = []client{
 	// and CoinView (Main.java in vs-uulm/CoinView), see the sources further down.
 	// Source: bitcoinj/httpseed src/main/kotlin/crawler.kt L158 @40d2e88 (checked 2026-11-24)
 	{re: regexp.MustCompile(`/HTTPSeed:`), text: "Cartographer (HTTPSeed), bitcoinj's crawler behind an HTTP seed, archived", label: "HTTPSeed crawler"},
-	// Simple Bitcoin Wallet (btcontract/wallet, package com.btcontract.wallet):
+	// Simple Bitcoin Wallet (btcontract/wallet, now Tactical-Advantage-Trading/wallet, package com.btcontract.wallet):
 	// appName = "Bitcoin" (Utils.scala), peerGroup.setUserAgent(appName,
 	// "1.075") in WalletApp.scala; 1.072 and 1.074 in earlier commits.
-	// Source: btcontract/wallet app/src/main/java/com/btcontract/wallet/WalletApp.scala L121 @7ec01b1 (checked 2026-11-25)
+	// Source: Tactical-Advantage-Trading/wallet app/src/main/java/com/btcontract/wallet/WalletApp.scala L121 @7ec01b1 (checked 2026-12-10)
 	{re: regexp.MustCompile(`^/bitcoinj:[^/]*/Bitcoin:1\.07[0-9]`), text: "Simple Bitcoin Wallet by btcontract, an Android wallet", label: "Simple Bitcoin Wallet"},
 	// bitcoinj's own programs: peers.setUserAgent("WalletTool", "1.0") in its
 	// command-line wallet tool, and APP_NAME = "WalletTemplate" with "1.0" in
@@ -589,10 +601,6 @@ var clients = []client{
 	{re: regexp.MustCompile(`(?i)/neutrino:0\.12\.0-beta/`), text: "Older lnd, without a node of its own (neutrino), e.g. Blixt or an older Zeus", label: "Older lnd (neutrino)", name: "older lnd"},
 	// Source: lightninglabs/neutrino neutrino.go L52 @55dc1ec (checked 2026-11-24)
 	{re: regexp.MustCompile(`(?i)/neutrino:`), text: "Neutrino: Lightning wallets on lnd, such as Blixt or Zeus", label: "lnd wallet (neutrino)"},
-	// neutrino's own start and version under a name of its own
-	// ("/btcwire:0.5.0/btcpost-neutrino:0.17.1/", 14.11.2026): its code,
-	// renamed, by someone who has not published it.
-	{re: regexp.MustCompile(`(?i)^/btcwire:[^/]*/[^/]+-neutrino:`), text: "Probably neutrino, lnd's light client, under another name: its btcwire start and its version", label: "Probably renamed neutrino"},
 	// neutrino under a name its program sets, on btcd's wire library
 	// (/btcwire:<v>/ in front): Bisoncraft's wallets set UserAgentName in their
 	// copy of neutrino, Zap hands lnd --neutrino.useragentname.
@@ -604,6 +612,16 @@ var clients = []client{
 	{re: regexp.MustCompile(`^/btcwire:[^/]*/zap-desktop:`), text: "Zap, a Lightning wallet for the desktop, on lnd without a node of its own (neutrino)", label: "Zap desktop (neutrino)"},
 	// Source: LN-Zap/zap-iOS SwiftLnd/Lnd/LocalLndConfiguration.swift L77 @a1af8bf (checked 2026-11-24)
 	{re: regexp.MustCompile(`^/btcwire:[^/]*/zap-ios:`), text: "Zap for iPhone, a Lightning wallet on lnd without a node of its own (neutrino)", label: "Zap iPhone (neutrino)"},
+	// After the named ones above, which keep neutrino's version too (review
+	// 10.12.2026: Zap with 0.12.0-beta read as renamed neutrino).
+	// neutrino's own start and version under a name of its own
+	// ("/btcwire:0.5.0/btcpost-neutrino:0.17.1/", 14.11.2026): its code,
+	// renamed, by someone who has not published it. Or another name before
+	// neutrino's own version 0.12.0-beta, which lnd keeps when an app sets
+	// --neutrino.useragentname ("/btcwire:0.5.0/paymoney:0.12.0-beta/" with
+	// neutrino's WITNESS + COMPACT_FILTERS and no tx relay, R-0912-04, 09.12.2026).
+	// Source: lightninglabs/neutrino neutrino.go L49 @7c6431a (checked 2026-12-09)
+	{re: regexp.MustCompile(`(?i)^/btcwire:[^/]*/(?:[^/]+-neutrino:|[^/:]+:0\.12\.0-beta/)`), text: "Probably neutrino, lnd's light client, under another name: its btcwire start and its version", label: "Probably renamed neutrino"},
 	// Only the word in the name ("/neutrino-checker:0.1/", 14.11.2026): no
 	// source, so no wallet.
 	{re: regexp.MustCompile(`(?i)neutrino`), text: "Named like Neutrino, lnd's light client", label: "Named like Neutrino"},
@@ -624,7 +642,7 @@ var clients = []client{
 	{re: regexp.MustCompile(`(?i)electrs`), text: "electrs, the address index behind Electrum-style wallets", label: "electrs address index"},
 	// UA_NAME("CKCoinD") (src/clientversion.cpp in ckolivas/ckcoind, branch ck29).
 	// Source: ckolivas/ckcoind src/clientversion.cpp L23 @4a0a9a2 (checked 2026-11-24)
-	{re: regexp.MustCompile(`(?i)^/CKCoinD:`), text: "ckcoind, a mining fork of Bitcoin Core used with ckpool", label: "ckcoind (ckpool fork)"},
+	{re: regexp.MustCompile(`(?i)^/CKCoinD:`), text: "ckcoind, a mining fork of Bitcoin Core used with ckpool", label: "ckcoind (Core fork)"},
 	// "/rust-bitcoin:0.18/bluematt-tokio-client:0.1/" (src/peer.rs in
 	// dongcarl/dnsseed-rust; TheBlueMatt/dnsseed-rust is gone).
 	// Source: dongcarl/dnsseed-rust src/peer.rs L124 @2cf23b8 (checked 2026-11-24)
@@ -650,7 +668,17 @@ var clients = []client{
 	// Source: TheBlueMatt/RelayNode c++/client.cpp L23 @c50d812 (checked 2026-11-24)
 	// Source: TheBlueMatt/RelayNode c++/server.cpp L16 @c50d812 (checked 2026-11-24)
 	// Source: TheBlueMatt/RelayNode c++/bitcoindterminator.cpp L17 @c50d812 (checked 2026-11-24)
-	{re: regexp.MustCompile(`^/RelayNetwork(Client|Server|Terminator):`), text: "Matt Corallo's old Relay Network, which ran until 2017", label: "Old Relay Network"},
+	// Source: TheBlueMatt/RelayNode c++/p2poutbound.cpp L21 @c50d812 (checked 2026-12-11)
+	{re: regexp.MustCompile(`^/RelayNetwork(Client|Server|Terminator|Outbound)[:/]`), text: "Matt Corallo's old Relay Network, which ran until 2017", label: "Old Relay Network"},
+	// Source: TheBlueMatt/RelayNode c++/p2p-bent-pipe.cpp L14 @c50d812 (checked 2026-12-11)
+	{re: regexp.MustCompile(`^/FIBRENetworkPipe:`), text: "A bridge into FIBRE, Matt Corallo's fast block relay network (until 2017)", label: "FIBRE pipe (old)"},
+	// The bent pipe passes a real node's version message on, with
+	// "FIBREBentPipe:43/" added to its user agent: the kind stays the node's.
+	// Source: TheBlueMatt/RelayNode c++/p2ppipe.cpp L94 @c50d812 (checked 2026-12-11)
+	{re: regexp.MustCompile(`/FIBREBentPipe:[^/]*/$`), text: "A node passed through FIBRE's bent pipe, an old bridge of Matt Corallo's relay network", label: "Through FIBRE pipe (old)"},
+	// TvdW's Bitpeer, not ViaBTC's bitpeer (that one is a pool's, above).
+	// Source: TvdW/bitpeer src/commands.c L43 @ebb0c96 (checked 2026-12-11)
+	{re: regexp.MustCompile(`(?i)^/Bitpeer:`), text: "Bitpeer, an old lightweight relay that passes blocks and transactions on", label: "Bitpeer relay (old)"},
 	{re: regexp.MustCompile(`^/Cornell-Falcon-Network:`), text: "Named like Falcon, Cornell's block relay network from 2016", label: "Named like Falcon"},
 	// Before NBitcoin, whose name is inside "OpenBitcoin".
 	// USER_AGENT = '/OpenBitcoin-crawler:0.1/' (crawl.mjs in openbitcoincom/node-crawler).
@@ -692,7 +720,7 @@ var clients = []client{
 	// seconds earlier, then bumps their fee - "likely a sweeper bot for
 	// compromised keys". Never seen on the node this was written for.
 	// Source: bitcoin-noc/network-entities entities/btcsniper.toml L1-18 @2f02173 (checked 2026-12-08)
-	{re: regexp.MustCompile(`(?i)^/BTCSniper:`), text: "Probably a sweeper bot that races to spend coins from stolen keys the moment they move", label: "Probably a sweeper bot"},
+	{re: regexp.MustCompile(`(?i)^/BTCSniper:`), text: "Probably a sweeper bot that races to spend coins from compromised keys the moment they move", label: "Probably a sweeper bot"},
 	// 0xB10C on bnoc (#242, 07.12.2026): connects to every reachable node
 	// thousands of times a day, almost always cut off within seconds, and on
 	// the few connections that last relays nearly every transaction without
@@ -718,7 +746,7 @@ var clients = []client{
 	// PyBLOCK Crew's Knots app in their own Umbrel store sets
 	// -uaspoof=/Satoshi:.../Knots:.../PATUM:<v>(https://b.pyblock.xyz:8443)/
 	// and -uaappend=PyBLOCK Crew.
-	// Source: astrolexis-group1/pyblock-umbrel-store pyblock-bitcoinknots/docker-compose.yml L28 @e94b9da (checked 2026-11-25)
+	// Source: PyBLOCK-Bitcoin/PyBLOCK-Umbrel-Store pyblock-bitcoinknots/docker-compose.yml L28 @e94b9da (checked 2026-12-10)
 	{re: regexp.MustCompile(`/PATUM:[0-9.]+\(https://b\.pyblock\.xyz[^)]*\)/PyBLOCK Crew/?$`), text: "PyBLOCK's Bitcoin Knots app for Umbrel, from PyBLOCK Crew's own app store", label: "PyBLOCK Knots (Umbrel)"},
 	{re: regexp.MustCompile(`(?i)\(PyBLOCK|pyblock`), text: "Named like PyBLOCK, a node dashboard", label: "Named like PyBLOCK"},
 	// Projects whose name matches; none of them publishes the exact string,
@@ -729,7 +757,7 @@ var clients = []client{
 	// download tool and does not speak Bitcoin's protocol, so a peer naming it
 	// borrows the name.
 	{re: regexp.MustCompile(`^urbit$`), text: "Named like Urbit's Bitcoin software (%btc-provider)", label: "Named like Urbit"},
-	{re: regexp.MustCompile(`/Symbiosis Bitcoin Bridge:`), text: "Named like the Bitcoin bridge of Symbiosis Finance, on btcd's Go library", label: "Named like Symbiosis"},
+	{re: regexp.MustCompile(`/Symbiosis Bitcoin Bridge:`), text: "Named like the Bitcoin bridge of Symbiosis Finance", label: "Named like Symbiosis"},
 	{re: regexp.MustCompile(`^/curl:`), text: "Named like curl, the download tool; curl itself does not speak Bitcoin's protocol", label: "Named like curl"},
 	{re: regexp.MustCompile(`(?i)^/dexcash-nodes:`), kind: "Other chain", text: "Named like DexCash Network, a blockchain of its own", label: "Named like DexCash"},
 	// Bitnodes' early crawler: user_agent = /getaddr.bitnodes.io:0.1/.
@@ -743,13 +771,15 @@ var clients = []client{
 	// Source: brunneis/btcnodes conf/crawl.conf.default L55 @f73ab93 (checked 2026-11-24)
 	{re: regexp.MustCompile(`^/bitnodes\.io:`), text: "Bitnodes' crawler, or one built from its code such as BTC Nodes: maps reachable nodes", label: "Bitnodes crawler"},
 	// alt-bitnodes: USER_AGENT in deploy/install.sh (ifuensan/alt-bitnodes),
-	// HackNodes' public node count. /bitnodes.earn.com:0.1/: the crawler of a
-	// LORIA/Inria study (conf/crawl.conf.default in jpeisenbarth/bitnodes,
-	// branch add_statistics; CONCORDIA, last run 2020).
+	// HackNodes' public node count. /bitnodes.earn.com:0.1/: Bitnodes' own name
+	// 2017-2020; copies kept it, such as a LORIA/Inria study
+	// (conf/crawl.conf.default in jpeisenbarth/bitnodes, branch add_statistics;
+	// CONCORDIA, last run 2020).
 	// Source: ifuensan/alt-bitnodes deploy/install.sh L27 @511a4de (checked 2026-11-24)
 	{re: regexp.MustCompile(`^/alt-bitnodes:`), text: "alt-bitnodes, HackNodes' crawler built on Bitnodes, counting reachable nodes", label: "alt-bitnodes crawler"},
+	// Bitnodes itself used this name from 2017-10 (1035ba3) to 2020-02 (7d7957b).
 	// Source: ayeowch/bitnodes conf/crawl.conf.default L44 @1035ba3 (checked 2026-11-24)
-	{re: regexp.MustCompile(`^/bitnodes\.earn\.com:`), text: "A Bitnodes crawler run for a LORIA/Inria research study", label: "Bitnodes (Inria study)"},
+	{re: regexp.MustCompile(`^/bitnodes\.earn\.com:`), text: "Bitnodes' crawler under its 2017–2020 name, or a copy of that code", label: "Bitnodes crawler (old)"},
 	{re: regexp.MustCompile(`(?i)bitnodes`), text: "Named like Bitnodes, the public node map", label: "Named like Bitnodes"},
 	// Seen from one netcup address, offering nothing and gone after a second;
 	// the name fits a node map, but nothing public says whose.
@@ -797,6 +827,7 @@ var clients = []client{
 	// JWRD Computing's patch bitcoin_rebranding (jfxpt.com, part of its
 	// fetch-bitcoind-0003 release) sets strClientVersionName("jwrd.net") and
 	// 99999, sent as "/jwrd.net:0.9.99.99/"; -setverstring can change it.
+	// jfxpt.com did not answer on 2026-12-10; recheck before relying on it.
 	// Source: jfxpt.com/v bitcoin_rebranding.vpatch L48 @fetch-bitcoind-0003 (checked 2026-11-25)
 	{re: regexp.MustCompile(`^/jwrd\.net:`), text: "JWRD Computing's own bitcoind, a fork of an early version", label: "JWRD bitcoind"},
 	// btcd's wire library with "Satoshi" put after it: two monitors do that,
@@ -865,10 +896,11 @@ var clients = []client{
 	// the TypeScript library Blueberry's transport was ported from.
 	// Source: GladosBlueWallet/bip324 examples/signet-getaddr.ts L32 @8abbc6d (checked 2026-11-24)
 	{re: regexp.MustCompile(`^/bip324-ts:`), text: "bip324-ts, a TypeScript library for encrypted v2 connections (its example code)", label: "bip324-ts library"},
-	// dsn.kastel.kit.edu/bitcoin, the DSN group at KIT: the page says it
-	// measures the network for research, but names no user agent. The domain
-	// in the name points there.
-	{re: regexp.MustCompile(`(?i)^/dsn\.[a-z]+\.kit\.edu/`), text: "Probably KIT Karlsruhe's Bitcoin network monitoring", label: "Probably KIT monitoring", name: "KIT"},
+	// dsn.kastel.kit.edu/bitcoin, the DSN group at KIT: its page names no user
+	// agent ("Probably" until 2026-12-11); the bnoc entity added 2026-12-10
+	// names both, so it is said plainly now.
+	// Source: bitcoin-noc/network-entities entities/kit-dsn.toml L5 @7a06313 (checked 2026-12-11)
+	{re: regexp.MustCompile(`(?i)^/dsn\.[a-z]+\.kit\.edu/`), text: "KIT Karlsruhe's Bitcoin network monitoring", label: "KIT monitoring", name: "KIT"},
 	// app/network/scanner.py in DogukanBaysal/DaeConn. The other two only from
 	// 0xB10C's list of 15.05.2023, what he saw, not their code (entities.toml
 	// in bitcoin-noc/network-entities, formerly banlist): "Names".
@@ -944,7 +976,7 @@ var clients = []client{
 	// in p2pobservatory/bitcoin-crawler L35 ("/crawler:0.1/", checked
 	// 15.11.2026; no other sender found, 23.11.2026); src/main/kotlin/crawler.kt in
 	// bitcoinj/httpseed; netmine.cfg in jameslitton/coinscope (University of
-	// Maryland); setting.properties in Crepepepe/JBS (Chung-Ang University;
+	// Maryland); setting.properties in sedyn/JBS, formerly Crepepepe/JBS (Chung-Ang University;
 	// Judgegao/Bitcoin-Node-Scanner reuses it); Main.java in vs-uulm/CoinView
 	// (Ulm University); txecho.go in thickzero/TxEcho.
 	// Source: blakebjorn/opennodes crawler_config.yml L60 @b540e4f (checked 2026-11-24)
@@ -971,7 +1003,7 @@ var clients = []client{
 	{re: regexp.MustCompile(`^/crawler:0\.1/$`), text: "The crawler of P2P Observatory (IMDEA Networks)", label: "P2P Observatory crawler"},
 	// Source: jameslitton/coinscope netmine.cfg L40 @7edb2a9 (checked 2026-11-24)
 	{re: regexp.MustCompile(`(?i)^/Coinscope-GH:`), kind: "Research scanner", text: "CoinScope, a University of Maryland study of Bitcoin's network", label: "CoinScope (UMD study)"},
-	// Source: Crepepepe/JBS setting.properties L3 @664d28c (checked 2026-11-24)
+	// Source: sedyn/JBS setting.properties L3 @664d28c (checked 2026-12-10)
 	{re: regexp.MustCompile(`(?i)^/JBS:`), kind: "Research scanner", text: "JBS, a Bitcoin node scanner from university studies", label: "JBS research scanner"},
 	// Source: thickzero/TxEcho txecho.go L748 @06ab7c2 (checked 2026-11-24)
 	{re: regexp.MustCompile(`^/txecho:`), text: "TxEcho, a payment monitor that watches nodes for transactions and blocks", label: "TxEcho payment monitor"},
@@ -1191,7 +1223,7 @@ var clients = []client{
 	// stays "Other"; on that node it stayed 52 minutes asking for headers and loading a bloom
 	// filter, and took compact filter headers (peer-observer, 27.10.2026).
 	// EMPORION, renamed SYMMARTYS, fetches headers to verify OpenTimestamps
-	// proofs (bitcoin_headers.py in alexar76/emporion, under the old and new
+	// proofs (bitcoin_headers.py in alexar76/symmartys, formerly alexar76/emporion, under the old and new
 	// package names). Both versions send their own name with version 0.3.
 	// Bitflash's wallet speaks Bitcoin P2P itself and loads only headers and
 	// compact filter hashes from peers that offer NODE_COMPACT_FILTERS
