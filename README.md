@@ -46,7 +46,7 @@ A name is easy to fake. Behaviour is harder. Peer Lab catches, for example, an a
 
 Every peer gets a label, from Core and Knots nodes to pool nodes, wallets, crawlers, research scanners and disguised peers. Open a peer to see why it got its label. Some disguised peers even have a name: [LinkingLion](https://b10c.me/observations/06-linkinglion/), which may link transactions to the IP addresses they came from, gets its own red pill.
 
-![Inbound peers filtered to the disguised ones. The open one claims to be a bitcoinj wallet, but offers blocks, which no wallet does: probably LinkingLion.](docs/images/disguised.png)
+![Inbound peers filtered to the disguised ones. The open one claims to be a bitcoinj wallet, but offers blocks, which no wallet does, also probably LinkingLion.](docs/images/disguised.png)
 
 It is a best guess from what one node can see, so a label can be wrong. Know better about one? [Open an issue](https://github.com/benunskilled/peer-lab/issues) and I will happily fix it.
 
