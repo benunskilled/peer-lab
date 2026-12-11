@@ -175,6 +175,13 @@
     ni.textContent = state.place || state.group ? `${peers.length} of ${all}` : String(all);
     n.append(ni, " peers");
     count.appendChild(n);
+    // Outbound and Manual are a handful of rows: no filter chips there, each
+    // row says its software (11.12.2026).
+    if (g === "outbound" || g === "manual") {
+      summary.append(h, count);
+      card.appendChild(summary);
+      return { summary, picksShown };
+    }
     const mix = document.createElement("span");
     mix.className = "kinds chips";
     // How many are catching up from this node right now, and what they took.
