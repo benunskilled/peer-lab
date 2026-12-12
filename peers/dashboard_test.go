@@ -170,7 +170,7 @@ func TestDashboardLatestBlock(t *testing.T) {
 			"recon":"asked","reconMissingBytes":38000,"blockSize":1520000,
 			"reconLast100":{"blocks":98,"mempool":60,"asked":35,"full":3,"askedAvgBytes":38200},
 			"routeMedian":{"blocks":100,"core":{"ms":210,"n":100},"peer":{"ms":120,"n":97},
-				"own":{"ms":420,"n":99},"ownLabel":"My pool"}}`, detected, detected-225)
+				"own":{"ms":420,"n":99},"ownLabel":"My pool","owns":[{"label":"My pool","ms":420,"n":99},{"label":"Bassin","ms":130,"n":40}]}}`, detected, detected-225)
 	}))
 	defer srv.Close()
 
@@ -241,7 +241,7 @@ func TestDashboardLatestBlock(t *testing.T) {
 		t.Errorf("delivered ever: %v", got.DeliveredEver)
 	}
 	m := got.RouteMedian
-	if m == nil || m.Blocks != 100 || m.Own == nil || m.Own.Ms != 420 || m.OwnLabel != "My pool" {
+	if m == nil || m.Blocks != 100 || m.Own == nil || m.Own.Ms != 420 || m.OwnLabel != "My pool" || len(m.Owns) != 2 || m.Owns[1].Label != "Bassin" || m.Owns[1].Ms != 130 {
 		t.Errorf("route median %+v", m)
 	}
 

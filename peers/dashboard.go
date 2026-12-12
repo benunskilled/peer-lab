@@ -88,8 +88,17 @@ type routeMedian struct {
 	Peer     *medianStop `json:"peer,omitempty"`
 	Own      *medianStop `json:"own,omitempty"`
 	OwnLabel string      `json:"own_label,omitempty"`
+	// Every own pool at its own median, the most measured first: two pool
+	// apps in the race are both on the route.
+	Owns []ownMedian `json:"owns,omitempty"`
 	// Transactions per template, the median over the same blocks.
 	Tx *medianStop `json:"tx,omitempty"`
+}
+
+type ownMedian struct {
+	Label string  `json:"label"`
+	Ms    float64 `json:"ms"`
+	N     int     `json:"n"`
 }
 
 // How blocks were rebuilt from their compact form over a day or a week, as
@@ -107,9 +116,11 @@ type reconWindow struct {
 }
 
 type stratumEntry struct {
-	Label     string   `json:"label"`
-	Own       bool     `json:"own,omitempty"` // a pool the owner added, not one of the public ones
-	LatencyMs *float64 `json:"latency_ms"`    // null means it sent nothing in time
+	Label string `json:"label"`
+	Own   bool   `json:"own,omitempty"` // a pool the owner added, not one of the public ones
+	// A pool app on this Umbrel: only those are stops on this node's route.
+	Local     bool     `json:"local,omitempty"`
+	LatencyMs *float64 `json:"latency_ms"` // null means it sent nothing in time
 	Rank      *int     `json:"rank"`
 	Miss      bool     `json:"miss,omitempty"`
 	// Whether its first job carried transactions; absent when not recorded.
@@ -310,6 +321,7 @@ func (s *dashboardClient) latest(ctx context.Context, want string) *lastBlock {
 			Entries   []struct {
 				Label     string   `json:"label"`
 				Own       bool     `json:"own"`
+				Local     bool     `json:"local"`
 				LatencyMs *float64 `json:"latencyMs"`
 				Rank      *int     `json:"rank"`
 				Miss      bool     `json:"miss"`
@@ -335,6 +347,7 @@ func (s *dashboardClient) latest(ctx context.Context, want string) *lastBlock {
 			Peer     *medianStop `json:"peer"`
 			Own      *medianStop `json:"own"`
 			OwnLabel string      `json:"ownLabel"`
+			Owns     []ownMedian `json:"owns"`
 			Tx       *medianStop `json:"tx"`
 		} `json:"routeMedian"`
 	}
@@ -375,13 +388,13 @@ func (s *dashboardClient) latest(ctx context.Context, want string) *lastBlock {
 		}
 		for _, e := range got.Stratum.Entries {
 			race.Entries = append(race.Entries, stratumEntry{
-				Label: e.Label, Own: e.Own, LatencyMs: e.LatencyMs, Rank: e.Rank, Miss: e.Miss, WithTxs: e.WithTxs,
+				Label: e.Label, Own: e.Own, Local: e.Local, LatencyMs: e.LatencyMs, Rank: e.Rank, Miss: e.Miss, WithTxs: e.WithTxs,
 			})
 		}
 	}
 	var med *routeMedian
 	if m := got.RouteMedian; m != nil && m.Blocks > 0 {
-		med = &routeMedian{Blocks: m.Blocks, Core: m.Core, Peer: m.Peer, Own: m.Own, OwnLabel: m.OwnLabel, Tx: m.Tx}
+		med = &routeMedian{Blocks: m.Blocks, Core: m.Core, Peer: m.Peer, Own: m.Own, OwnLabel: m.OwnLabel, Owns: m.Owns, Tx: m.Tx}
 	}
 	window := func(blocks, mempool, asked, full int, avg, ping *int64) *reconWindow {
 		if blocks <= 0 {

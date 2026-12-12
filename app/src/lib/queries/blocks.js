@@ -2,6 +2,8 @@
 
 const db = require('../db');
 const prevhash = require('../prevhash');
+const { umbrelPool } = require('../local-pools');
+const { isLocalHost } = require('../stratum-auto');
 
 // One block as the page reads it, from relay_race.
 const RACE_COLUMNS = `id, block_hash AS blockHash, block_height AS blockHeight, detected_at AS detectedAt,
@@ -93,7 +95,7 @@ function stratumForBlock(blockHash) {
   const entries = db.instance
     .prepare(
       `SELECT sp.label AS label, sp.host AS host, sp.port AS port,
-              sp.is_default AS isDefault,
+              sp.is_default AS isDefault, sp.chosen AS chosen,
               so.latency_ms AS latencyMs, so.rank AS rank, so.with_txs AS withTxs
          FROM stratum_observation so
          JOIN stratum_pool sp ON sp.id = so.pool_id
@@ -108,6 +110,12 @@ function stratumForBlock(blockHash) {
       // A pool the owner added himself rather than one of the public ones
       // this app ships with - the answer to "and how did mine do".
       own: !e.isDefault,
+      // A pool app on this Umbrel (lib/local-pools): its job is built from
+      // this node's template, so it belongs on this node's route. A pool
+      // added by hand on another machine builds from another node.
+      local: Boolean(umbrelPool(e, isLocalHost)),
+      // Still in the race, not unticked or removed since.
+      chosen: e.chosen === 1,
       latencyMs: e.latencyMs,
       rank: e.rank,
       // No job inside the race window. Kept as a row rather than dropped: a
@@ -166,12 +174,14 @@ function routeMedian(limit = ROUTE_MEDIAN_BLOCKS) {
   const head = db.instance
     .prepare(`SELECT id, template_tx IS NOT NULL AS t, first_ping_ms IS NOT NULL AS p, recon AS r,
                      (SELECT MAX(rowid) FROM stratum_observation) AS obs,
+                     -- Unticking or removing a pool changes which own pools are on the route.
+                     (SELECT group_concat(id) FROM stratum_pool WHERE chosen = 1 AND is_default = 0) AS ownIds,
                      -- A block written late (older detected_at, higher id) changes this.
                      (SELECT MAX(id) FROM relay_race) AS maxId
                 FROM relay_race ORDER BY detected_at DESC, id DESC LIMIT 1`)
     .get();
   if (!head) return null;
-  const key = `${head.id}:${head.maxId}:${head.t}:${head.p}:${head.r}:${head.obs}:${limit}`;
+  const key = `${head.id}:${head.maxId}:${head.t}:${head.p}:${head.r}:${head.obs}:${head.ownIds}:${limit}`;
   if (routeCache.key === key) return routeCache.value;
 
   const races = db.instance
@@ -200,7 +210,10 @@ function routeMedian(limit = ROUTE_MEDIAN_BLOCKS) {
     // (relay-profiler readTemplate), so it has no such time.
     if (r.templateTx != null) tx.push(r.templateTx);
     for (const e of race.entries) {
-      if (!e.own || e.latencyMs == null) continue;
+      // Only this Umbrel's pool apps still in the race (review 12.12.2026):
+      // one removed after three blocks stayed on the typical route, and one
+      // on another machine was drawn with this node's template size.
+      if (!e.own || !e.local || !e.chosen || e.latencyMs == null) continue;
       const k = `${e.host}:${e.port}`;
       if (!ownPools.has(k)) ownPools.set(k, { label: e.label, ms: [] });
       ownPools.get(k).ms.push(e.latencyMs);
@@ -212,8 +225,13 @@ function routeMedian(limit = ROUTE_MEDIAN_BLOCKS) {
   const own = ownPool ? ownPool.ms : [];
   const ownLabel = ownPool ? ownPool.label : null;
   const stop = (xs) => (xs.length ? { ms: median(xs), n: xs.length } : null);
+  // Every own pool at its own median, the most measured first: with two pool
+  // apps in the race the route shows both (12.12.2026), each from only its
+  // own times.
+  const owns = [...ownPools.values()].sort((a, b) => b.ms.length - a.ms.length)
+    .map((p) => ({ label: p.label, ...stop(p.ms) }));
   const value = core.length
-    ? { blocks: core.length, core: stop(core), peer: stop(peer), own: stop(own), tx: stop(tx), ownLabel }
+    ? { blocks: core.length, core: stop(core), peer: stop(peer), own: stop(own), owns, tx: stop(tx), ownLabel }
     : null;
   routeCache = { key, value };
   return value;
@@ -392,5 +410,5 @@ function reconstructionLast(n = ROUTE_MEDIAN_BLOCKS) {
 
 module.exports = {
   reconstructionLast,
-  latestBlock, blockDetail, routeMedian, hopPings, deliveredEver, attributionHealth, ATTRIBUTION_WINDOW_MS,
+  latestBlock, blockDetail, routeMedian, stratumForBlock, hopPings, deliveredEver, attributionHealth, ATTRIBUTION_WINDOW_MS,
 };
