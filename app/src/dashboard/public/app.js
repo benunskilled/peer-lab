@@ -1932,13 +1932,16 @@ const stratumUrl = (p) => `stratum+tcp://${p.host}:${p.port}`;
 const shownUrl = (p) => `stratum+tcp://<wbr><span class="u-host">${escapeHtml(p.host).replace(/-/g, '\u2011').replace(/\./g, '.<wbr>')}:${escapeHtml(String(p.port))}</span>`;
 const connectBox = (p) => (p.host && p.port ? `<span class="auto-connect"><code>${shownUrl(p)}</code><button type="button" class="secondary" data-action="copy-text" data-text="${escapeHtml(stratumUrl(p))}">Copy</button></span>` : '');
 
+const QUALIFYING_TAG = ' <span class="off-tag" title="Not in the final: it fills this place with its numbers from the qualifying rounds.">qualifying</span>';
 function poolList(pools, isFinal) {
   if (!pools.length) return '';
   // On a phone only the time stays, beside the name (03.12.2026).
   const behind = (p) => (isFinal && p.finalMs != null
     ? `<span class="at-behind hint">${fmtMs(p.finalMs)}<span class="at-words"> behind the first</span></span><span class="at-firsts hint">first on ${num(p.finalFirsts ?? 0)} of ${num(p.finalBlocks ?? 0)}</span>`
     : `<span class="at-behind hint">${fmtMs(p.firstMs)}<span class="at-words"> behind the first</span></span><span class="at-firsts hint">first on ${num(p.firsts ?? 0)} of ${num(p.blocks ?? 0)}</span>`);
-  const items = pools.map((p, i) => `<li${isFinal && i >= 5 ? ' class="at-more"' : ''}><div class="at-row"><span class="at-name">${pickFlag(p.country)} ${escapeHtml(p.name)}${p.emptyFirst ? EMPTY_SHORT : ''}${p.sv2 ? SV2_TAG : ''}</span>${behind(p)}${connectBox(p)}</div></li>`).join('');
+  // In the final's list, one that filled a place from the qualifying rounds
+  // says so: its numbers are not the final's (review R-1212-05 #16).
+  const items = pools.map((p, i) => `<li${isFinal && i >= 5 ? ' class="at-more"' : ''}><div class="at-row"><span class="at-name">${pickFlag(p.country)} ${escapeHtml(p.name)}${p.emptyFirst ? EMPTY_SHORT : ''}${p.sv2 ? SV2_TAG : ''}${isFinal && p.finalMs == null ? QUALIFYING_TAG : ''}</span>${behind(p)}${connectBox(p)}</div></li>`).join('');
   const toggle = isFinal && pools.length > 5
     ? `<button type="button" class="link" data-action="final-all">${autoFinalOpen ? 'Show top 5 only' : `Show all ${pools.length} in the final`}</button>` : '';
   return `<ol class="auto-top${autoFinalOpen ? ' at-all' : ''}">${items}</ol>${toggle}`;
@@ -2098,7 +2101,9 @@ function renderAuto(s) {
     const sw = anyEmpty ? `<div class="rt-switch auto-kind at-switch" role="group" aria-label="Which five">${[['', 'Fastest 5'], ['1', 'Without empty']].map(([v, t]) =>
       `<button type="button" data-no-empty="${v}" class="${Boolean(v) === noEmpty ? 'on' : ''}" aria-pressed="${Boolean(v) === noEmpty}">${t}</button>`).join('')}</div>` : '';
     const inTop = new Set(top.map((p) => `${p.host}:${p.port}`));
-    const inFinal = (s.ranking || []).filter((p) => p.finalMs != null && !p.fewReports && !inTop.has(`${p.host}:${p.port}`));
+    // "Without empty" holds for the whole list, not only the five (review R-1212-05 #16).
+    const inFinal = (s.ranking || []).filter((p) => p.finalMs != null && !p.fewReports && !inTop.has(`${p.host}:${p.port}`)
+      && !(noEmpty && p.emptyFirst));
     const finalists = top.filter((p) => p.finalMs != null).length + inFinal.length;
     const list = poolList(finalists ? [...top, ...inFinal] : top, finalists > 0);
     // What the button adds: the five fastest, or fewer when fewer were measured.

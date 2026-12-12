@@ -190,7 +190,15 @@ function syncConnections() {
 
   // Start connections for newly enabled pools.
   for (const pool of pools) {
-    if (active.has(pool.id)) continue;
+    const running = active.get(pool.id);
+    if (running) {
+      // Removed and added again under a new name, between two passes: the id
+      // and the connection stay, the name follows - into the same object the
+      // connection's handlers read, so the live race shows it too (review
+      // R-1212-05 #17).
+      if (running.pool.label !== pool.label) running.pool.label = pool.label;
+      continue;
+    }
 
     // Second line of defence behind the API's own validation (lib/validate.js).
     // net.connect() throws SYNCHRONOUSLY for a port outside 1-65535, and this
