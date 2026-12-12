@@ -197,15 +197,16 @@ test('"Without empty" (11.12.2026): the five fastest without an empty job first,
   const own = addPool('GoBrrr', 'gobrrr', 3333);
   auto.start(0, () => 0.5);
   const fast = new Set(rows('probe').slice(0, 5).map((p) => p.pool_id));
+  // Two of the fast five send a coinbase-only job first on every block - as
+  // they go: the flag is saved with a pool's ten blocks (review R-1212-05 #8).
+  const empty = [...fast].slice(0, 2);
   let i = 1;
   while (auto.readState().state === 'running' && i < 1000) {
     block(i * 10 * MIN, (id) => (id === own ? 100 : fast.has(id) ? 10 : i <= 20 ? 300 : undefined));
+    db.instance.prepare(`UPDATE stratum_observation SET with_txs = CASE WHEN pool_id IN (${empty.join(',')}) THEN 0 ELSE 1 END WHERE with_txs IS NULL`).run();
     auto.step(i * 10 * MIN + 1);
     i += 1;
   }
-  // Two of the fast five sent a coinbase-only job first on every block.
-  const empty = [...fast].slice(0, 2);
-  db.instance.prepare(`UPDATE stratum_observation SET with_txs = CASE WHEN pool_id IN (${empty.join(',')}) THEN 0 ELSE 1 END`).run();
   const s = auto.status();
   assert.equal(s.state, 'done');
   assert.equal(s.fastest.length, 5);
@@ -403,6 +404,25 @@ test('review R-1212-05 #7: a block no pool raced is not overtaken by later ones'
   auto.step(t0 + 9 * 5 * MIN + auto.UNRACED_AFTER_MS + 1000);
   const r = db.instance.prepare('SELECT blocks, reports FROM stratum_auto_pool WHERE pool_id = ?').get(probe);
   assert.deepEqual([statusOf(probe), r.blocks, r.reports], ['done', 10, 7], 'its first ten blocks: 7 answered');
+  auto.stop();
+});
+
+test('review R-1212-05 #8: "empty" is decided on the ten test blocks, not a warm-up job', () => {
+  reset();
+  auto.start(0, () => 0.5);
+  const probe = rows('probe')[0].pool_id;
+  const mark = (tx) => db.instance.prepare('UPDATE stratum_observation SET with_txs = ? WHERE pool_id = ? AND with_txs IS NULL').run(tx, probe);
+  // A job in the warm-up, before its test blocks begin: coinbase-only.
+  block(60_000, () => 10);
+  mark(0);
+  // Its ten test blocks: five empty, five full - a tie, so not "empty".
+  for (let i = 1; i <= 10; i += 1) {
+    block(auto.GRACE_MS + i * 10 * MIN, () => 10);
+    mark(i <= 5 ? 0 : 1);
+  }
+  auto.step(auto.GRACE_MS + 10 * 10 * MIN + 1);
+  assert.equal(statusOf(probe), 'done');
+  assert.equal(db.instance.prepare('SELECT empty_first FROM stratum_auto_pool WHERE pool_id = ?').get(probe).empty_first, 0);
   auto.stop();
 });
 

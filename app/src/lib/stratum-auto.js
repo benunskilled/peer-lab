@@ -528,10 +528,15 @@ function emptyFirstIds(s) {
   const preEmpty = new Set(s.preEmpty || []);
   const pre = new Set();
   const out = new Set();
-  for (const r of db.instance.prepare(`SELECT host, port, pool_id AS id FROM stratum_auto_pool WHERE pool_id IS NOT NULL`).all()) {
+  for (const r of db.instance.prepare(`SELECT host, port, pool_id AS id, empty_first AS e FROM stratum_auto_pool WHERE pool_id IS NOT NULL`).all()) {
     const k = key(r.host, r.port);
     if (preTested.has(k)) pre.add(r.id);
     if (preEmpty.has(k)) out.add(r.id);
+    // Saved with its 10 test blocks: decided on exactly those (review R-1212-05 #8).
+    if (r.e != null && !preTested.has(k)) {
+      pre.add(r.id);
+      if (r.e === 1) out.add(r.id);
+    }
   }
   for (const { id } of db.instance.prepare(`SELECT pool_id AS id FROM stratum_observation
       WHERE race_id IN (SELECT id FROM stratum_race WHERE created_at >= ? AND created_at <= ?) GROUP BY pool_id
@@ -783,9 +788,9 @@ function step(now = Date.now()) {
       const st = statsOn(p.pool_id, mine);
       const v = vsOwnOn(p.pool_id, s.ownId, mine);
       db.instance.prepare(`UPDATE stratum_auto_pool SET status = 'done', ended_at = ?, blocks = ?, misses = ?, reports = ?,
-        score_ms = ?, vs_own_ms = ?, paired = ?, first_ms = ?, firsts = ? WHERE host = ? AND port = ?`)
+        score_ms = ?, vs_own_ms = ?, paired = ?, first_ms = ?, firsts = ?, empty_first = ? WHERE host = ? AND port = ?`)
         .run(now, st.blocks, st.misses, st.reports, st.scoreMs, v.vsOwnMs, v.paired,
-          behindFirstOn(p.pool_id, mine), firstsOn(p.pool_id, mine), p.host, p.port);
+          behindFirstOn(p.pool_id, mine), firstsOn(p.pool_id, mine), emptyOn(p.pool_id, mine) ? 1 : 0, p.host, p.port);
       db.instance.prepare('UPDATE stratum_pool SET chosen = 0, enabled = 0 WHERE id = ?').run(p.pool_id);
       changed = true;
     }

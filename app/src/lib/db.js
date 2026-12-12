@@ -513,6 +513,10 @@ function addLaterColumns() {
   addColumn('stratum_auto_pool', 'final_firsts', 'INTEGER');
   addColumn('stratum_auto_pool', 'final_blocks', 'INTEGER');
   addColumn('stratum_auto_pool', 'final_reports', 'INTEGER');
+  // "empty job first", saved with the pool's 10 test blocks (review R-1212-05
+  // #8): read later from every race of the run, it took in warm-up jobs and
+  // blocks outside its sample, and aged out with them.
+  addColumn('stratum_auto_pool', 'empty_first', 'INTEGER');
   // Who brings transactions (tx-supply.js, 05.12.2026): in how many polls of
   // the session Core's last_transaction moved, out of how many, the last one
   // (unix seconds) and the bytes of tx, inv and getdata the peer sent.
