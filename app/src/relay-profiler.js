@@ -206,7 +206,16 @@ function recordRace({ blockHash, detectedAtMs, peers, height = null }) {
   });
   const credited = unclear ? [] : peers.filter(isNewFirst);
   const raceId = tx();
-  if (raceId != null && credited.length === 1) lastCredit = { addr: credited[0].addr, lastBlock: credited[0].last_block };
+  if (raceId != null && credited.length === 1) {
+    lastCredit = { addr: credited[0].addr, lastBlock: credited[0].last_block };
+    // Kept across a restart of this worker (review R-1212-05 #14): read back
+    // at start, else the same stamp could bring the next block too.
+    try {
+      db.instance.prepare(`INSERT OR REPLACE INTO meta (key, value) VALUES ('last_credit', ?)`).run(JSON.stringify(lastCredit));
+    } catch (err) {
+      logger.debug('could not keep the last credit', { error: err.message });
+    }
+  }
   lastFirstCount = firstCount;
   return raceId;
 }
@@ -673,6 +682,13 @@ function main() {
   let subscription;
   processGuard.install(logger, { onShutdown: () => subscription && subscription.stop() });
   db.open();
+  try {
+    const row = db.instance.prepare(`SELECT value FROM meta WHERE key = 'last_credit'`).get();
+    const c = row && JSON.parse(row.value);
+    if (c && typeof c.addr === 'string' && Number.isFinite(c.lastBlock)) lastCredit = c;
+  } catch (err) {
+    logger.debug('could not read the last credit', { error: err.message });
+  }
   const list = poolId.size();
   logger.info('starting', {
     zmq: config.bitcoin.zmqHashBlockUrl,
