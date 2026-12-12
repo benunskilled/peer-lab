@@ -1792,15 +1792,15 @@ details.card.panel summary::before { margin: 0 2px 0 1px; width: 6px; height: 6p
 .auto-rank tr.ar-row td { vertical-align: middle; }
 .auto-rank .c-addr { width: 1%; }
 .auto-rank tr.ar-detail .ar-addr { display: none; }
-.auto-rank tr.ar-row:not(.ar-more) { cursor: default; }
-.auto-rank tr.ar-row:not(.ar-more) .c-chev span { visibility: hidden; }
+.auto-rank tr.ar-row:not(.ar-open) { cursor: default; }
+.auto-rank tr.ar-row:not(.ar-open) .c-chev span { visibility: hidden; }
 /* Narrower than 1100 px the address goes back into the fold, and every row
    opens (07.12.2026). */
 @container (max-width: 1100px) {
   .auto-rank .c-addr { display: none; }
   .auto-rank tr.ar-detail .ar-addr { display: block; }
-  .auto-rank tr.ar-row:not(.ar-more) { cursor: pointer; }
-  .auto-rank tr.ar-row:not(.ar-more) .c-chev span { visibility: visible; }
+  .auto-rank tr.ar-row:not(.ar-open) { cursor: pointer; }
+  .auto-rank tr.ar-row:not(.ar-open) .c-chev span { visibility: visible; }
 }
 .auto-rank tr.pool-off td { color: var(--muted); }
 /* A phone or a narrow card (03.12.2026): the table fits instead of

@@ -2113,18 +2113,20 @@ function renderAuto(s) {
     // One row per pool, the whole name always (07.12.2026: nothing cut off),
     // a long one going on under the name, not under the flag. A tap opens the
     // rest: on a phone the numbers that have no column there, then "empty job
-    // first" in words and the address to copy. On a wide card the address
-    // has a column of its own and only "empty" opens.
+    // first" and SV2 in words and the address to copy. On a wide card nothing
+    // opens: the address has a column of its own, and "empty" and SV2 say it
+    // when pointed at (12.12.2026).
     const cols = own ? 8 : 7;
     const rows = byGroup.map((p, i) => {
       const key = `${p.host}:${p.port}`;
       const open = autoRowsOpen.has(key);
       const name = escapeHtml(p.name).replace(/\.(?=\S)/g, '.<wbr>');
       const narrow = `<p class="ar-narrow">${own ? `vs yours: ${signedMs(p.vsOwnMs)} · ` : ''}Wins: ${num(p.firsts ?? 0)} · Answered: ${num(p.reports ?? 0)} of ${num(p.blocks ?? 0)}</p>`;
-      const empty = p.emptyFirst ? '<p>Empty job first: most of its first jobs had no transactions yet. The time is the empty job’s.</p>' : '';
-      return `<tr class="ar-row${p.fewReports ? ' pool-off' : ''}${p.emptyFirst ? ' ar-more' : ''}${open ? ' ar-open' : ''}" data-key="${escapeHtml(key)}">
+      const empty = (p.emptyFirst ? '<p>Empty job first: most of its first jobs had no transactions yet. The time is the empty job’s.</p>' : '')
+        + (p.sv2 ? `<p>${TAG_WHY.sv2}</p>` : '');
+      return `<tr class="ar-row${p.fewReports ? ' pool-off' : ''}${open ? ' ar-open' : ''}" data-key="${escapeHtml(key)}">
         <td class="c-rank">${p.fewReports ? '' : i + 1}</td>
-        <td class="c-name"><span class="ar-pool"><span class="ar-flag">${pickFlag(p.country)}</span><span class="ar-text">${name}${p.emptyFirst ? ' <span class="off-tag">empty</span>' : ''}${p.sv2 ? SV2_TAG : ''}${p.fewReports ? ' <span class="off-tag">few answers</span>' : ''}</span></span></td>
+        <td class="c-name"><span class="ar-pool"><span class="ar-flag">${pickFlag(p.country)}</span><span class="ar-text">${name}${p.emptyFirst ? ' <span class="off-tag" title="Most of its first jobs had no transactions yet. The time is the empty job&#39;s.">empty</span>' : ''}${p.sv2 ? SV2_TAG : ''}${p.fewReports ? ' <span class="off-tag">few answers</span>' : ''}</span></span></td>
         <td class="c-addr">${p.host && p.port ? `<span class="ar-copy"><code>${escapeHtml(stratumUrl(p))}</code><button type="button" class="secondary" data-action="copy-text" data-text="${escapeHtml(stratumUrl(p))}">Copy</button></span>` : ''}</td>
         <td class="c-ms">${fmtMs(p.firstMs)}</td>
         <td class="c-wins">${p.firsts ?? 0}</td>
@@ -2242,10 +2244,11 @@ document.getElementById('auto-card').addEventListener('click', (e) => {
   // A row opens with a tap and closes with one on it or on what it opened -
   // but not when that tap was on Copy.
   const row = !e.target.closest('button, code') && e.target.closest('.auto-rank tr[data-key]');
-  // On a wide card the address has its column: only "empty" has more to show.
+  // On a wide card the address has its column and the tags their tooltips:
+  // nothing to open there (an open row still closes).
   const wide = row && row.closest('table').querySelector('td.c-addr')?.offsetParent != null;
   const head = row && (row.classList.contains('ar-detail') ? row.previousElementSibling : row);
-  if (row && (!wide || head.classList.contains('ar-more') || head.classList.contains('ar-open'))) {
+  if (row && (!wide || head.classList.contains('ar-open'))) {
     const key = row.dataset.key;
     const tr = row.classList.contains('ar-detail') ? row.previousElementSibling : row;
     const open = !autoRowsOpen.has(key);
