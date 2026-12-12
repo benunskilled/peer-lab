@@ -37,6 +37,10 @@
     const r = dashboard() && rankOf(p);
     return Boolean(r && r.first > 0);
   };
+  // "Never first" is a forecast from the software; a peer that has delivered
+  // a block first is shown as what it did, not as what it could not (review
+  // R-1212-05 #13: a btcd-library client with no services did deliver one).
+  const neverFirst = (p) => Boolean(p.no_relay) && !hasDelivered(p);
 
   function deliveredSet() {
     const b = liveBlock();

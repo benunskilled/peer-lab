@@ -354,7 +354,7 @@
     if (deliveredNow.has(p.addr)) tr.className = "delivered-now";
     // A peer that has brought this node a block, at least once (by IP when inbound, like its "× first"): its address in green, also on an orange row.
     if (hasDelivered(p) || deliveredNow.has(p.addr)) tr.classList.add("delivered-ever");
-    if (p.no_relay || p.offline) tr.classList.add("weak");
+    if (neverFirst(p) || p.offline) tr.classList.add("weak");
     for (const c of COLS) {
       const td = document.createElement("td");
       if (c.cls) td.className = c.cls;
