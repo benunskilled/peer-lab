@@ -382,6 +382,30 @@ test('R-0712-06: silent while connected counts like a dropped connection - in th
   auto.stop();
 });
 
+test('review R-1212-05 #7: a block no pool raced is not overtaken by later ones', () => {
+  reset();
+  auto.start(0, () => 0.5);
+  const probe = rows('probe')[0].pool_id;
+  auto.markListening(0, true);
+  const t0 = auto.GRACE_MS + 1000;
+  // Eleven blocks five minutes apart; the probe misses blocks 1 and 2, and
+  // nobody raced block 9 (Core announced it all the same).
+  for (let i = 1; i <= 11; i += 1) {
+    const at = t0 + i * 5 * MIN;
+    if (i === 9) db.instance.prepare('INSERT INTO relay_race (block_hash, detected_at) VALUES (?, ?)').run(`gap${i}`, at);
+    else block(at, (id) => (id === probe && i <= 2 ? null : 50));
+  }
+  auto.markListening(t0 + 11 * 5 * MIN + 1);
+  // Block 9 is not 15 minutes old yet: taken now, blocks 10 and 11 would make
+  // its ten - 8 answered. It waits.
+  auto.step(t0 + 11 * 5 * MIN + 1000);
+  assert.equal(statusOf(probe), 'probe', 'not scored while block 9 may still count');
+  auto.step(t0 + 9 * 5 * MIN + auto.UNRACED_AFTER_MS + 1000);
+  const r = db.instance.prepare('SELECT blocks, reports FROM stratum_auto_pool WHERE pool_id = ?').get(probe);
+  assert.deepEqual([statusOf(probe), r.blocks, r.reports], ['done', 10, 7], 'its first ten blocks: 7 answered');
+  auto.stop();
+});
+
 test('R-2911-01: a run whose pools all went quiet still moves on Core\'s blocks', () => {
   reset();
   auto.start(0, () => 0.5);

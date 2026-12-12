@@ -280,6 +280,20 @@ function statsOn(poolId, races) {
 // A pool's test blocks: the first 10 after it joined (and the grace).
 const chancesOf = (entry, races) => races.filter((r) => r.at > entry.joined_at + GRACE_MS).slice(0, SCREEN_BLOCKS);
 
+// Whether these chances may still change: Core announced a block among them
+// that no pool raced, and it is too young to count yet (UNRACED_AFTER_MS).
+// Taken now, a later block would stand in its place - 8 of 10 answered where
+// the first ten blocks held 7 (review R-1212-05 #7). Waited for instead; at
+// most until the last of them is UNRACED_AFTER_MS old.
+function unsettled(blocks, after, now) {
+  if (!blocks.length) return false;
+  const last = blocks[blocks.length - 1];
+  if (now - last.at >= UNRACED_AFTER_MS) return false;
+  const announced = db.instance.prepare('SELECT COUNT(*) AS n FROM relay_race WHERE detected_at > ? AND detected_at <= ?')
+    .get(after, last.core).n;
+  return announced > blocks.filter((r) => r.core > after && r.core <= last.core).length;
+}
+
 /**
  * "vs yours", block by block (R-2911-01): on each block where both have a
  * sent a job, how much later than the local pool this pool's job came. Two
@@ -728,6 +742,7 @@ const finalBehind = behindFirstOn;
 function endFinal(s, finalists, now) {
   const blocks = finalBlocks(s, now);
   if (blocks.length < FINAL_BLOCKS && finalists.length) return false;
+  if (finalists.length && unsettled(blocks, s.finalAt + GRACE_MS, now)) return false;
   const set = db.instance.prepare(`UPDATE stratum_auto_pool SET status = 'done', final_ms = ?, final_firsts = ?, final_blocks = ?, final_reports = ?
     WHERE host = ? AND port = ?`);
   const answered = (id) => blocks.filter((r) => r.ms.get(id) != null).length;
@@ -763,6 +778,7 @@ function step(now = Date.now()) {
     for (const p of probes) {
       const mine = chancesOf(p, races);
       if (mine.length < SCREEN_BLOCKS) continue;
+      if (unsettled(mine, p.joined_at + GRACE_MS, now)) continue;
       // Its numbers are saved once, from its 10 blocks.
       const st = statsOn(p.pool_id, mine);
       const v = vsOwnOn(p.pool_id, s.ownId, mine);
