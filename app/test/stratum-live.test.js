@@ -87,8 +87,8 @@ test('the page gets every spelling of the hash, the card\'s shape, and the Core 
   const page = live.forPage(snap, now - 1200, now);
   assert.deepEqual(page.hashes, encodings(hash(12)));
   assert.deepEqual(page.stratum.entries, [
-    { label: 'A', own: false, latency_ms: 0, rank: 1, miss: false },
-    { label: 'B', own: false, latency_ms: null, rank: null, miss: true },
+    { label: 'A', own: false, local: false, latency_ms: 0, rank: 1, miss: false },
+    { label: 'B', own: false, local: false, latency_ms: null, rank: null, miss: true },
   ]);
   assert.equal(page.stratum.core_ms, -200, 'Core had the block 200 ms before the first job');
   assert.equal(live.forPage(snap, null, now).stratum.core_ms, undefined, 'no Core stop before Core has the block');
@@ -110,4 +110,14 @@ test('whether a pool\'s first job carried transactions reaches the page', () => 
     { label: 'C', latencyMs: 9, rank: 3 },
   ] });
   assert.deepEqual(page.stratum.entries.map((e) => e.with_txs), [false, true, undefined]);
+});
+
+test('whether a pool is this Umbrel\'s own pool app reaches the page, for the block route', () => {
+  const live = require('../src/lib/stratum-live');
+  const page = live.forPage({ prevhash: 'cd'.repeat(32), createdAt: Date.now(), entries: [
+    { label: 'GoBrrr', own: true, umbrel: true, latencyMs: 0, rank: 1 },
+    { label: 'VPS pool', own: true, umbrel: false, latencyMs: 5, rank: 2 },
+    { label: 'Public', latencyMs: 9, rank: 3 },
+  ] });
+  assert.deepEqual(page.stratum.entries.map((e) => e.local), [true, false, false]);
 });

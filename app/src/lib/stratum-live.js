@@ -100,7 +100,10 @@ function forPage(snapshot, detectedAt, now = Date.now()) {
   for (const e of snapshot.entries.slice(0, MAX_ENTRIES)) {
     if (!e || typeof e.label !== 'string') continue;
     const latency = num(e.latencyMs);
-    entries.push({ label: e.label.slice(0, 80), own: Boolean(e.own), latency_ms: latency, rank: num(e.rank), miss: latency === null,
+    // local: a pool app of this Umbrel (the worker's umbrel), the only kind the
+    // block route draws - without it the route lost its own pool until the
+    // race was recorded (review R-1212-04).
+    entries.push({ label: e.label.slice(0, 80), own: Boolean(e.own), local: Boolean(e.umbrel), latency_ms: latency, rank: num(e.rank), miss: latency === null,
       ...(typeof e.withTxs === 'boolean' ? { with_txs: e.withTxs } : {}) });
   }
   const stratum = { entries };

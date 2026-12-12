@@ -174,8 +174,9 @@ function routeMedian(limit = ROUTE_MEDIAN_BLOCKS) {
   const head = db.instance
     .prepare(`SELECT id, template_tx IS NOT NULL AS t, first_ping_ms IS NOT NULL AS p, recon AS r,
                      (SELECT MAX(rowid) FROM stratum_observation) AS obs,
-                     -- Unticking or removing a pool changes which own pool is on the route.
-                     (SELECT group_concat(id) FROM stratum_pool WHERE chosen = 1 AND is_default = 0) AS ownIds,
+                     -- Unticking, removing or renaming a pool changes the route's own pool
+                     -- (a pool added again keeps its id, with the new name: review R-1212-04).
+                     (SELECT group_concat(id || '=' || label, '|') FROM stratum_pool WHERE chosen = 1 AND is_default = 0) AS ownIds,
                      -- A block written late (older detected_at, higher id) changes this.
                      (SELECT MAX(id) FROM relay_race) AS maxId
                 FROM relay_race ORDER BY detected_at DESC, id DESC LIMIT 1`)
