@@ -376,17 +376,24 @@ func newHandler(src *source, dash *dashboardClient) http.Handler {
 			Fork        string `json:"fork,omitempty"`
 			// Why a Disguised peer is one, for Slot Fill's log line.
 			Why string `json:"why,omitempty"`
+			// Which session the verdict is about: Core's connection time.
+			// Slot Fill acts only on the session it was given for (review
+			// R-1212-05 #3).
+			ConnTime int64 `json:"conntime,omitempty"`
 		}
 		snap := src.get(ctx)
 		out := struct {
 			Peers []kind `json:"peers"`
-		}{Peers: make([]kind, 0, len(snap.Peers))}
+			// The last good list, kept on screen while Core does not answer:
+			// shown, but not acted on.
+			Stale bool `json:"stale,omitempty"`
+		}{Peers: make([]kind, 0, len(snap.Peers)), Stale: snap.Error != ""}
 		for _, p := range snap.Peers {
 			why := ""
 			if p.Kind == fakeWalletKind {
 				why = disguisedWhy(p.About)
 			}
-			out.Peers = append(out.Peers, kind{p.Addr, p.Kind, p.NoRelay, p.LinkingLion, p.Fork, why})
+			out.Peers = append(out.Peers, kind{p.Addr, p.Kind, p.NoRelay, p.LinkingLion, p.Fork, why, p.ConnTime})
 		}
 		w.Header().Set("Content-Type", "application/json")
 		w.Header().Set("Cache-Control", "no-store")

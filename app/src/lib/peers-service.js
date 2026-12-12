@@ -152,8 +152,13 @@ function kindsOf(body) {
     if (str(p.fork)) m.fork = str(p.fork);
     // Why a Disguised peer is one, for Slot Fill's log line.
     if (str(p.why)) m.why = str(p.why);
+    // The session the verdict is about (Core's conntime), so Slot Fill does
+    // not act on an older session's verdict (review R-1212-05 #3).
+    if (Number.isFinite(p.conntime)) m.conntime = p.conntime;
     out.set(p.addr, m);
   }
+  // A list kept on screen while Core does not answer: not to act on.
+  if (body && body.stale === true) out.stale = true;
   return out;
 }
 

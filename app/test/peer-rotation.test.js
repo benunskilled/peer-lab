@@ -2140,6 +2140,22 @@ test('slot fill: a peer it added and the list later calls Disguised goes; locked
   for (const a of [locked, byHand, fine]) db.instance.prepare('DELETE FROM trusted_peer WHERE address = ?').run(a);
 });
 
+test('slot fill: a verdict about an earlier session, or from a stale list, removes nothing (review R-1212-05 #3)', async () => {
+  const insert = db.instance.prepare('INSERT INTO trusted_peer (address, label, kept, created_at) VALUES (?, ?, ?, ?)');
+  const back = '198.18.7.40:8333';
+  insert.run(back, 'slot fill: Asia', 0, Date.now());
+  const session = { ...manualSession(back), conntime: 2000 };
+  // Judged on the session before the reconnect (conntime 1000): not this one.
+  assert.deepEqual(await fill.dropUnmasked(new Map([[back, { kind: 'Disguised', conntime: 1000 }]]), [session]), []);
+  // The peers service kept its last good list while Core did not answer.
+  const stale = new Map([[back, { kind: 'Disguised', conntime: 2000 }]]);
+  stale.stale = true;
+  assert.deepEqual(await fill.dropUnmasked(stale, [session]), []);
+  assert.ok(isManual(back));
+  // About this very session: it goes.
+  assert.deepEqual(await fill.dropUnmasked(new Map([[back, { kind: 'Disguised', conntime: 2000 }]]), [session]), [back]);
+});
+
 test('slot fill: switched off, its log stays, and what it holds against', () => {
   const { logAction } = require('../src/lib/peer-rotation/log');
   logAction({ action: 'promote', address: '203.0.113.60:8333' });
