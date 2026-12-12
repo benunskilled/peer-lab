@@ -2108,8 +2108,11 @@ function renderAuto(s) {
     // how often first, how many of its 10 blocks it answered and, with a
     // local pool, against yours.
     // In the group order, the numbers it shows: the final has its own list.
-    const byGroup = (s.ranking || []).slice().sort((a, b) => a.fewReports - b.fewReports
-      || (a.firstMs == null) - (b.firstMs == null) || (a.firstMs ?? 0) - (b.firstMs ?? 0) || (b.firsts ?? 0) - (a.firsts ?? 0));
+    // A pool that answered few of its blocks takes its place by time too,
+    // grey and tagged, its "Answered" beside it (12.12.2026): only the top,
+    // the final and "Use the top" leave it out.
+    const byGroup = (s.ranking || []).slice().sort((a, b) =>
+      (a.firstMs == null) - (b.firstMs == null) || (a.firstMs ?? 0) - (b.firstMs ?? 0) || (b.firsts ?? 0) - (a.firsts ?? 0));
     // One row per pool, the whole name always (07.12.2026: nothing cut off),
     // a long one going on under the name, not under the flag. A tap opens the
     // rest: on a phone the numbers that have no column there, then "empty job
@@ -2125,7 +2128,7 @@ function renderAuto(s) {
       const empty = (p.emptyFirst ? '<p>Empty job first: most of its first jobs had no transactions yet. The time is the empty job’s.</p>' : '')
         + (p.sv2 ? `<p>${TAG_WHY.sv2}</p>` : '');
       return `<tr class="ar-row${p.fewReports ? ' pool-off' : ''}${open ? ' ar-open' : ''}" data-key="${escapeHtml(key)}">
-        <td class="c-rank">${p.fewReports ? '' : i + 1}</td>
+        <td class="c-rank">${i + 1}</td>
         <td class="c-name"><span class="ar-pool"><span class="ar-flag">${pickFlag(p.country)}</span><span class="ar-text">${name}${p.emptyFirst ? ' <span class="off-tag" title="Most of its first jobs had no transactions yet. The time is the empty job&#39;s.">empty</span>' : ''}${p.sv2 ? SV2_TAG : ''}${p.fewReports ? ' <span class="off-tag">few answers</span>' : ''}</span></span></td>
         <td class="c-addr">${p.host && p.port ? `<span class="ar-copy"><code>${escapeHtml(stratumUrl(p))}</code><button type="button" class="secondary" data-action="copy-text" data-text="${escapeHtml(stratumUrl(p))}">Copy</button></span>` : ''}</td>
         <td class="c-ms">${fmtMs(p.firstMs)}</td>
