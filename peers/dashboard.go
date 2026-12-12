@@ -90,6 +90,14 @@ type routeMedian struct {
 	OwnLabel string      `json:"own_label,omitempty"`
 	// Transactions per template, the median over the same blocks.
 	Tx *medianStop `json:"tx,omitempty"`
+	// The stretches as durations, block by block: peer to Core, Core to the
+	// own pool's job. The gap between two stops' medians is not that.
+	Gaps *routeGaps `json:"gaps,omitempty"`
+}
+
+type routeGaps struct {
+	Core *medianStop `json:"core,omitempty"`
+	Own  *medianStop `json:"own,omitempty"`
 }
 
 // How blocks were rebuilt from their compact form over a day or a week, as
@@ -339,6 +347,7 @@ func (s *dashboardClient) latest(ctx context.Context, want string) *lastBlock {
 			Own      *medianStop `json:"own"`
 			OwnLabel string      `json:"ownLabel"`
 			Tx       *medianStop `json:"tx"`
+			Gaps     *routeGaps  `json:"gaps"`
 		} `json:"routeMedian"`
 	}
 	// Read one byte past the limit, so a reply that does not fit is told apart
@@ -384,7 +393,7 @@ func (s *dashboardClient) latest(ctx context.Context, want string) *lastBlock {
 	}
 	var med *routeMedian
 	if m := got.RouteMedian; m != nil && m.Blocks > 0 {
-		med = &routeMedian{Blocks: m.Blocks, Core: m.Core, Peer: m.Peer, Own: m.Own, OwnLabel: m.OwnLabel, Tx: m.Tx}
+		med = &routeMedian{Blocks: m.Blocks, Core: m.Core, Peer: m.Peer, Own: m.Own, OwnLabel: m.OwnLabel, Tx: m.Tx, Gaps: m.Gaps}
 	}
 	window := func(blocks, mempool, asked, full int, avg, ping *int64) *reconWindow {
 		if blocks <= 0 {

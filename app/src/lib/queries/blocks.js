@@ -195,6 +195,12 @@ function routeMedian(limit = ROUTE_MEDIAN_BLOCKS) {
     .all(limit);
 
   const core = [], peer = [], tx = [];
+  // The stretches as durations, block by block (review R-1212-05 #11): the
+  // difference of two stops' medians is not the typical time between them -
+  // three blocks with Core at 0/100/200 and the job at 500/110/210 took 10 ms
+  // typically, not 110. Peer to Core, and Core to the own pool's job.
+  const hop = [];
+  const job = new Map(); // per own pool, as the stops
   // Per own pool, not the fastest own pool of each block: with two of them
   // that was a median of whichever won, shown under one pool's name - a
   // number neither pool ever had. The route shows the own pool measured in
@@ -205,7 +211,10 @@ function routeMedian(limit = ROUTE_MEDIAN_BLOCKS) {
     if (!race || !race.createdAt) continue;
     const c = r.detectedAt - race.createdAt;
     core.push(c);
-    if (r.firstPingMs != null) peer.push(c - r.firstPingMs * hopPings(r.firstHb, r.recon));
+    if (r.firstPingMs != null) {
+      peer.push(c - r.firstPingMs * hopPings(r.firstHb, r.recon));
+      hop.push(r.firstPingMs * hopPings(r.firstHb, r.recon));
+    }
     // How many transactions the template carried. No "Template ready" stop
     // since 12.12.2026: Peer Lab no longer asks Core at the pool's moment
     // (relay-profiler readTemplate), so it has no such time.
@@ -218,16 +227,21 @@ function routeMedian(limit = ROUTE_MEDIAN_BLOCKS) {
       const k = `${e.host}:${e.port}`;
       if (!ownPools.has(k)) ownPools.set(k, { label: e.label, ms: [] });
       ownPools.get(k).ms.push(e.latencyMs);
+      if (!job.has(k)) job.set(k, []);
+      job.get(k).push(e.latencyMs - c);
     }
   }
   // Ties go to the pool met first, which is the one in the newest block.
   let ownPool = null;
-  for (const p of ownPools.values()) if (!ownPool || p.ms.length > ownPool.ms.length) ownPool = p;
+  let ownKey = null;
+  for (const [k, p] of ownPools) if (!ownPool || p.ms.length > ownPool.ms.length) { ownPool = p; ownKey = k; }
   const own = ownPool ? ownPool.ms : [];
   const ownLabel = ownPool ? ownPool.label : null;
   const stop = (xs) => (xs.length ? { ms: median(xs), n: xs.length } : null);
+  // gaps.core: peer to Core; gaps.own: Core to the own pool's job.
+  const gaps = { core: stop(hop), own: stop(ownKey ? job.get(ownKey) : []) };
   const value = core.length
-    ? { blocks: core.length, core: stop(core), peer: stop(peer), own: stop(own), tx: stop(tx), ownLabel }
+    ? { blocks: core.length, core: stop(core), peer: stop(peer), own: stop(own), tx: stop(tx), ownLabel, gaps }
     : null;
   routeCache = { key, value };
   return value;

@@ -474,8 +474,11 @@
     const n = (st) => `median of ${st.n} ${st.n === 1 ? "block" : "blocks"}`;
     const stops = [{ kind: "win", t: 0, name: "First pool", sub: ["first job"] }];
     if (m.peer) stops.push({ kind: "peer", t: m.peer.ms, name: "Your peer", sub: ["has the block"], title: n(m.peer), plain: true });
-    stops.push({ kind: "core", t: m.core.ms, name: "Core", sub: ["your node"], title: n(m.core) });
-    if (m.own) stops.push({ kind: "own", t: m.own.ms, name: m.own_label || "Your pool", sub: ["your job"], title: n(m.own), ...(m.tx ? { tplTx: m.tx.ms } : {}) });
+    // gap: the stretch into this stop as its own median over the blocks (review
+    // R-1212-05 #11), not the difference of two medians.
+    const gaps = m.gaps || {};
+    stops.push({ kind: "core", t: m.core.ms, name: "Core", sub: ["your node"], title: n(m.core), ...(gaps.core ? { gap: gaps.core.ms } : {}) });
+    if (m.own) stops.push({ kind: "own", t: m.own.ms, name: m.own_label || "Your pool", sub: ["your job"], title: n(m.own), ...(m.tx ? { tplTx: m.tx.ms } : {}), ...(gaps.own ? { gap: gaps.own.ms } : {}) });
     return byTime(stops);
   }
 
@@ -517,7 +520,10 @@
   // Core had to ask for missing transactions; "at least" then, because the
   // round trip is only the floor.
   function stretch(a, z) {
-    const ms = window.peerLab.fmtMs(z.t - a.t);
+    // The typical route's stretch into Core or the own job has its own median
+    // (gap), taken only when the stretch starts where it was measured from.
+    const measured = z.gap != null && ((z.kind === "core" && a.kind === "peer") || (z.kind === "own" && a.kind === "core"));
+    const ms = window.peerLab.fmtMs(measured ? z.gap : z.t - a.t);
     if (a.kind === "peer" && z.kind === "core") {
       const kind = a.hb === 1 ? "⚡" : a.hb === 0 ? "announced" : "";
       const what = kind && a.asked ? kind + " + asked" : kind || (a.asked ? "asked" : "ping");

@@ -169,6 +169,19 @@ test('the typical route is the median of every stop, each counted from its own f
   assert.equal(m.ownLabel, 'GoBrrr');
 });
 
+// Review R-1212-05 #11: the typical stretch is the median of each block's
+// duration, not the difference of the two stops' medians.
+test('the typical stretch from Core to the job is the median duration, not a gap between medians', () => {
+  db.instance.prepare(`INSERT INTO stratum_pool (label, host, port, enabled, is_default, created_at) VALUES ('Public', 'a', 1, 1, 1, 0)`).run();
+  db.instance.prepare(`INSERT INTO stratum_pool (label, host, port, enabled, is_default, created_at) VALUES ('GoBrrr', 'gobrrr-pool_ckpool_1', 3333, 1, 0, 0)`).run();
+  seedBlock({ core: 0, ping: null, own: 500 });
+  seedBlock({ core: 100, ping: null, own: 110 });
+  seedBlock({ core: 200, ping: null, own: 210 });
+  const m = blocks.routeMedian();
+  assert.equal(m.own.ms - m.core.ms, 110, 'the medians are 100 and 210');
+  assert.deepEqual(m.gaps.own, { ms: 10, n: 3 }, 'but the job came 10 ms after Core on a typical block');
+});
+
 // Blocks without a template read still count for the stops they have.
 test('a block without its template still counts for its other stops', () => {
   db.instance.prepare(`INSERT INTO stratum_pool (label, host, port, enabled, is_default, created_at) VALUES ('Public', 'a', 1, 1, 1, 0)`).run();
