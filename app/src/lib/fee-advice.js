@@ -173,9 +173,10 @@ function forPool(db, poolId) {
     SELECT block_hash AS hash, block_height AS height, template_tx AS tx, template_fees AS fees, template_minfee AS minfee, detected_at AS at
       FROM relay_race
      WHERE template_fees IS NOT NULL AND block_height IS NOT NULL
-       -- Only blocks whose template was asked for after the pool had its job:
-       -- one asked at the same moment can hold the pool up (relay-profiler
-       -- templateLate). They have no template time.
+       -- Not the blocks from before 12.12.2026 whose template was asked for at
+       -- the pool's moment: that can have held the pool up. They are the
+       -- ones with a template time; every template since is read after the
+       -- pool has its job (relay-profiler readTemplate).
        AND template_ms IS NULL
      ORDER BY id DESC LIMIT ?`).all(WINDOW);
   const job = db.prepare(`

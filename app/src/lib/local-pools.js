@@ -26,11 +26,10 @@ const dns = require('dns');
 // added by hand under that address (Bassin "3456:3333" in umbrel-apps
 // bassin/docker-compose.yml, 03.12.2026). Bassin's alone: 3456 is its own
 // number, while 2018 or 23334 on another machine in the LAN would be that
-// machine's Public Pool or DATUM, built from another node (review). ipc: takes
-// its work from Core over IPC when the Bitcoin Node app has it switched on.
+// machine's Public Pool or DATUM, built from another node (review).
 const LOCAL_POOLS = [
   { key: 'gobrrr', label: 'GoBrrr', host: 'gobrrr-pool_ckpool_1', port: 3333 },
-  { key: 'bassin', label: 'Bassin', host: 'bassin_ckpool_1', port: 3333, ipc: true, published: [3456] },
+  { key: 'bassin', label: 'Bassin', host: 'bassin_ckpool_1', port: 3333, published: [3456] },
   { key: 'public-pool', label: 'Public Pool', host: 'public-pool_server_1', port: 2018 },
   { key: 'datum', label: 'DATUM', host: 'datum_datum_1', port: 23334 },
   { key: 'pogolo', label: 'Pogolo', host: 'pogolo_pogolo_1', port: 5661 },
@@ -137,10 +136,4 @@ function umbrelPool(pool, isLocal) {
     || null;
 }
 
-// Whether a pool in the race is one that can take its work over IPC.
-function canUseIpc(pool, isLocal) {
-  const l = umbrelPool(pool, isLocal);
-  return Boolean(l && l.ipc);
-}
-
-module.exports = { LOCAL_POOLS, RECHECK_MS, RECHECK_EMPTY_STEPS_MS, list, installed, restart, umbrelPool, canUseIpc, _setLookup };
+module.exports = { LOCAL_POOLS, RECHECK_MS, RECHECK_EMPTY_STEPS_MS, list, installed, restart, umbrelPool, _setLookup };

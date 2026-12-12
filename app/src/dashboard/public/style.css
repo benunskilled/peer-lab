@@ -96,7 +96,6 @@ body {
 .rt-dot.peer.inbound { background: var(--inbound); }
 .rt-dot.peer.outbound { background: var(--outbound); }
 .rt-dot.own { background: var(--accent); box-shadow: 0 0 0 4px rgba(247, 147, 26, .22); }
-.rt-dot.tpl { width: 8px; height: 8px; top: 28px; margin-left: -6px; background: var(--panel); border: 2px solid var(--text); }
 .rt-lab.peer.plain b { font-family: inherit; font-size: 14px; }
 .rt-switch { display: inline-flex; gap: 2px; margin: 0 0 10px; padding: 2px; border: 1px solid var(--border); border-radius: 999px; }
 .rt-switch button {
@@ -140,7 +139,6 @@ body {
 .rt-v li.pool::before, .rt-v li.win::before { background: var(--panel); border: 2px solid var(--text); }
 .rt-v li.pool::before { border-color: var(--accent); }
 .rt-v li.pool b, .rt-v li.own b { color: var(--accent); }
-.rt-v li.tpl::before { left: 4px; top: 8px; width: 8px; height: 8px; border-radius: 2px; background: var(--panel); border: 2px solid var(--text); }
 .rt-v li.peer::before { background: var(--muted); }
 .rt-v li.peer.manual::before { background: var(--manual); }
 .rt-v li.peer.inbound::before { background: var(--inbound); }

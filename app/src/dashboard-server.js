@@ -915,12 +915,9 @@ const routes = {
       // The same block seen from the mining side, when a race was recorded
       // for it. null is the normal answer with Stratum Race switched off.
       stratum: race.stratum,
-      // The route's two remaining stops: how long after the announcement
-      // Core had a new block template ready, and the delivering peer's ping
-      // from the snapshot that credited it. null on older blocks.
-      templateMs: race.templateMs ?? null,
-      // How many transactions that template carried - why one block's job
-      // takes longer than the next.
+      // How many transactions the block's template carried - why one block's
+      // job takes longer than the next - and the delivering peer's ping from
+      // the snapshot that credited it. null on older blocks.
       templateTx: race.templateTx ?? null,
       firstPingMs: race.firstPingMs ?? null,
       // Whether that peer was one of Core's high-bandwidth peers just before

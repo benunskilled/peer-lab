@@ -134,13 +134,13 @@ test('an RPC error is an error, not a fast answer', async () => {
 // ---- the typical block ----------------------------------------------------
 
 let n = 0;
-function seedBlock({ core, ping, template, own }) {
+function seedBlock({ core, ping, tx = null, own }) {
   n += 1;
   const hash = n.toString(16).padStart(64, '0');
   const created = 1_700_000_000_000 + n * 600_000;
   db.instance
-    .prepare(`INSERT INTO relay_race (block_hash, detected_at, template_ms, first_ping_ms) VALUES (?, ?, ?, ?)`)
-    .run(hash, created + core, template, ping);
+    .prepare(`INSERT INTO relay_race (block_hash, detected_at, template_tx, first_ping_ms) VALUES (?, ?, ?, ?)`)
+    .run(hash, created + core, tx, ping);
   const pools = db.instance.prepare('SELECT id, is_default FROM stratum_pool').all();
   const race = db.instance
     .prepare('INSERT INTO stratum_race (prevhash, created_at) VALUES (?, ?)')
@@ -155,29 +155,30 @@ function seedBlock({ core, ping, template, own }) {
 test('the typical route is the median of every stop, each counted from its own first job', () => {
   db.instance.prepare(`INSERT INTO stratum_pool (label, host, port, enabled, is_default, created_at) VALUES ('Public', 'a', 1, 1, 1, 0)`).run();
   db.instance.prepare(`INSERT INTO stratum_pool (label, host, port, enabled, is_default, created_at) VALUES ('GoBrrr', 'b', 1, 1, 0, 0)`).run();
-  seedBlock({ core: 100, ping: 40, template: 80, own: 300 });
-  seedBlock({ core: 200, ping: 60, template: 90, own: 400 });
-  seedBlock({ core: 300, ping: 80, template: 70, own: 500 });
+  seedBlock({ core: 100, ping: 40, tx: 2000, own: 300 });
+  seedBlock({ core: 200, ping: 60, tx: 3000, own: 400 });
+  seedBlock({ core: 300, ping: 80, tx: 4000, own: 500 });
 
   const m = blocks.routeMedian();
   assert.equal(m.blocks, 3);
   assert.deepEqual(m.core, { ms: 200, n: 3 });
   assert.deepEqual(m.peer, { ms: 140, n: 3 });     // 60, 140, 220
-  assert.deepEqual(m.template, { ms: 290, n: 3 }); // 180, 290, 370
+  assert.equal(m.template, undefined, 'no Template stop since 12.12.2026');
+  assert.deepEqual(m.tx, { ms: 3000, n: 3 }, 'the size from every block');
   assert.deepEqual(m.own, { ms: 400, n: 3 });
   assert.equal(m.ownLabel, 'GoBrrr');
 });
 
-// Blocks from before template timing still count for the stops they have.
-test('an older block without template timing still counts for its other stops', () => {
+// Blocks without a template read still count for the stops they have.
+test('a block without its template still counts for its other stops', () => {
   db.instance.prepare(`INSERT INTO stratum_pool (label, host, port, enabled, is_default, created_at) VALUES ('Public', 'a', 1, 1, 1, 0)`).run();
   db.instance.prepare(`INSERT INTO stratum_pool (label, host, port, enabled, is_default, created_at) VALUES ('GoBrrr', 'b', 1, 1, 0, 0)`).run();
-  seedBlock({ core: 100, ping: null, template: null, own: 300 });
-  seedBlock({ core: 200, ping: 50, template: 90, own: 400 });
+  seedBlock({ core: 100, ping: null, tx: null, own: 300 });
+  seedBlock({ core: 200, ping: 50, tx: 3000, own: 400 });
 
   const m = blocks.routeMedian();
   assert.equal(m.core.n, 2);
-  assert.equal(m.template.n, 1);
+  assert.equal(m.tx.n, 1);
   assert.equal(m.peer.n, 1);
 });
 

@@ -450,38 +450,15 @@
       // Credited, but with no ping to place it by: named rather than drawn.
       sub: [!(lead && ping != null) && credited.length ? "via " + hostOf(credited[0].addr) : "your node"],
     });
-    if (b.template_ms != null) {
-      stops.push({ kind: "tpl", t: s.core_ms + b.template_ms, name: "Template", sub: ["ready in Core"], tx: b.template_tx });
-    }
-    // Three blocks in four have their template read later, untimed (relay
-    // profiler): no Template stop then, but the job stretch keeps its size.
-    if (own) stops.push({ kind: "own", t: own.latency_ms, name: own.label, sub: ["your job"], ...(b.template_ms == null && b.template_tx != null ? { tplTx: b.template_tx } : {}) });
+    // No "Template ready" stop since 12.12.2026: Peer Lab reads the template
+    // only after the pool has its job, so it has no time of its own. The
+    // stretch from Core to the job keeps the template's size.
+    if (own) stops.push({ kind: "own", t: own.latency_ms, name: own.label, sub: ["your job"], ...(b.template_tx != null ? { tplTx: b.template_tx } : {}) });
     for (const st of stops) if (typeof st.sub === "string") st.sub = [st.sub];
     return byTime(stops);
   }
 
-  // Core's template time is kept in whole milliseconds, the pool's job to the
-  // fraction, and with small templates the job is ready the same moment:
-  // rounding alone can put the job before the template it was built from.
-  // Within that much the template waits for it, and the job stretch - the
-  // one that says how many transactions the template carried - stays.
-  // Further apart, the template is this app's own call to Core, which the
-  // pool never waited for: moved, it showed 4 ms for a measured 64
-  // (21.11.2026). Then it is left out, and the stretch from Core to the job
-  // is drawn as measured.
-  const TEMPLATE_ROUNDING_MS = 2;
   function byTime(stops) {
-    const tpl = stops.find((s) => s.kind === "tpl");
-    const own = stops.find((s) => s.kind === "own");
-    if (tpl && own && own.t < tpl.t) {
-      if (tpl.t - own.t <= TEMPLATE_ROUNDING_MS) tpl.t = own.t;
-      else {
-        stops.splice(stops.indexOf(tpl), 1);
-        // The time goes, the size stays: how many transactions the template
-        // carried is a count, not a moment (24.11.2026).
-        own.tplTx = tpl.tx;
-      }
-    }
     return stops.sort((x, y) => x.t - y.t);
   }
 
@@ -496,8 +473,7 @@
     const stops = [{ kind: "win", t: 0, name: "First pool", sub: ["first job"] }];
     if (m.peer) stops.push({ kind: "peer", t: m.peer.ms, name: "Your peer", sub: ["has the block"], title: n(m.peer), plain: true });
     stops.push({ kind: "core", t: m.core.ms, name: "Core", sub: ["your node"], title: n(m.core) });
-    if (m.template) stops.push({ kind: "tpl", t: m.template.ms, name: "Template", sub: ["ready in Core"], title: n(m.template), tx: m.tx && m.tx.ms });
-    if (m.own) stops.push({ kind: "own", t: m.own.ms, name: m.own_label || "Your pool", sub: ["your job"], title: n(m.own) });
+    if (m.own) stops.push({ kind: "own", t: m.own.ms, name: m.own_label || "Your pool", sub: ["your job"], title: n(m.own), ...(m.tx ? { tplTx: m.tx.ms } : {}) });
     return byTime(stops);
   }
 
@@ -546,15 +522,8 @@
       return [what, (a.asked ? "at least\u00a0" : "~") + ms, HOP_WHY];
     }
     if (a.kind === "win" && z.kind === "peer") return ["reaches your peer", ms, ""];
-    if (a.kind === "core" && z.kind === "tpl") return ["template", ms, "Core builds a new block template (getblocktemplate)"];
-    if (a.kind === "tpl" && z.kind === "own") {
-      // The template's size is most of the reason this stretch varies: the
-      // pool handles every transaction in it before it can send the job.
-      const tx = a.tx != null ? " · " + Math.round(a.tx).toLocaleString("en-US") + " tx" : "";
-      return ["job" + tx, ms, "Your pool notices the block and turns the template into a job" +
-        (tx ? " - the more transactions the template carries, the longer that takes" : "")];
-    }
-    // No template timing for this block: the two are one stretch.
+    // The template's size is most of the reason this stretch varies: the
+    // pool handles every transaction in it before it can send the job.
     if (a.kind === "core" && z.kind === "own") {
       const tx = z.tplTx != null ? " · " + Math.round(z.tplTx).toLocaleString("en-US") + " tx" : "";
       return ["template + job" + tx, ms, "Core builds a new block template (getblocktemplate), your pool notices the block and turns it into a job" +

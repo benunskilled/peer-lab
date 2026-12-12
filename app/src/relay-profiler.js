@@ -26,7 +26,7 @@ const processGuard = require('./lib/process-guard');
 const hashblock = require('./lib/hashblock-subscriber');
 const poolId = require('./lib/pool-id');
 const stratumRace = require('./lib/stratum-race-toggle');
-const { umbrelPool, canUseIpc } = require('./lib/local-pools');
+const { umbrelPool } = require('./lib/local-pools');
 const { isLocalHost } = require('./lib/stratum-auto');
 const reconstruction = require('./lib/reconstruction');
 const templateFees = require('./lib/template-fees');
@@ -302,42 +302,34 @@ async function catchUpAttribution() {
 }
 
 /**
- * How long after the block announcement Core has a new block template ready -
- * the thing every pool on this node waits for before it can send a job.
+ * What this block's template held: how many transactions, and what a higher
+ * blockmintxfee would have left of it (lib/template-fees.js).
  *
- * Asked at the same moment a pool asks, straight off the ZMQ event, and timed
- * to the last byte of the reply; the reply itself is dropped unread (see
- * rpc.timeCall). Core serialises template building and keeps the result for
- * a few seconds, so this can only ever make a pool that asks just after it
- * faster, never slower - which is said where the number is shown.
- *
- * Running alongside getpeerinfo does not touch the First measurement: that
- * compares each peer's last_block against the instant of the ZMQ event, both
- * fixed before either call returns.
+ * Asked only once this Umbrel's pool has its job on the block
+ * (poolsHaveJob), never at the same moment: Core holds its lock while it
+ * writes out the reply, and a pool asking just after would wait for Peer Lab
+ * (R-0312-02). Until 12.12.2026 one block in four was asked at once and
+ * timed, for a "Template ready" stop on the block's route; it was the one
+ * block in four the race could not trust, and the pool's own job says when
+ * the work was ready anyway. Older rows still carry that time (template_ms).
  */
-function timeTemplate(detectedAtMs, late = false, blockHash = null) {
+function readTemplate(blockHash = null) {
   // Each transaction's fee and weight, read as the reply goes past: what a
   // higher blockmintxfee would have left in it (lib/template-fees.js).
   const scan = templateFees.scanner();
-  // Asked late, once the pool has its job, for the fees only (see
-  // templateLate): no time is stored then, it would not be Core's. No job
-  // from this Umbrel's pools on this block: nothing asked, nothing stored.
-  const start = late ? poolsHaveJob(blockHash) : Promise.resolve(true);
-  return start.then((ok) => (!ok ? null : rpc
+  // No job from this Umbrel's pools on this block: nothing asked, nothing stored.
+  return poolsHaveJob(blockHash).then((ok) => (!ok ? null : rpc
     // Signet's own rule too: Core refuses a signet template without it.
     .timeCall('getblocktemplate', [{ rules: config.bitcoin.network === 'signet' ? ['segwit', 'signet'] : ['segwit'] }], { timeoutMs: 30000, count: '"txid"', onChunk: scan.feed })
     // How many transactions went into it: a pool spends time on every one, so
     // this is what makes one block's job slower than the next.
     // The fees a moment later (review): read right away, the scan would
-    // compete for the CPU with Core and the local pool while the pool is
-    // still building the job that is being timed.
-    .then(({ count }) => {
-      const ms = late ? null : Date.now() - detectedAtMs;
+    // compete for the CPU with Core while it is still busy with the block.
+    .then(({ count }) =>
       // Only a template on this very block is kept with it (R-0312-02).
-      return new Promise((resolve) => setTimeout(() => resolve(sameTip(scan.prev(), blockHash) ? { ms, tx: count, fees: feeSummary(scan.txs(), count) } : null), FEES_AFTER_MS));
-    })
+      new Promise((resolve) => setTimeout(() => resolve(sameTip(scan.prev(), blockHash) ? { tx: count, fees: feeSummary(scan.txs(), count) } : null), FEES_AFTER_MS)))
     .catch((err) => {
-      logger.warn('block template timing failed (non-critical)', { error: err.message });
+      logger.warn('block template read failed (non-critical)', { error: err.message });
       return null;
     })));
 }
@@ -427,7 +419,7 @@ function sameTip(prev, blockHash) {
 // the block, not with the template: the setting only changes when Core
 // restarts, and by then even a slow node's pool has sent its job.
 // Tests shorten it.
-const timing = { minFeeAfterMs: 5_000, jobWaitMs: 20_000, jobPollMs: 200, earlyEvery: 4, count: 0 };
+const timing = { minFeeAfterMs: 5_000, jobWaitMs: 20_000, jobPollMs: 200 };
 function minFee() {
   return rpc.getMiningInfo()
     .then((info) => {
@@ -446,8 +438,8 @@ function feeSummary(txs, count) {
 }
 
 /**
- * Whether to time the template at all: only beside Stratum Race, the one place
- * the number is read, and only with a pool app of this Umbrel in the race
+ * Whether to read the template at all: only beside Stratum Race, the one place
+ * it is used, and only with a pool app of this Umbrel in the race
  * (lib/local-pools umbrelPool). getblocktemplate builds a whole block in Core:
  * on a node that runs no pool it was CPU spent on every block for nothing, and
  * a remote pool builds its work from its own node, not from this one.
@@ -474,46 +466,6 @@ function templateWanted() {
     return false;
   }
   return umbrelPoolsRacing() > 0;
-}
-
-// With the Bitcoin Node app's IPC switched on and a pool in the race that can
-// use it (Bassin), the template is asked for late (timeTemplate).
-// Whether this block's template is asked for late. Asked at the same moment
-// as the pool, Peer Lab's getblocktemplate holds Core's lock while Core
-// writes out its reply (rpc/mining.cpp, Core 32.1), and a pool asking just
-// after waits for it - longer the bigger the template, which is exactly what
-// the blockmintxfee advice measures (R-0312-02). So only every fourth block is
-// timed at once, for the block view's template time; the others are asked
-// once the pool has its job, and only those count for the advice. A pool on
-// IPC gets its own template, not the one getblocktemplate keeps: asked at
-// once Core would build two, so with one in the race every block is late.
-// While "Find your fastest pool" runs, every block is asked late: the local
-// pool's time is what every tested pool is held against, and one block in
-// four slowed by Peer Lab itself would tilt that (04.12.2026).
-function templateLate() {
-  const early = timing.count % timing.earlyEvery === 0;
-  timing.count += 1;
-  return !early || ipcPoolRacing() || poolsTestRunning();
-}
-
-function poolsTestRunning() {
-  try {
-    const row = db.instance.prepare(`SELECT value FROM meta WHERE key = 'stratum_auto'`).get();
-    return Boolean(row && JSON.parse(row.value).state === 'running');
-  } catch (err) {
-    logger.debug('could not read the pools test state', { error: err.message });
-    return false;
-  }
-}
-
-function ipcPoolRacing() {
-  if (!config.bitcoin.ipc) return false;
-  try {
-    return racingPools().some((p) => canUseIpc(p, isLocalHost));
-  } catch (err) {
-    logger.debug('could not read the pools', { error: err.message });
-    return false;
-  }
 }
 
 /**
@@ -603,7 +555,7 @@ async function handleHashBlock({ blockHash, detectedAtMs, t0 }) {
   const inCatchUp = (lastCatchUpAt != null && detectedAtMs - lastCatchUpAt < CATCHUP_TAIL_MS)
     || (lastHashblockAt != null && detectedAtMs - lastHashblockAt < 5000);
   lastHashblockAt = detectedAtMs;
-  const template = !inCatchUp && templateWanted() ? timeTemplate(detectedAtMs, templateLate(), blockHash) : Promise.resolve(null);
+  const template = !inCatchUp && templateWanted() ? readTemplate(blockHash) : Promise.resolve(null);
   let peers;
   let chain;
   let header;
@@ -697,10 +649,10 @@ async function handleHashBlock({ blockHash, detectedAtMs, t0 }) {
   template.then((t) => {
     if (t == null) return;
     try {
-      db.instance.prepare(`UPDATE relay_race SET template_ms = ?, template_tx = ?, template_fees = ? WHERE id = ?`)
-        .run(t.ms, t.tx, t.fees ? JSON.stringify(t.fees) : null, raceId);
+      db.instance.prepare(`UPDATE relay_race SET template_tx = ?, template_fees = ? WHERE id = ?`)
+        .run(t.tx, t.fees ? JSON.stringify(t.fees) : null, raceId);
     } catch (err) {
-      logger.warn('could not store template time', { error: err.message });
+      logger.warn('could not store the template', { error: err.message });
     }
     if (!t.fees) return;
     setTimeout(() => minFee().then((minfee) => {

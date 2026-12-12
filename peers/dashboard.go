@@ -86,7 +86,6 @@ type routeMedian struct {
 	Blocks   int         `json:"blocks"`
 	Core     *medianStop `json:"core,omitempty"`
 	Peer     *medianStop `json:"peer,omitempty"`
-	Template *medianStop `json:"template,omitempty"`
 	Own      *medianStop `json:"own,omitempty"`
 	OwnLabel string      `json:"own_label,omitempty"`
 	// Transactions per template, the median over the same blocks.
@@ -133,11 +132,9 @@ type lastBlock struct {
 	// work first, and how far behind the others were. Absent when the dashboard
 	// recorded no race for it, which is the normal case with Stratum Race off.
 	Stratum *stratumRace `json:"stratum,omitempty"`
-	// The route's inner stops, measured by the dashboard at the moment the
-	// block arrived: how long after the announcement Core had a new block
-	// template ready, and the delivering peer's lowest ping from the snapshot
-	// that credited it. Absent on blocks recorded before the dashboard measured them.
-	TemplateMs  *float64 `json:"template_ms,omitempty"`
+	// The delivering peer's lowest ping from the snapshot that credited it,
+	// for the route's hop into Core. Absent on blocks recorded before the
+	// dashboard measured it.
 	FirstPingMs *float64 `json:"first_ping_ms,omitempty"`
 	// Whether that peer was one of Core's high-bandwidth peers just before
 	// the block (1 or 0): it decides how many pings the hop into Core takes.
@@ -319,7 +316,6 @@ func (s *dashboardClient) latest(ctx context.Context, want string) *lastBlock {
 				WithTxs   *bool    `json:"withTxs"`
 			} `json:"entries"`
 		} `json:"stratum"`
-		TemplateMs    *float64 `json:"templateMs"`
 		TemplateTx    *int     `json:"templateTx"`
 		FirstPingMs   *float64 `json:"firstPingMs"`
 		FirstHb       *int     `json:"firstHb"`
@@ -337,7 +333,6 @@ func (s *dashboardClient) latest(ctx context.Context, want string) *lastBlock {
 			Blocks   int         `json:"blocks"`
 			Core     *medianStop `json:"core"`
 			Peer     *medianStop `json:"peer"`
-			Template *medianStop `json:"template"`
 			Own      *medianStop `json:"own"`
 			OwnLabel string      `json:"ownLabel"`
 			Tx       *medianStop `json:"tx"`
@@ -386,7 +381,7 @@ func (s *dashboardClient) latest(ctx context.Context, want string) *lastBlock {
 	}
 	var med *routeMedian
 	if m := got.RouteMedian; m != nil && m.Blocks > 0 {
-		med = &routeMedian{Blocks: m.Blocks, Core: m.Core, Peer: m.Peer, Template: m.Template, Own: m.Own, OwnLabel: m.OwnLabel, Tx: m.Tx}
+		med = &routeMedian{Blocks: m.Blocks, Core: m.Core, Peer: m.Peer, Own: m.Own, OwnLabel: m.OwnLabel, Tx: m.Tx}
 	}
 	window := func(blocks, mempool, asked, full int, avg, ping *int64) *reconWindow {
 		if blocks <= 0 {
@@ -415,7 +410,6 @@ func (s *dashboardClient) latest(ctx context.Context, want string) *lastBlock {
 		PoolSource:        got.PoolSource,
 		FirstPeers:        got.FirstPeers,
 		Stratum:           race,
-		TemplateMs:        got.TemplateMs,
 		TemplateTx:        got.TemplateTx,
 		FirstPingMs:       got.FirstPingMs,
 		FirstHb:           got.FirstHb,

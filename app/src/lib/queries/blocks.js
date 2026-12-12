@@ -6,7 +6,7 @@ const prevhash = require('../prevhash');
 // One block as the page reads it, from relay_race.
 const RACE_COLUMNS = `id, block_hash AS blockHash, block_height AS blockHeight, detected_at AS detectedAt,
   pool_name AS poolName, pool_tag AS poolTag, pool_source AS poolSource,
-  template_ms AS templateMs, template_tx AS templateTx, first_ping_ms AS firstPingMs,
+  template_tx AS templateTx, first_ping_ms AS firstPingMs,
   recon, recon_missing_bytes AS reconMissingBytes, block_size AS blockSize, first_hb AS firstHb,
   first_count AS firstCount`;
 
@@ -160,11 +160,11 @@ function hopPings(firstHb, recon) {
 }
 
 function routeMedian(limit = ROUTE_MEDIAN_BLOCKS) {
-  // The newest block is written in steps - template time and the stratum race
+  // The newest block is written in steps - its template and the stratum race
   // land after the block itself - so the key follows those too, or the
   // newest block stayed out of the median until the next one came.
   const head = db.instance
-    .prepare(`SELECT id, (template_ms IS NOT NULL) + 2 * (template_tx IS NOT NULL) AS t, first_ping_ms IS NOT NULL AS p, recon AS r,
+    .prepare(`SELECT id, template_tx IS NOT NULL AS t, first_ping_ms IS NOT NULL AS p, recon AS r,
                      (SELECT MAX(rowid) FROM stratum_observation) AS obs,
                      -- A block written late (older detected_at, higher id) changes this.
                      (SELECT MAX(id) FROM relay_race) AS maxId
@@ -177,13 +177,13 @@ function routeMedian(limit = ROUTE_MEDIAN_BLOCKS) {
   const races = db.instance
     .prepare(
       `SELECT block_hash AS blockHash, detected_at AS detectedAt,
-              template_ms AS templateMs, template_tx AS templateTx, first_ping_ms AS firstPingMs,
+              template_tx AS templateTx, first_ping_ms AS firstPingMs,
               first_hb AS firstHb, recon
          FROM relay_race ORDER BY detected_at DESC, id DESC LIMIT ?`,
     )
     .all(limit);
 
-  const core = [], peer = [], template = [], tx = [];
+  const core = [], peer = [], tx = [];
   // Per own pool, not the fastest own pool of each block: with two of them
   // that was a median of whichever won, shown under one pool's name - a
   // number neither pool ever had. The route shows the own pool measured in
@@ -195,10 +195,10 @@ function routeMedian(limit = ROUTE_MEDIAN_BLOCKS) {
     const c = r.detectedAt - race.createdAt;
     core.push(c);
     if (r.firstPingMs != null) peer.push(c - r.firstPingMs * hopPings(r.firstHb, r.recon));
-    if (r.templateMs != null) template.push(c + r.templateMs);
-    // Its size from the same blocks as its time: three in four are read
-    // later and untimed (relay-profiler templateLate).
-    if (r.templateMs != null && r.templateTx != null) tx.push(r.templateTx);
+    // How many transactions the template carried. No "Template ready" stop
+    // since 12.12.2026: Peer Lab no longer asks Core at the pool's moment
+    // (relay-profiler readTemplate), so it has no such time.
+    if (r.templateTx != null) tx.push(r.templateTx);
     for (const e of race.entries) {
       if (!e.own || e.latencyMs == null) continue;
       const k = `${e.host}:${e.port}`;
@@ -213,7 +213,7 @@ function routeMedian(limit = ROUTE_MEDIAN_BLOCKS) {
   const ownLabel = ownPool ? ownPool.label : null;
   const stop = (xs) => (xs.length ? { ms: median(xs), n: xs.length } : null);
   const value = core.length
-    ? { blocks: core.length, core: stop(core), peer: stop(peer), template: stop(template), own: stop(own), tx: stop(tx), ownLabel }
+    ? { blocks: core.length, core: stop(core), peer: stop(peer), own: stop(own), tx: stop(tx), ownLabel }
     : null;
   routeCache = { key, value };
   return value;
