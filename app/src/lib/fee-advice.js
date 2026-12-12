@@ -166,7 +166,11 @@ function advise(rows, { minfee: current } = {}) {
 const cache = new Map();
 function forPool(db, poolId) {
   const last = db.prepare('SELECT id, template_fees IS NOT NULL AS f, template_minfee IS NOT NULL AS m FROM relay_race ORDER BY id DESC LIMIT 1').get();
-  const head = last ? `${last.id}:${last.f}:${last.m}` : '';
+  // And the pool's side (review R-1212-05 #10): a race written after the
+  // block's template, or "Reset pool history", changes the samples too.
+  const side = db.prepare(`SELECT (SELECT MAX(rowid) FROM stratum_observation) AS obs,
+      (SELECT value FROM meta WHERE key = 'stratum_reset_at') AS reset`).get();
+  const head = last ? `${last.id}:${last.f}:${last.m}:${side.obs}:${side.reset}` : '';
   const hit = cache.get(poolId);
   if (hit && hit.head === head) return hit.value;
   const blocks = db.prepare(`
@@ -182,7 +186,10 @@ function forPool(db, poolId) {
   const job = db.prepare(`
     SELECT s.created_at + o.latency_ms AS at
       FROM stratum_race s JOIN stratum_observation o ON o.race_id = s.id AND o.pool_id = ?
-     WHERE s.prevhash = ? AND o.latency_ms IS NOT NULL`);
+     WHERE s.prevhash = ? AND o.latency_ms IS NOT NULL
+       -- Not a coinbase-only first job (review R-1212-05 #6): its time says
+       -- nothing about how long the full template took the pool.
+       AND (o.with_txs IS NULL OR o.with_txs = 1)`);
   const rows = [];
   for (const b of blocks) {
     const j = job.get(poolId, canonical(b.hash));
