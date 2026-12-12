@@ -88,17 +88,8 @@ type routeMedian struct {
 	Peer     *medianStop `json:"peer,omitempty"`
 	Own      *medianStop `json:"own,omitempty"`
 	OwnLabel string      `json:"own_label,omitempty"`
-	// Every own pool at its own median, the most measured first: two pool
-	// apps in the race are both on the route.
-	Owns []ownMedian `json:"owns,omitempty"`
 	// Transactions per template, the median over the same blocks.
 	Tx *medianStop `json:"tx,omitempty"`
-}
-
-type ownMedian struct {
-	Label string  `json:"label"`
-	Ms    float64 `json:"ms"`
-	N     int     `json:"n"`
 }
 
 // How blocks were rebuilt from their compact form over a day or a week, as
@@ -347,7 +338,6 @@ func (s *dashboardClient) latest(ctx context.Context, want string) *lastBlock {
 			Peer     *medianStop `json:"peer"`
 			Own      *medianStop `json:"own"`
 			OwnLabel string      `json:"ownLabel"`
-			Owns     []ownMedian `json:"owns"`
 			Tx       *medianStop `json:"tx"`
 		} `json:"routeMedian"`
 	}
@@ -394,7 +384,7 @@ func (s *dashboardClient) latest(ctx context.Context, want string) *lastBlock {
 	}
 	var med *routeMedian
 	if m := got.RouteMedian; m != nil && m.Blocks > 0 {
-		med = &routeMedian{Blocks: m.Blocks, Core: m.Core, Peer: m.Peer, Own: m.Own, OwnLabel: m.OwnLabel, Owns: m.Owns, Tx: m.Tx}
+		med = &routeMedian{Blocks: m.Blocks, Core: m.Core, Peer: m.Peer, Own: m.Own, OwnLabel: m.OwnLabel, Tx: m.Tx}
 	}
 	window := func(blocks, mempool, asked, full int, avg, ping *int64) *reconWindow {
 		if blocks <= 0 {

@@ -417,17 +417,14 @@
     if (!s || s.core_ms == null || !(s.entries || []).length) return null;
     const winner = s.entries.find((e) => e.rank === 1 && e.latency_ms != null);
     if (!winner) return null;
-    // Every own pool with a job on this block: two pool apps side by side
-    // (GoBrrr and Bassin, 12.12.2026) are what someone comparing them wants
-    // to see on one line.
-    // Only pool apps on this Umbrel: a pool on another machine builds its
+    // A pool app on this Umbrel only: a pool on another machine builds its
     // job from another node, so it is not on this node's route.
-    const owns = s.entries.filter((e) => e.own && e.local && e.latency_ms != null);
+    const own = s.entries.find((e) => e.own && e.local && e.latency_ms != null) || null;
 
     const stops = [];
     // The winner is the zero. When it is the owner's own pool the two are one
     // stop, and it is drawn as his.
-    if (!owns.includes(winner)) stops.push({ kind: "win", t: 0, name: winner.label, sub: "first job" });
+    if (own !== winner) stops.push({ kind: "win", t: 0, name: winner.label, sub: "first job" });
 
     const known = new Map(((state.data && state.data.peers) || []).map((p) => [p.addr, p]));
     const credited = (b.first_peers || []).map((addr) => ({ addr, peer: known.get(addr) }));
@@ -458,7 +455,7 @@
     // No "Template ready" stop since 12.12.2026: Peer Lab reads the template
     // only after the pool has its job, so it has no time of its own. The
     // stretch from Core to the job keeps the template's size.
-    for (const own of owns) stops.push({ kind: "own", t: own.latency_ms, name: own.label, sub: ["your job"], ...(b.template_tx != null ? { tplTx: b.template_tx } : {}) });
+    if (own) stops.push({ kind: "own", t: own.latency_ms, name: own.label, sub: ["your job"], ...(b.template_tx != null ? { tplTx: b.template_tx } : {}) });
     for (const st of stops) if (typeof st.sub === "string") st.sub = [st.sub];
     return byTime(stops);
   }
@@ -478,9 +475,7 @@
     const stops = [{ kind: "win", t: 0, name: "First pool", sub: ["first job"] }];
     if (m.peer) stops.push({ kind: "peer", t: m.peer.ms, name: "Your peer", sub: ["has the block"], title: n(m.peer), plain: true });
     stops.push({ kind: "core", t: m.core.ms, name: "Core", sub: ["your node"], title: n(m.core) });
-    // Each own pool at its own median; older servers send only the one.
-    const owns = (m.owns && m.owns.length) ? m.owns : m.own ? [{ label: m.own_label, ms: m.own.ms, n: m.own.n }] : [];
-    for (const o of owns) stops.push({ kind: "own", t: o.ms, name: o.label || "Your pool", sub: ["your job"], title: n(o), ...(m.tx ? { tplTx: m.tx.ms } : {}) });
+    if (m.own) stops.push({ kind: "own", t: m.own.ms, name: m.own_label || "Your pool", sub: ["your job"], title: n(m.own), ...(m.tx ? { tplTx: m.tx.ms } : {}) });
     return byTime(stops);
   }
 
@@ -531,8 +526,6 @@
     if (a.kind === "win" && z.kind === "peer") return ["reaches your peer", ms, ""];
     // The template's size is most of the reason this stretch varies: the
     // pool handles every transaction in it before it can send the job.
-    // A second own pool: how far behind the first it was.
-    if (a.kind === "own" && z.kind === "own") return ["behind " + a.name, ms, z.name + "'s job came this much after " + a.name + "'s"];
     if (a.kind === "core" && z.kind === "own") {
       const tx = z.tplTx != null ? " · " + Math.round(z.tplTx).toLocaleString("en-US") + " tx" : "";
       return ["template + job" + tx, ms, "Core builds a new block template (getblocktemplate), your pool notices the block and turns it into a job" +

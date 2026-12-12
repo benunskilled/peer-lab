@@ -678,6 +678,14 @@ function main() {
     zmq: config.bitcoin.zmqHashBlockUrl,
     poolList: `${list.tags} tags, ${list.addresses} addresses`,
   });
+  // The Bitcoin Node app's IPC switch reaches only this service (the store's
+  // compose file); the dashboard reads it from here for Bassin's tag in the
+  // race table (queries/stratum.js, 12.12.2026).
+  try {
+    db.instance.prepare(`INSERT OR REPLACE INTO meta (key, value) VALUES ('bitcoin_ipc', ?)`).run(config.bitcoin.ipc ? '1' : '0');
+  } catch (err) {
+    logger.warn('could not note the IPC switch', { error: err.message });
+  }
 
   // Blocks recorded while this was not running have no pool yet. Two seconds
   // in rather than straight away, so a block arriving in the first moments

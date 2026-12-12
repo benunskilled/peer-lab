@@ -174,7 +174,7 @@ function routeMedian(limit = ROUTE_MEDIAN_BLOCKS) {
   const head = db.instance
     .prepare(`SELECT id, template_tx IS NOT NULL AS t, first_ping_ms IS NOT NULL AS p, recon AS r,
                      (SELECT MAX(rowid) FROM stratum_observation) AS obs,
-                     -- Unticking or removing a pool changes which own pools are on the route.
+                     -- Unticking or removing a pool changes which own pool is on the route.
                      (SELECT group_concat(id) FROM stratum_pool WHERE chosen = 1 AND is_default = 0) AS ownIds,
                      -- A block written late (older detected_at, higher id) changes this.
                      (SELECT MAX(id) FROM relay_race) AS maxId
@@ -211,8 +211,8 @@ function routeMedian(limit = ROUTE_MEDIAN_BLOCKS) {
     if (r.templateTx != null) tx.push(r.templateTx);
     for (const e of race.entries) {
       // Only this Umbrel's pool apps still in the race (review 12.12.2026):
-      // one removed after three blocks stayed on the typical route, and one
-      // on another machine was drawn with this node's template size.
+      // one removed since stayed on the typical route, and one on another
+      // machine was drawn with this node's template size.
       if (!e.own || !e.local || !e.chosen || e.latencyMs == null) continue;
       const k = `${e.host}:${e.port}`;
       if (!ownPools.has(k)) ownPools.set(k, { label: e.label, ms: [] });
@@ -225,13 +225,8 @@ function routeMedian(limit = ROUTE_MEDIAN_BLOCKS) {
   const own = ownPool ? ownPool.ms : [];
   const ownLabel = ownPool ? ownPool.label : null;
   const stop = (xs) => (xs.length ? { ms: median(xs), n: xs.length } : null);
-  // Every own pool at its own median, the most measured first: with two pool
-  // apps in the race the route shows both (12.12.2026), each from only its
-  // own times.
-  const owns = [...ownPools.values()].sort((a, b) => b.ms.length - a.ms.length)
-    .map((p) => ({ label: p.label, ...stop(p.ms) }));
   const value = core.length
-    ? { blocks: core.length, core: stop(core), peer: stop(peer), own: stop(own), owns, tx: stop(tx), ownLabel }
+    ? { blocks: core.length, core: stop(core), peer: stop(peer), own: stop(own), tx: stop(tx), ownLabel }
     : null;
   routeCache = { key, value };
   return value;

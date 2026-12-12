@@ -27,6 +27,9 @@ const zmqPort = pick(process.env.BITCOIN_ZMQ_HASHBLOCK_PORT, process.env.APP_BIT
 
 const dataDir = pick(process.env.DATA_DIR, '/data');
 const network = pick(process.env.BITCOIN_NETWORK, process.env.APP_BITCOIN_NETWORK, 'mainnet');
+// The Bitcoin Node app's IPC switch (its exports.sh), off unless set: whether
+// Bassin hears of new blocks over IPC or over ZMQ (lib/local-pools blockPath).
+const ipc = /^true$/i.test(pick(process.env.BITCOIN_IPC_ENABLED, process.env.APP_BITCOIN_IPC_ENABLED, 'false'));
 
 /**
  * Which database file this Bitcoin network uses (R-0312-02 0C, 03.12.2026).
@@ -73,6 +76,7 @@ module.exports = {
     rpcUser: bitcoinRpcUser,
     rpcPass: bitcoinRpcPass,
     network,
+    ipc,
     zmqHashBlockUrl: zmqExplicit || `tcp://${zmqHost.includes(':') && !zmqHost.startsWith('[') ? `[${zmqHost}]` : zmqHost}:${zmqPort}`,
   },
   // The database of this Bitcoin network (resolveSqlitePath), worked out once.

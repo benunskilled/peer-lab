@@ -205,31 +205,34 @@ test('with two own pools the route shows one pool and only its own times', () =>
   const m = blocks.routeMedian();
   assert.equal(m.ownLabel, 'Own A'); // measured in all three blocks
   assert.deepEqual(m.own, { ms: 1000, n: 3 }); // 100, 1000, 1100 - none of Own B's
-  // And both, each at its own median, the most measured first (12.12.2026).
-  assert.deepEqual(m.owns, [{ label: 'Own A', ms: 1000, n: 3 }, { label: 'Own B', ms: 550, n: 2 }]);
 });
 
 // Review 12.12.2026: a pool removed since, or one on another machine, is no
 // stop on this node's route.
 test('the route leaves out own pools removed since and pools on other machines', () => {
   const add = db.instance.prepare(`INSERT INTO stratum_pool (label, host, port, enabled, is_default, chosen, created_at) VALUES (?, ?, ?, 1, 0, ?, 0)`);
-  add.run('GoBrrr', 'gobrrr-pool_ckpool_1', 3333, 1);
-  add.run('Bassin', 'bassin_ckpool_1', 3333, 0); // unticked since
+  add.run('GoBrrr', 'gobrrr-pool_ckpool_1', 3333, 0); // unticked since
   add.run('VPS pool', 'pool.example.com', 3333, 1); // somebody else's node
+  add.run('Bassin', 'bassin_ckpool_1', 3333, 1);
   const ids = Object.fromEntries(db.instance.prepare('SELECT label, id FROM stratum_pool').all().map((r) => [r.label, r.id]));
-  n += 1;
-  const hash = n.toString(16).padStart(64, '0');
-  const created = 1_700_000_000_000 + n * 600_000;
-  db.instance.prepare(`INSERT INTO relay_race (block_hash, detected_at) VALUES (?, ?)`).run(hash, created + 50);
-  const race = db.instance.prepare('INSERT INTO stratum_race (prevhash, created_at) VALUES (?, ?)').run(hash, created);
-  [['VPS pool', 0], ['Bassin', 100], ['GoBrrr', 300]].forEach(([label, ms], i) => db.instance
-    .prepare('INSERT INTO stratum_observation (race_id, pool_id, latency_ms, rank) VALUES (?, ?, ?, ?)')
-    .run(race.lastInsertRowid, ids[label], ms, i + 1));
-
+  // Two blocks, GoBrrr and the VPS pool in both: either would be the most measured.
+  for (const times of [[['VPS pool', 0], ['GoBrrr', 50], ['Bassin', 100]], [['VPS pool', 0], ['GoBrrr', 60]]]) {
+    n += 1;
+    const hash = n.toString(16).padStart(64, '0');
+    const created = 1_700_000_000_000 + n * 600_000;
+    db.instance.prepare(`INSERT INTO relay_race (block_hash, detected_at) VALUES (?, ?)`).run(hash, created + 50);
+    const race = db.instance.prepare('INSERT INTO stratum_race (prevhash, created_at) VALUES (?, ?)').run(hash, created);
+    times.forEach(([label, ms], i) => db.instance
+      .prepare('INSERT INTO stratum_observation (race_id, pool_id, latency_ms, rank) VALUES (?, ?, ?, ?)')
+      .run(race.lastInsertRowid, ids[label], ms, i + 1));
+    if (times.length === 3) {
+      const e = Object.fromEntries(blocks.stratumForBlock(hash).entries.map((x) => [x.label, x]));
+      assert.deepEqual([e['GoBrrr'].chosen, e['VPS pool'].local, e['Bassin'].local], [false, false, true]);
+    }
+  }
   const m = blocks.routeMedian();
-  assert.deepEqual(m.owns.map((o) => o.label), ['GoBrrr']);
-  const e = Object.fromEntries(blocks.stratumForBlock(hash).entries.map((x) => [x.label, x]));
-  assert.deepEqual([e['GoBrrr'].local, e['Bassin'].chosen, e['VPS pool'].local], [true, false, false]);
+  assert.equal(m.ownLabel, 'Bassin');
+  assert.deepEqual(m.own, { ms: 100, n: 1 });
 });
 
 test('no race recorded at all, no typical route', () => {

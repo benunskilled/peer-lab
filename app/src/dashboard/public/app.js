@@ -1878,6 +1878,15 @@ function setPoolCountry(cc) {
   renderPoolPick();
 }
 
+// How a pool app of this Umbrel hears of a new block (server: local-pools
+// blockPath), beside its "local" tag (12.12.2026).
+const PATH_TAGS = Object.fromEntries([
+  ['ipc', 'IPC', 'Core tells it about a new block directly and hands it the template over IPC.'],
+  ['zmq', 'ZMQ', 'Hears about a new block from Core over ZMQ, then asks for the template (getblocktemplate).'],
+  ['poll-0.5', 'polls 0.5 s', 'Asks Core every 0.5 s whether there is a new block, so it can start up to 0.5 s late.'],
+  ['poll-1', 'polls 1 s', 'Asks Core every second whether there is a new block, so it can start up to 1 s late.'],
+].map(([k, text, why]) => [k, ` <span class="off-tag" title="${why}">${text}</span>`]));
+
 // A pool on this Umbrel or this network: a container name (no dot, as the
 // pool apps are reached), a private address or a .local name. Orange with a
 // "local" tag in the table, like "Your pool" on the block card (27.11.2026).
@@ -2305,7 +2314,7 @@ function renderPools(pools) {
     const trial = r && r.status === 'probe';
     return `
     <tr data-key="pool:${p.id}"${run ? '' : ' tabindex="0"'} class="${run ? '' : 'can-act'}${p.enabled ? '' : ' pool-off'}${more(p, i) ? ' pool-more' : ''}">
-      <td><b${localPool(p.host) ? ' class="local-pool"' : ''}>${escapeHtml(p.label)}</b>${localPool(p.host) ? ' <span class="off-tag local-tag">local</span>' : ''}${p.emptyFirst ? EMPTY_TAG : ''}${p.wonLastRace ? ' <span class="trophy" title="Won the most recent race">🏆</span>' : ''}${p.enabled ? '' : ' <span class="off-tag">Off</span>'}</td>
+      <td><b${localPool(p.host) ? ' class="local-pool"' : ''}>${escapeHtml(p.label)}</b>${localPool(p.host) ? ' <span class="off-tag local-tag">local</span>' : ''}${PATH_TAGS[p.path] || ''}${p.emptyFirst ? EMPTY_TAG : ''}${p.wonLastRace ? ' <span class="trophy" title="Won the most recent race">🏆</span>' : ''}${p.enabled ? '' : ' <span class="off-tag">Off</span>'}</td>
       <td class="client">${escapeHtml(`${p.host}:${p.port}`)}</td>
       <td class="auto-col">${localPool(p.host) ? (run && run.own && run.own.id === p.id ? signedMs(0) : NONE) : signedMs(r?.vsOwnMs)}</td>
       <td class="pool-wins"><b>${!run ? num(p.wins) : trial ? num(r.firsts ?? 0) : run.own && run.own.id === p.id ? num(run.ownFirsts ?? 0) : NONE}</b></td>
