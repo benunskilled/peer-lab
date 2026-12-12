@@ -426,7 +426,12 @@ async function disconnectSession(peer) {
   }
 }
 
-async function disconnectIfLiveNonManual(address) {
+// before: an outbound session to this very address - Core finds it by name
+// and would never dial the addnode (15.11.2026), so it goes ahead of it.
+// after: an inbound session from the same host, once the add stands - Core
+// dials the manual peer anyway (it checks IP and port), but the twin would
+// take the blocks the manual slot should be credited with (review R-1212-05 #1).
+async function disconnectIfLiveNonManual(address, phase) {
   let peers = [];
   try {
     peers = await rpc.getPeerInfo();
@@ -436,6 +441,14 @@ async function disconnectIfLiveNonManual(address) {
     return;
   }
   for (const peer of liveNonManualSessionsForHost(peers, address)) {
+    // An inbound session only when it could be the node itself: one that
+    // offers blocks. A crawler or wallet on the same public IP - another
+    // program, maybe another person behind the same router - stays (review
+    // R-1212-05 #1, 12.12.2026).
+    const inbound = peer.inbound || peer.connection_type === 'inbound';
+    if (inbound !== (phase === 'after')) continue;
+    const names = Array.isArray(peer.servicesnames) ? peer.servicesnames : [];
+    if (inbound && !names.includes('NETWORK') && !names.includes('NETWORK_LIMITED')) continue;
     await disconnectSession(peer);
   }
 }
@@ -451,10 +464,9 @@ async function disconnectIfLiveNonManual(address) {
  * capacity was still done up front, so a refused addnode left the manual set
  * one peer smaller than it started, with no mention of it anywhere.
  *
- * So `addnode add` now comes before any of our own state moves - with one
- * exception, which goes before it: a live non-manual session to the same host
- * is disconnected first, because Core will not dial a host it is already
- * connected to (see the comment at that call for what that costs). Core's
+ * So `addnode add` now comes before any of our own state moves, and the
+ * node's other session to the same host is dropped only once the add stands
+ * (review R-1212-05 #1, 12.12.2026). Core's
  * addnode list holds more entries than the eight connections it will maintain
  * (MAX_ADDNODE_CONNECTIONS caps concurrent connections, not list length), so a
  * momentary ninth entry is harmless and is resolved by the eviction below. If
@@ -534,18 +546,8 @@ async function addTrustedPeer(address, label, options = {}) {
     }
   }
 
-  // Before the addnode, not after it, and this is a deliberate trade. Core
-  // will not open an outbound connection to a host it is already connected to,
-  // so with the inbound session still up the addnode entry is accepted and
-  // then simply never dials - the slot is spent on a connection that does not
-  // exist. Clearing the way first is the only order that actually produces a
-  // manual connection to a peer that dialled in.
-  //
-  // What it costs: if the addnode below is then refused, a live connection was
-  // dropped for nothing. That is a real regression against the old order, and
-  // it is accepted because the old order did not work for this case at all.
-  // The exposure is small - this runs only when there IS such a session, and
-  // the handshake that found the listening address ran moments earlier.
+  // Slot Fill's adds: only an address Core is not connected to at all.
+  if (!neverDisconnect) await disconnectIfLiveNonManual(address, 'before');
   if (neverDisconnect) {
     let peers = [];
     try {
@@ -556,8 +558,6 @@ async function addTrustedPeer(address, label, options = {}) {
     if (liveNonManualSessionsForHost(peers, address).length) {
       return { ok: false, count: countTrusted(), max: config.maxManualPeers, error: `${address} is already connected to Core` };
     }
-  } else {
-    await disconnectIfLiveNonManual(address);
   }
 
   // The one step that can be refused.
@@ -652,6 +652,14 @@ async function addTrustedPeer(address, label, options = {}) {
   // probe answers but Core never establishes a connection (a non-Bitcoin
   // service on 8333, a peer that rejects us, Core's own slots full).
   db.getOrCreatePeer(address);
+
+  // The node's other session goes only now, once the add stands (review
+  // R-1212-05 #1): a refused add used to cost a live connection. Core dials a
+  // manual peer even while that host is connected inbound on another port
+  // (net.cpp ConnectNode: it checks IP and port), so it need not go first;
+  // it goes because a twin connection would take the blocks the manual slot
+  // should be credited with.
+  if (!neverDisconnect) await disconnectIfLiveNonManual(address, 'after');
 
   let evicted = null;
   if (claimed) {
