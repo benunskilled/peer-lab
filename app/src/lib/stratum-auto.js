@@ -639,7 +639,16 @@ function stop({ use = false, run = null, noEmpty = false } = {}) {
 function fill(now, places) {
   const probes = db.instance.prepare(`SELECT COUNT(*) AS n FROM stratum_auto_pool WHERE status = 'probe'`).get().n;
   if (probes >= places) return 0;
-  const next = db.instance.prepare(`SELECT host, port FROM stratum_auto_pool WHERE status = 'queued' ORDER BY pos LIMIT ?`).all(places - probes);
+  // A new group, when the last one is done: the queue in groups of even size.
+  // 76 shared pools in groups of 15 left one to race alone at the end - first
+  // on every block, 0 ms behind itself, into the final (review R-1212-05 #4).
+  // Six groups of 12 or 13 instead.
+  let free = places - probes;
+  if (!probes) {
+    const queued = db.instance.prepare(`SELECT COUNT(*) AS n FROM stratum_auto_pool WHERE status = 'queued'`).get().n;
+    if (queued > 0) free = Math.min(free, Math.ceil(queued / Math.ceil(queued / places)));
+  }
+  const next = db.instance.prepare(`SELECT host, port FROM stratum_auto_pool WHERE status = 'queued' ORDER BY pos LIMIT ?`).all(free);
   for (const q of next) {
     const entry = catalog.find(q.host, q.port);
     let id = null;

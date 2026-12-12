@@ -267,6 +267,14 @@ test('a run of solo or shared pools tests only those; many local pools leave few
   assert.equal(auto.status().kind, 'solo');
   assert.throws(() => auto.start(0, Math.random, 'pps'));
   auto.stop();
+  // Review R-1212-05 #4: the shared pools in groups of even size - never one
+  // left to race alone at the end, first on every block against nobody.
+  const nShared = pv.kinds.shared.total;
+  auto.start(0, () => 0.5, 'shared');
+  const group = db.instance.prepare(`SELECT COUNT(*) AS n FROM stratum_auto_pool WHERE status = 'probe'`).get().n;
+  assert.equal(group, Math.ceil(nShared / Math.ceil(nShared / auto.PROBES)));
+  assert.ok(nShared % group === 0 || nShared % group >= group - Math.ceil(nShared / auto.PROBES), 'the last group about as big as the rest');
+  auto.stop();
   // Seven local pools: thirteen places, twenty connections in all.
   for (let k = 0; k < 7; k += 1) addPool(`L${k}`, `local${k}`, 3333);
   auto.start(0, () => 0.5);
