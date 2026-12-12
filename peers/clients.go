@@ -107,6 +107,9 @@ var clients = []client{
 	{re: regexp.MustCompile(`(?i)^/P2Pool:`), kind: "Pool node"},
 	{re: regexp.MustCompile(`(?i)^/[^:/(]*pool[^:/(]*:`), kind: "Pool node"},
 	{re: regexp.MustCompile(`(?i)^/miningcore-btc-solo:`), kind: "Pool node"},
+	// Zig SoloPool (bugoao/zig-solopool, src/p2p.zig: agent "/ZigSolo:0.1.0/", services 1033) hears of new
+	// blocks over P2P headers and compact blocks to start work early (R-1212-02, 12.12.2026).
+	{re: regexp.MustCompile(`(?i)^/ZigSolo:`), kind: "Pool node"},
 	// sipa's seeder sends "/bitcoin-seeder:0.01/" (bitcoin.cpp in
 	// sipa/bitcoin-seeder, L97 at 92d2b46). Any other name with "seeder" in it
 	// only says so.
@@ -652,6 +655,8 @@ var clients = []client{
 	// AppInfo.cs and P2p/P2pFastPeer.cs in bugoao/miningcore-btc-solo.
 	// Source: bugoao/miningcore-btc-solo src/MiningcoreBtcSolo/Util/AppInfo.cs L5-9 @8749652 (checked 2026-11-24)
 	{re: regexp.MustCompile(`^/miningcore-btc-solo:`), text: "miningcore-btc-solo, a solo mining pool built on Miningcore", label: "miningcore-btc-solo pool"},
+	// Source: bugoao/zig-solopool src/p2p.zig L355 @d01091d (checked 2026-12-12)
+	{re: regexp.MustCompile(`^/ZigSolo:`), text: "Zig SoloPool, a solo mining pool written in Zig", label: "ZigSolo pool"},
 	// internal/bitcoin/p2p_client.go in Freakoverse/dnn-node: UserAgentName
 	// "DNN-Node" on btcd's peer package, which puts /btcwire:<v>/ before it.
 	// Source: Freakoverse/dnn-node internal/bitcoin/p2p_client.go L185 @c8c4775 (checked 2026-11-24)

@@ -97,6 +97,13 @@
       "relays": true
     },
     {
+      "kind": "Pool node",
+      "pattern": "^/ZigSolo:",
+      "flags": "i",
+      "reads": "no-mempool",
+      "relays": true
+    },
+    {
       "kind": "Crawler",
       "pattern": "^/boo:",
       "flags": "",
@@ -1338,6 +1345,7 @@
     "/Wasabi:2.0/": "Wallet",
     "/WasabiClient:2.0.0.0/": "Wallet",
     "/WasabiCoordinator:1/": "Wallet",
+    "/ZigSolo:0.1.0/": "Pool node",
     "/alt-bitnodes:0.1/": "Crawler",
     "/atlas-scout:0.1/": "Crawler",
     "/aver-btc-listener:0.1/": "Crawler",
