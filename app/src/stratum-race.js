@@ -352,6 +352,9 @@ function writeRace(race, opts, tries = 1) {
   if (tries > 1 && opts.misses) stepAuto();
 }
 
+// A row for a pool deleted since the race opened: the foreign key refuses it.
+const isGonePool = (err) => /FOREIGN KEY/i.test(String(err && err.message)) || String(err && err.code) === 'SQLITE_CONSTRAINT_FOREIGNKEY';
+
 function writeRaceRows(race, { misses }) {
   let s;
   let id;
@@ -419,6 +422,11 @@ function writeRaceRows(race, { misses }) {
     try {
       s.recordReport.run(id, r.poolId, r.elapsedMs, r.rank, r.withTxs == null ? null : (r.withTxs ? 1 : 0));
     } catch (err) {
+      // Only a pool removed meanwhile is skipped. Anything else takes the
+      // whole race back (the transaction around this): kept, it was a race
+      // without its winner, and the same block written again later counted as
+      // a duplicate (review R-1212-05 #15).
+      if (!isGonePool(err)) throw err;
       logger.warn('failed to record pool report', { label: r.label, error: err.message });
     }
   }
@@ -432,6 +440,7 @@ function writeRaceRows(race, { misses }) {
     try {
       s.recordMiss.run(id, poolId);
     } catch (err) {
+      if (!isGonePool(err)) throw err;
       logger.warn('failed to record a miss for finalized race', { raceId: id, poolId, error: err.message });
     }
   }
