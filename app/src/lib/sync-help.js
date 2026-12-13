@@ -1,8 +1,8 @@
 'use strict';
 
 /**
- * How many nodes synced from this one, and how many bytes of blocks they took
- * (10.12.2026): "Helped 3 nodes sync · 41 GB of blocks since 11 Dec 2026".
+ * How many nodes caught up from this one, and how many bytes of blocks they
+ * took: "Helped 3 nodes catch up with the blockchain · 41 GB since 11 Dec 2026".
  *
  * A connection counts once it meets the peers service's own "syncing" rule
  * (syncingFrom in peers/forks.go): inbound, 20 MB of blocks or more, at 1 MB a

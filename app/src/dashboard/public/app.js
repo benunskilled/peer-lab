@@ -2459,7 +2459,7 @@ function trafficPeriods(t) {
 }
 
 // The card at the top: what this node does for the network (13.12.2026).
-// Who synced from it and the newest template come from /api/network on the
+// Who caught up from it and the newest template come from /api/network on the
 // slow round; which peers take its new blocks unasked (hb_from), their kind
 // and their fee floor come with every peer list (window.peerLab.network).
 const POOLS_WHY = 'Other pools build on the newest block they know. The sooner they have yours, the less likely a rival block found at the same time wins.';
