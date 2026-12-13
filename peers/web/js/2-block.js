@@ -533,7 +533,10 @@
       const what = kind && a.asked ? kind + " + asked" : kind || (a.asked ? "asked" : "ping");
       return [what, (a.asked ? "at least\u00a0" : "~") + ms, HOP_WHY];
     }
-    if (a.kind === "win" && z.kind === "peer") return ["reaches your peer", ms, ""];
+    // Your peer's stop is Core's moment less the round trips of the last hop;
+    // the time Core spent checking the block before it said so is in this
+    // stretch, not that one - it cannot be told apart (review 13.12.2026).
+    if (a.kind === "win" && z.kind === "peer") return ["reaches your peer", ms, "Includes the time Bitcoin Core takes to check the block."];
     // The template's size is most of the reason this stretch varies: the
     // pool handles every transaction in it before it can send the job.
     if (a.kind === "core" && z.kind === "own") {
