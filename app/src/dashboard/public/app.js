@@ -2491,15 +2491,15 @@ function floorLine(hb, t) {
   const at = t.rates.filter(([rate]) => rate <= floor + 1e-9).pop();
   const missing = at ? t.tx - at[1] : 0;
   if (missing <= 0) return '';
-  const who = hb.length === 1 ? 'That peer takes' : `${num(peers)} of them ${peers === 1 ? 'takes' : 'take'}`;
+  const who = hb.length === 1 ? 'That peer takes' : `${hl(num(peers))} of them ${peers === 1 ? 'takes' : 'take'}`;
   const one = peers === 1;
-  return `${who} no transactions under ${satVb(floor)} sat/vB: if you find a block, ${one ? 'it' : 'they'} would have to fetch about ${roughly(missing)} transactions from you before ${one ? 'it' : 'they'} can pass it on.`;
+  return `${who} no transactions under ${hl(`${satVb(floor)} sat/vB`)}: if you find a block, ${one ? 'it' : 'they'} would have to fetch about ${hl(roughly(missing))} transactions from you before ${one ? 'it' : 'they'} can pass it on.`;
 }
 function drawNetwork() {
   const card = document.getElementById('netCard');
   const h = netInfo && netInfo.helped;
   const helped = h && h.since && h.nodes
-    ? `Helped ${num(h.nodes)} ${h.nodes === 1 ? 'node' : 'nodes'} catch up with the blockchain · ${fmtBytes(h.bytes)} since ${utcDay(h.since, true).replace(/ /g, '\u00a0')}`
+    ? `Helped ${hl(num(h.nodes))} ${h.nodes === 1 ? 'node' : 'nodes'} catch up with the blockchain · ${hl(escapeHtml(fmtBytes(h.bytes)))} since ${escapeHtml(utcDay(h.since, true)).replace(/ /g, '\u00a0')}`
     : '';
   // Not pool nodes: 9 of 10 had picked this node (13.12.2026), against one in
   // four of the plain Core nodes, and three connections each from one pool -
@@ -2507,13 +2507,13 @@ function drawNetwork() {
   // first.
   const hb = (netPeers || []).filter((p) => p.hb_from && p.kind !== 'Pool node');
   const hbHtml = hb.length
-    ? `Among the first to bring new blocks to <span class="net-hb" tabindex="0" title="${escapeHtml(HB_FROM_WHY)}">${num(hb.length)} ${hb.length === 1 ? 'peer' : 'peers'}</span>`
+    ? `Among the first to bring new blocks to <span class="net-hb" tabindex="0" title="${escapeHtml(HB_FROM_WHY)}">${hl(num(hb.length))} ${hb.length === 1 ? 'peer' : 'peers'}</span>`
     : '';
   const floor = hb.length ? floorLine(hb, netInfo && netInfo.template) : '';
   // They take a block found here at once, whyever they picked this node.
   const pools = (netPeers || []).filter((p) => p.hb_from && p.kind === 'Pool node').length;
   const poolsHtml = pools
-    ? `If you find a block, it goes straight to <span class="net-hb" tabindex="0" title="${escapeHtml(POOLS_WHY)}">${num(pools)} ${pools === 1 ? 'node of a mining pool' : 'nodes of mining pools'}</span>.`
+    ? `If you find a block, it goes straight to <span class="net-hb" tabindex="0" title="${escapeHtml(POOLS_WHY)}">${hl(num(pools))} ${pools === 1 ? 'node of a mining pool' : 'nodes of mining pools'}</span>.`
     : '';
   // Written only when it changed: the peer list comes every ten seconds.
   const put = (id, text, html) => {
@@ -2524,9 +2524,9 @@ function drawNetwork() {
     }
     el.hidden = !(html || text);
   };
-  put('netHelped', helped);
+  put('netHelped', '', helped);
   put('netHb', '', hbHtml);
-  put('netFloor', floor);
+  put('netFloor', '', floor);
   put('netPools', '', poolsHtml);
   card.hidden = !(helped || hbHtml || poolsHtml);
 }
