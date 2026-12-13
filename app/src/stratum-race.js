@@ -408,16 +408,12 @@ function writeRaceRows(race, { misses }) {
   }
   race.id = id;
 
-  // One statement per row rather than all of them in one transaction.
-  // `active` is only reconciled with stratum_pool every
-  // POOL_REFRESH_INTERVAL_MS, so for a few minutes after the user deletes a
-  // pool it still holds that pool's id - and an insert referencing a deleted
-  // pool violates the foreign key. ON CONFLICT resolution does NOT cover
-  // foreign-key violations, so inside one transaction that row took every
-  // other pool's row down with it on rollback: the race ended up with rows
-  // only for some pools, which is precisely the Win%/Miss bias that once had
-  // to be erased from the whole history.
-  // Per-row failure costs exactly that row, and never crashes this process.
+  // The rows go in inside writeRace's transaction. `active` is only
+  // reconciled with stratum_pool every POOL_REFRESH_INTERVAL_MS, so for a few
+  // minutes after the user deletes a pool it still holds that pool's id, and
+  // an insert for it violates the foreign key: that one row is skipped (SQLite
+  // ends only that statement). Any other failure takes the whole race back
+  // (review R-1212-05 #15) - kept, it was a race without its winner.
   for (const r of results) {
     try {
       s.recordReport.run(id, r.poolId, r.elapsedMs, r.rank, r.withTxs == null ? null : (r.withTxs ? 1 : 0));

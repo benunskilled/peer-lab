@@ -274,6 +274,8 @@ test('a run of solo or shared pools tests only those; many local pools leave few
   auto.start(0, () => 0.5, 'shared');
   const group = db.instance.prepare(`SELECT COUNT(*) AS n FROM stratum_auto_pool WHERE status = 'probe'`).get().n;
   assert.equal(group, Math.ceil(nShared / Math.ceil(nShared / auto.PROBES)));
+  auto.step(1000);
+  assert.equal(db.instance.prepare(`SELECT COUNT(*) AS n FROM stratum_auto_pool WHERE status = 'probe'`).get().n, group, 'not topped up while the group runs');
   assert.ok(nShared % group === 0 || nShared % group >= group - Math.ceil(nShared / auto.PROBES), 'the last group about as big as the rest');
   auto.stop();
   // Seven local pools: thirteen places, twenty connections in all.

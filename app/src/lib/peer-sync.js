@@ -546,8 +546,9 @@ async function addTrustedPeer(address, label, options = {}) {
     }
   }
 
-  // Slot Fill's adds: only an address Core is not connected to at all.
+  // A person's add: an outbound session to this very address goes first.
   if (!neverDisconnect) await disconnectIfLiveNonManual(address, 'before');
+  // Slot Fill's adds: only an address Core is not connected to at all.
   if (neverDisconnect) {
     let peers = [];
     try {
