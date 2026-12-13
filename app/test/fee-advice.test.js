@@ -231,3 +231,30 @@ test('R-0912-07: only a rate above today\'s setting is advised, and a too small 
   assert.ok(m.savedMs >= 20, `saved ${m.savedMs}`);
   assert.equal(m.best, 2);
 });
+
+test('review 13.12.2026: a dip is pooled with its neighbour, not lifted to the bump before it', () => {
+  // 60 points in six groups: 100, 300, 100, 100, 100, 100 ms. A running
+  // maximum made it 100, 300, 300, 300, 300, 300; pooled it is level.
+  const pts = [];
+  for (let g = 0; g < 6; g += 1) for (let i = 0; i < 10; i += 1) pts.push({ tx: 1000 * (g + 1) + i, lag: g === 1 ? 300 : 100 });
+  const lag = fa.lagModel(pts);
+  assert.ok(lag(6005) < 200, `after the bump ${lag(6005)}`);
+  assert.ok(lag(6005) >= lag(1005), 'still never sooner with more');
+});
+
+test('review 13.12.2026: lags that have nothing to do with size give no advice', () => {
+  // The same blocks as the slow pool, but the lag is noise around 600 ms.
+  let s = 7;
+  const rnd = () => { s = (s * 1103515245 + 12345) % 2147483648; return s / 2147483648; };
+  let asked = 0;
+  for (let k = 0; k < 20; k += 1) {
+    const rows = blocks({ perTx: 0.1, cheapFees: 1 }).map((r) => ({ ...r, lag: 400 + rnd() * 400 }));
+    const a = fa.advise(rows);
+    if (a.state === 'ok') asked += 1;
+    else assert.equal(a.state, 'keep');
+  }
+  assert.ok(asked <= 3, `advised on noise ${asked} of 20 times`); // before: 14 of 20
+  // Real size-bound lag with the same noise on top is still found.
+  const real = blocks({ perTx: 0.1, cheapFees: 20 }).map((r) => ({ ...r, lag: r.lag + rnd() * 100 }));
+  assert.equal(fa.advise(real).state, 'ok');
+});

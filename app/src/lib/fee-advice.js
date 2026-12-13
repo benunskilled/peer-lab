@@ -25,10 +25,17 @@ const MIN_SPREAD = 1.5;  // the larger templates at least this much the smaller
 const MIN_SAVED_MS = 20; // a gain smaller than this is not worth a restart
 const NEAR = 0.9;        // rates that get this much of the best gain count too
 const BLOCK_MS = 600000;
+const EMPTY_MIN = 10;    // blocks with an empty first job before it says so
+
+const NULL_RUNS = 200;   // shuffles the measured saving is held against
+const NULL_BEAT = 0.05;  // more of them saving as much, and it is chance
 
 // Medians of tx and lag in groups of similar size, made non-decreasing (more
 // transactions never make a job sooner): interpolated between, and flat past
 // either end - below the smallest templates seen no gain is assumed.
+// Non-decreasing by pooling neighbours that go the wrong way into their
+// weighted mean, not by a running maximum (review 13.12.2026): that kept every
+// chance bump up and flattened every dip, so even shuffled data rose.
 function lagModel(points) {
   const pts = points.slice().sort((a, b) => a.tx - b.tx);
   const groups = Math.max(2, Math.min(6, Math.floor(pts.length / 10)));
@@ -37,9 +44,18 @@ function lagModel(points) {
   for (let g = 0; g < groups; g += 1) {
     const part = pts.slice(Math.floor((g * pts.length) / groups), Math.floor(((g + 1) * pts.length) / groups));
     if (!part.length) continue;
-    knots.push({ tx: med(part.map((p) => p.tx)), lag: med(part.map((p) => p.lag)) });
+    knots.push({ tx: med(part.map((p) => p.tx)), lag: med(part.map((p) => p.lag)), w: part.length });
   }
-  for (let i = 1; i < knots.length; i += 1) knots[i].lag = Math.max(knots[i].lag, knots[i - 1].lag);
+  const pooled = [];
+  for (const k of knots) {
+    pooled.push({ lag: k.lag, w: k.w, members: [k] });
+    while (pooled.length > 1 && pooled[pooled.length - 2].lag > pooled[pooled.length - 1].lag) {
+      const b = pooled.pop();
+      const a = pooled.pop();
+      pooled.push({ lag: (a.lag * a.w + b.lag * b.w) / (a.w + b.w), w: a.w + b.w, members: a.members.concat(b.members) });
+    }
+  }
+  for (const p of pooled) for (const k of p.members) k.lag = p.lag;
   return (n) => {
     if (n <= knots[0].tx) return knots[0].lag;
     for (let i = 1; i < knots.length; i += 1) {
@@ -135,6 +151,21 @@ function advise(rows, { minfee: current } = {}) {
     const small = gain.some((g, i) => above(i) && g > 0);
     return { state: 'keep', why: small ? 'small' : 'worse', blocks: use.length, table, ...seen };
   }
+  // Could chance alone show this saving (review 13.12.2026)? The same lags
+  // shuffled among the same blocks, so size tells nothing: if more than 1 in
+  // 20 of those save as much, the measured one is no proof. Seeded by the
+  // blocks, so the same blocks always give the same answer.
+  const real = savedRaw(best);
+  let seed = (use.length * 7919 + use[0].height) >>> 0;
+  const rnd = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
+  const lags = use.map((r) => r.lag);
+  let beat = 0;
+  for (let k = 0; k < NULL_RUNS; k += 1) {
+    for (let i = lags.length - 1; i > 0; i -= 1) { const j = Math.floor(rnd() * (i + 1)); [lags[i], lags[j]] = [lags[j], lags[i]]; }
+    const m = lagModel(use.map((r, i) => ({ tx: r.tx, lag: lags[i] })));
+    if (mean(use.map((r) => Math.max(0, m(r.fees[0][1])) - Math.max(0, m(r.fees[best][1])))) >= real) beat += 1;
+  }
+  if (beat > NULL_BEAT * NULL_RUNS) return { state: 'keep', why: 'noise', blocks: use.length, table, ...seen };
   let lo = best;
   let hi = best;
   while (can(lo - 1) && gain[lo - 1] >= NEAR * gain[best]) lo -= 1;
@@ -190,8 +221,16 @@ function forPool(db, poolId) {
        -- Not a coinbase-only first job (review R-1212-05 #6): its time says
        -- nothing about how long the full template took the pool.
        AND (o.with_txs IS NULL OR o.with_txs = 1)`);
+  // A pool that sends a coinbase-only job first (review 13.12.2026): the
+  // miner is on the new block at once, so a sooner full job only brings the
+  // fees in sooner - about 3.5 sat a millisecond, not 520. No advice then.
+  const empty = db.prepare(`
+    SELECT 1 FROM stratum_race s JOIN stratum_observation o ON o.race_id = s.id AND o.pool_id = ?
+     WHERE s.prevhash = ? AND o.with_txs = 0 LIMIT 1`);
+  let empties = 0;
   const rows = [];
   for (const b of blocks) {
+    if (empty.get(poolId, canonical(b.hash))) { empties += 1; continue; }
     const j = job.get(poolId, canonical(b.hash));
     if (!j) continue;
     let fees = null;
@@ -200,7 +239,9 @@ function forPool(db, poolId) {
     if (lag > -1000 && lag < 10000) rows.push({ height: b.height, tx: b.tx, lag, fees, minfee: b.minfee });
   }
   const now = db.prepare('SELECT template_minfee AS m FROM relay_race WHERE template_minfee IS NOT NULL ORDER BY id DESC LIMIT 1').get();
-  const value = advise(rows, { minfee: now ? now.m : null });
+  const value = empties >= EMPTY_MIN && empties >= rows.length
+    ? { state: 'empty', blocks: empties + rows.length }
+    : advise(rows, { minfee: now ? now.m : null });
   cache.set(poolId, { head, value });
   return value;
 }

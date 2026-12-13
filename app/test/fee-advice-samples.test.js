@@ -43,3 +43,16 @@ test('a coinbase-only first job is no sample; a race written later or a reset is
   db.resetPoolHistory();
   assert.equal(fa.forPool(db.instance, pool).blocks, 0, 'after the reset nothing is left');
 });
+
+test('review 13.12.2026: a pool that mostly sends an empty job first gets no advice', () => {
+  const p = db.instance.prepare(`INSERT INTO stratum_pool (label, host, port, enabled, is_default, chosen, created_at) VALUES ('Empty', 'empty.local', 3333, 1, 0, 1, 0)`).run().lastInsertRowid;
+  for (let i = 0; i < 12; i += 1) {
+    const hash = (100 + i).toString(16).padStart(64, '0');
+    const at = 1_800_000_000_000 + i * 600_000;
+    db.instance.prepare(`INSERT INTO relay_race (block_hash, block_height, detected_at, template_tx, template_fees) VALUES (?, ?, ?, ?, ?)`)
+      .run(hash, 910000 + i, at, 3000, JSON.stringify(RATES.map((r) => [r, 3000, 1000000])));
+    const race = db.instance.prepare('INSERT INTO stratum_race (prevhash, created_at) VALUES (?, ?)').run(canonical(hash), at - 50).lastInsertRowid;
+    db.instance.prepare('INSERT INTO stratum_observation (race_id, pool_id, latency_ms, rank, with_txs) VALUES (?, ?, ?, 1, ?)').run(race, p, 300, i < 2 ? 1 : 0);
+  }
+  assert.deepEqual(fa.forPool(db.instance, p), { state: 'empty', blocks: 12 });
+});
