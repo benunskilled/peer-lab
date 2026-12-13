@@ -2500,11 +2500,13 @@ function drawNetwork() {
   const helped = h && h.since && h.nodes
     ? `Helped ${num(h.nodes)} ${h.nodes === 1 ? 'node' : 'nodes'} catch up with the blockchain · ${fmtBytes(h.bytes)} since ${utcDay(h.since, true).replace(/ /g, '\u00a0')}`
     : '';
-  const hb = (netPeers || []).filter((p) => p.hb_from);
-  const pools = hb.filter((p) => p.kind === 'Pool node').length;
+  // Not pool nodes: 9 of 10 had picked this node (13.12.2026), against one in
+  // four of the plain Core nodes, and three connections each from one pool -
+  // their software asks it of every peer, so it says nothing about who was
+  // first.
+  const hb = (netPeers || []).filter((p) => p.hb_from && p.kind !== 'Pool node');
   const hbHtml = hb.length
     ? `Among the first to bring new blocks to <span class="net-hb" tabindex="0" title="${escapeHtml(HB_FROM_WHY)}">${num(hb.length)} ${hb.length === 1 ? 'peer' : 'peers'}</span>`
-      + (pools ? (hb.length === 1 ? ', a mining pool' : `, ${num(pools)} of them ${pools === 1 ? 'a mining pool' : 'mining pools'}`) : '')
     : '';
   const floor = hb.length ? floorLine(hb, netInfo && netInfo.template) : '';
   // Written only when it changed: the peer list comes every ten seconds.
