@@ -2504,14 +2504,16 @@ function drawNetwork() {
   // Not pool nodes: 9 of 10 had picked this node (13.12.2026), against one in
   // four of the plain Core nodes, and three connections each from one pool -
   // their software asks it of every peer, so it says nothing about who was
-  // first.
-  const hb = (netPeers || []).filter((p) => p.hb_from && p.kind !== 'Pool node');
+  // first. A pool's block relay known by its address (M45Core, pools.go)
+  // has no "Pool node" kind but a pool, and counts with them.
+  const ofPool = (p) => p.kind === 'Pool node' || !!p.pool;
+  const hb = (netPeers || []).filter((p) => p.hb_from && !ofPool(p));
   const hbHtml = hb.length
     ? `Among the first to bring new blocks to <span class="net-hb" tabindex="0" title="${escapeHtml(HB_FROM_WHY)}">${hl(num(hb.length))} ${hb.length === 1 ? 'peer' : 'peers'}</span>`
     : '';
   const floor = hb.length ? floorLine(hb, netInfo && netInfo.template) : '';
   // They take a block found here at once, whyever they picked this node.
-  const pools = (netPeers || []).filter((p) => p.hb_from && p.kind === 'Pool node').length;
+  const pools = (netPeers || []).filter((p) => p.hb_from && ofPool(p)).length;
   const poolsHtml = pools
     ? `If you find a block, your node pushes it unasked to <span class="net-hb" tabindex="0" title="${escapeHtml(POOLS_WHY)}">${hl(num(pools))} ${pools === 1 ? 'node of a mining pool' : 'nodes of mining pools'}</span>.`
     : '';
