@@ -2462,6 +2462,7 @@ function trafficPeriods(t) {
 // Who synced from it and the newest template come from /api/network on the
 // slow round; which peers take its new blocks unasked (hb_from), their kind
 // and their fee floor come with every peer list (window.peerLab.network).
+const POOLS_WHY = 'Other pools build on the newest block they know. The sooner they have yours, the less likely a rival block found at the same time wins.';
 const HB_FROM_WHY = 'They picked your node as a high-bandwidth peer: a block your node gets or finds goes to them before Core has finished checking it.';
 let netInfo = null;
 let netPeers = null;
@@ -2509,6 +2510,11 @@ function drawNetwork() {
     ? `Among the first to bring new blocks to <span class="net-hb" tabindex="0" title="${escapeHtml(HB_FROM_WHY)}">${num(hb.length)} ${hb.length === 1 ? 'peer' : 'peers'}</span>`
     : '';
   const floor = hb.length ? floorLine(hb, netInfo && netInfo.template) : '';
+  // They take a block found here at once, whyever they picked this node.
+  const pools = (netPeers || []).filter((p) => p.hb_from && p.kind === 'Pool node').length;
+  const poolsHtml = pools
+    ? `If you find a block, it goes straight to <span class="net-hb" tabindex="0" title="${escapeHtml(POOLS_WHY)}">${num(pools)} ${pools === 1 ? 'node of a mining pool' : 'nodes of mining pools'}</span>.`
+    : '';
   // Written only when it changed: the peer list comes every ten seconds.
   const put = (id, text, html) => {
     const el = document.getElementById(id);
@@ -2521,7 +2527,8 @@ function drawNetwork() {
   put('netHelped', helped);
   put('netHb', '', hbHtml);
   put('netFloor', floor);
-  card.hidden = !(helped || hbHtml);
+  put('netPools', '', poolsHtml);
+  card.hidden = !(helped || hbHtml || poolsHtml);
 }
 // A tap shows the why on a phone, where there is no hover.
 document.getElementById('netCard').addEventListener('click', (e) => {
