@@ -1341,8 +1341,10 @@ details.card.panel > *:not(summary) { margin-top: 14px; }
 .panel .traffic-totals .hint { grid-column: 1 / -1; }
 /* An amount and its unit stay together: "GB" alone on a line read as a typo. */
 .panel .traffic-totals .v span { white-space: nowrap; display: inline-block; }
-.panel .traffic-helped { margin: 0 0 8px; }
-.panel .traffic-helped:empty { display: none; }
+.net-card { padding: 16px 20px; }
+.net-card h2 { margin: 0 0 8px; font-size: 15px; }
+.net-card p { margin: 4px 0 0; }
+.net-card .net-hb { border-bottom: 1px dotted currentColor; cursor: help; }
 .panel .traffic-chart { margin-bottom: 10px; }
 .panel .traffic-chart svg { display: block; width: 100%; height: auto; }
 .panel .traffic-chart .sent { fill: url(#traffic-sent); }

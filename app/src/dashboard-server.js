@@ -1327,6 +1327,11 @@ const routes = {
     return sendJson(res, 200, queries.trafficDays(30));
   },
 
+  // What this node does for the network: the card at the top.
+  'GET /api/network': async (req, res, url) => {
+    return sendJson(res, 200, queries.networkHelp());
+  },
+
   // The home-screen widget: today up, today down, and the peers in and out.
   // The four-tile widget it once sat beside is gone (04.11.2026): on a fresh
   // install two of its tiles were empty, and one put a peer's address on the

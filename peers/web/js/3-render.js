@@ -424,6 +424,7 @@
       counts[p.group]++;
     }
     dashboard().liveCounts(counts);
+    if (dashboard().network) dashboard().network(d.peers);
     $("demo").hidden = !d.demo;
     showError([d.error ? "Bitcoin Core: " + d.error + (d.fetched_at ? " - showing the last good peer list." : "") : "", state.worldError || ""].filter(Boolean).join(" "));
     $("version").textContent = "v" + (d.version || "dev");

@@ -40,6 +40,15 @@
       </div>
     </section>
 
+    <!-- What this node does for the network, as a summary before the cards
+         that fold (13.12.2026). Hidden until it has something to say. -->
+    <section class="card net-card" id="netCard" hidden>
+      <h2>Your node for the network</h2>
+      <p id="netHelped" hidden></p>
+      <p id="netHb" hidden></p>
+      <p id="netFloor" hidden></p>
+    </section>
+
     <p class="banner banner-demo" id="demo" hidden>Demo data - this page is not connected to a node.</p>
     <!-- Fixed at the foot of the screen: up in the page, a reader down in the
          lists never saw that the page had stopped or could not reach the list. -->
@@ -362,7 +371,6 @@
     <section class="card panel spaced" id="traffic-card">
       <h2>Traffic <span class="hint fold-sum" id="traffic-sum"></span></h2>
       <div id="traffic-totals" class="traffic-totals"></div>
-      <p id="traffic-helped" class="hint traffic-helped"></p>
       <div id="traffic-chart" class="traffic-chart" role="img" aria-label="Traffic per day, last 30 days"></div>
       <p class="hint">Updated hourly from Core's byte counters.</p>
     </section>

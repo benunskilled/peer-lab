@@ -709,6 +709,8 @@ window.peerLab = {
   },
   foldable,
   // The peer list's counts of connected peers per group, for the tiles.
+  // The whole peer list, for the card at the top (drawNetwork).
+  network: (peers) => { netPeers = peers; drawNetwork(); },
   liveCounts: (counts) => { listCounts = counts; listCountsAt = Date.now(); drawTiles(counts); renderSlotBook(); },
   foldInPlace,
   flagOf: (cc) => flagOf(cc),
@@ -2456,6 +2458,69 @@ function trafficPeriods(t) {
   return [['Today (UTC)', t.today], ['Last 7 days', t.week], ['Last 30 days', t.month]];
 }
 
+// The card at the top: what this node does for the network (13.12.2026).
+// Who synced from it and the newest template come from /api/network on the
+// slow round; which peers take its new blocks unasked (hb_from), their kind
+// and their fee floor come with every peer list (window.peerLab.network).
+const HB_FROM_WHY = 'They picked your node as a high-bandwidth peer: a block your node gets or finds goes to them before Core has finished checking it. You delivered them blocks first.';
+let netInfo = null;
+let netPeers = null;
+async function refreshNetwork() {
+  netInfo = await api('/api/network');
+  drawNetwork();
+}
+// About 7,100, not 7,129: the template changes by the second.
+const roughly = (n) => num(n >= 1000 ? Math.round(n / 100) * 100 : n >= 100 ? Math.round(n / 10) * 10 : n);
+// The fee floor most of the peers above the node's own share, and how many
+// of the template's transactions they would not have: those under it.
+function floorLine(hb, t) {
+  if (!t || t.minfee == null || !t.tx) return '';
+  const byFloor = new Map();
+  for (const p of hb) {
+    if (p.min_fee == null || !(p.min_fee > t.minfee + 1e-9)) continue;
+    byFloor.set(p.min_fee, (byFloor.get(p.min_fee) || 0) + 1);
+  }
+  const [floor, peers] = [...byFloor].sort((a, b) => b[1] - a[1] || a[0] - b[0])[0] || [];
+  if (!peers) return '';
+  // What the template carries at that rate; a rate between two steps takes
+  // the lower one, which can only count fewer missing.
+  const at = t.rates.filter(([rate]) => rate <= floor + 1e-9).pop();
+  const missing = at ? t.tx - at[1] : 0;
+  if (missing <= 0) return '';
+  return `${num(peers)} of them ${peers === 1 ? 'takes' : 'take'} no transactions under ${satVb(floor)} sat/vB: a block you find would make ${peers === 1 ? 'it' : 'them'} fetch about ${roughly(missing)} transactions first.`;
+}
+function drawNetwork() {
+  const card = document.getElementById('netCard');
+  const h = netInfo && netInfo.helped;
+  const helped = h && h.since && h.nodes
+    ? `Helped ${num(h.nodes)} ${h.nodes === 1 ? 'node' : 'nodes'} sync · ${fmtBytes(h.bytes)} of blocks since ${utcDay(h.since, true).replace(/ /g, '\u00a0')}`
+    : '';
+  const hb = (netPeers || []).filter((p) => p.hb_from);
+  const pools = hb.filter((p) => p.kind === 'Pool node').length;
+  const hbHtml = hb.length
+    ? `New blocks go straight to <span class="net-hb" tabindex="0" title="${escapeHtml(HB_FROM_WHY)}">${num(hb.length)} ${hb.length === 1 ? 'peer' : 'peers'}</span>`
+      + (pools ? `, ${num(pools)} of them ${pools === 1 ? 'a pool node' : 'pool nodes'}` : '')
+    : '';
+  const floor = hb.length ? floorLine(hb, netInfo && netInfo.template) : '';
+  // Written only when it changed: the peer list comes every ten seconds.
+  const put = (id, text, html) => {
+    const el = document.getElementById(id);
+    if (el.dataset.was !== (html || text)) {
+      el.dataset.was = html || text;
+      if (html) putHtml(el, html); else el.textContent = text;
+    }
+    el.hidden = !(html || text);
+  };
+  put('netHelped', helped);
+  put('netHb', '', hbHtml);
+  put('netFloor', floor);
+  card.hidden = !(helped || hbHtml);
+}
+// A tap shows the why on a phone, where there is no hover.
+document.getElementById('netCard').addEventListener('click', (e) => {
+  if (e.target.closest('.net-hb')) showToast(HB_FROM_WHY, 'info');
+});
+
 async function refreshTraffic() {
   const t = await api('/api/traffic');
   // The arrows carry the colours of the bars, so they are the legend too.
@@ -2466,10 +2531,6 @@ async function refreshTraffic() {
       .map(([l, v]) => `<div class="t"><div class="l">${l}</div><div class="v">${arrows(v)}</div></div>`)
       .join('')
     : '<p class="hint">Nothing recorded yet - the first numbers appear within an hour of the app starting.</p>');
-  const h = t.helped;
-  document.getElementById('traffic-helped').textContent = h && h.since
-    ? `Helped ${num(h.nodes)} ${h.nodes === 1 ? 'node' : 'nodes'} sync · ${fmtBytes(h.bytes)} of blocks since ${utcDay(h.since, true).replace(/ /g, '\u00a0')}`
-    : '';
   // From the first day recorded on, in a frame as long as the server's days.
   lastTrafficDays = t.since ? { days: t.days.filter((d) => d.day >= t.since), slots: t.days.length } : null;
   drawTrafficChart();
@@ -3258,7 +3319,7 @@ function startRefreshLoop() {
     rotating = true;
     try {
       // Traffic is written once an hour, so it rides on this slow round too.
-      await Promise.all([refreshRotation(), refreshTraffic()]);
+      await Promise.all([refreshRotation(), refreshTraffic(), refreshNetwork()]);
     } catch (err) {
       console.warn('Slot Fill or traffic refresh failed', err);
     } finally {
