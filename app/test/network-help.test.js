@@ -31,11 +31,24 @@ test('a template older than a day is not used', () => {
   assert.equal(queries.networkHelp(now).template, null);
 });
 
-test('the newest template, the read five minutes on when there is one', () => {
+test('the newest template, the read five minutes on when there is a recent one', () => {
   race('b'.repeat(64), now - 3600 * 1000, [[0.1, 7825, 9e6], [1, 696, 8e6]]);
   assert.deepEqual(queries.networkHelp(now).template, { at: now - 3600 * 1000, minfee: 0.1, tx: 7825, rates: [[0.1, 7825], [1, 696]] });
   race('c'.repeat(64), now - 600 * 1000, [[0.1, 3000, 2e6], [1, 300, 1e6]], [[0.1, 4100, 3e6], [1, 350, 2e6]]);
   const t = queries.networkHelp(now).template;
   assert.equal(t.tx, 4100);
   assert.deepEqual(t.rates, [[0.1, 4100], [1, 350]]);
+});
+
+test('a block just in: the read five minutes on from the block before, not the emptied mempool', () => {
+  // Its first read only, and the setting not read yet.
+  race('d'.repeat(64), now - 20 * 1000, [[0.1, 400, 1e5], [1, 20, 5e4]], null, null);
+  const t = queries.networkHelp(now).template;
+  assert.equal(t.tx, 4100);
+  assert.equal(t.minfee, 0.1);
+});
+
+test('no recent read five minutes on: the newest first read', () => {
+  const later = now + 3600 * 1000;
+  assert.equal(queries.networkHelp(later).template.tx, 400);
 });

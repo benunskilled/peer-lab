@@ -2473,11 +2473,14 @@ async function refreshNetwork() {
 const roughly = (n) => num(n >= 1000 ? Math.round(n / 100) * 100 : n >= 100 ? Math.round(n / 10) * 10 : n);
 // The fee floor most of the peers above the node's own share, and how many
 // of the template's transactions they would not have: those under it.
+const FLOOR_MAX = 1000;
 function floorLine(hb, t) {
   if (!t || t.minfee == null || !t.tx) return '';
   const byFloor = new Map();
   for (const p of hb) {
-    if (p.min_fee == null || !(p.min_fee > t.minfee + 1e-9)) continue;
+    // A node still syncing asks for no transactions at all with a floor of
+    // millions of sat/vB (Core's MAX_MONEY feefilter): not a fee floor.
+    if (p.min_fee == null || !(p.min_fee > t.minfee + 1e-9) || p.min_fee > FLOOR_MAX) continue;
     byFloor.set(p.min_fee, (byFloor.get(p.min_fee) || 0) + 1);
   }
   const [floor, peers] = [...byFloor].sort((a, b) => b[1] - a[1] || a[0] - b[0])[0] || [];
