@@ -1720,6 +1720,7 @@ details.card.panel summary::before { margin: 0 2px 0 1px; width: 6px; height: 6p
 .fee-table th, .fee-table td { padding: 3px 0 3px 14px; text-align: right; white-space: nowrap; }
 /* Room for the widest number each column takes, so a new block's numbers do
    not shift the columns sideways (12.12.2026, iPhone: up to 25 px). */
+.fee-table th:nth-child(1) { min-width: 7ch; }
 .fee-table th:nth-child(2) { min-width: 6ch; }
 .fee-table th:nth-child(3) { min-width: 10ch; }
 .fee-table th:nth-child(4) { min-width: 5ch; }
@@ -1751,6 +1752,9 @@ details.card.panel summary::before { margin: 0 2px 0 1px; width: 6px; height: 6p
 @container (max-width: 200px) { .fee-table table { font-size: 10px; } .fee-table th, .fee-table td { padding-left: 3px; } }
 .auto-card p { margin: 6px 0 0; }
 .auto-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; font-size: 13px; }
+/* On a phone "finished … ago" has a line of its own, always: it wrapped
+   there or not as the time grew, and the card below moved 23 px (12.12.2026). */
+@media (max-width: 640px) { .auto-head > .hint { flex-basis: 100%; } }
 .auto-card progress { display: block; width: 100%; height: 6px; margin: 8px 0 0; border: 0; border-radius: 3px;
   background: var(--border); appearance: none; -webkit-appearance: none; overflow: hidden; }
 .auto-card progress::-webkit-progress-bar { background: var(--border); border-radius: 3px; }
