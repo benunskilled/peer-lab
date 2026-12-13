@@ -29,7 +29,7 @@ const syncing = (id, blockMb, opts = {}) => ({
 });
 
 test('nothing to show before a node has synced', () => {
-  syncHelp.note([tipPeer, syncing(2, 5)], at); // 5 MB: below the 20 MB floor
+  syncHelp.note([tipPeer, syncing(2, 5)], at); // 5 MB: below the 100 MB floor
   assert.equal(syncHelp.summary(), null);
   assert.equal(queries.trafficDays(30, at).helped, null);
 });
@@ -50,8 +50,10 @@ test('after catching up its bytes still grow, but a peer at the tip from the sta
   syncHelp.note([tipPeer, syncing(4, 800, { synced_blocks: 899950 })], at + 30000);
   // Connection 5 is outbound: never counted.
   syncHelp.note([tipPeer, syncing(5, 800, { inbound: false })], at + 30000);
-  // Connection 6 took 30 MB over a day: too slow for a sync.
-  syncHelp.note([tipPeer, syncing(6, 30, { conntime: sec - 86400 })], at + 30000);
+  // Connection 6 took 300 MB over a day: too slow for a sync.
+  syncHelp.note([tipPeer, syncing(6, 300, { conntime: sec - 86400 })], at + 30000);
+  // Connection 8 took 60 MB fast: a node back from a night off, not a sync.
+  syncHelp.note([tipPeer, syncing(8, 60)], at + 30000);
   const h = syncHelp.summary();
   assert.equal(h.nodes, 1);
   assert.equal(h.bytes, 950 * MB);
@@ -82,7 +84,7 @@ test('the rule has the same numbers as the peers service (peers/forks.go)', () =
 });
 
 test('nothing new to count: no write at all (review 11.12.2026)', () => {
-  // A long-lived inbound full node past 20 MB, at the tip: read, never written.
+  // A long-lived inbound full node past 100 MB, at the tip: read, never written.
   const full = syncing(40, 500, { synced_blocks: 899999, conntime: sec - 86400 * 3 });
   const before = db.instance.prepare('SELECT total_changes() AS n').get().n;
   syncHelp.note([tipPeer, full], at + 60000);

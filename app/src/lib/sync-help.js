@@ -5,7 +5,7 @@
  * (10.12.2026): "Helped 3 nodes sync · 41 GB of blocks since 11 Dec 2026".
  *
  * A connection counts once it meets the peers service's own "syncing" rule
- * (syncingFrom in peers/forks.go): inbound, 20 MB of blocks or more, at 1 MB a
+ * (syncingFrom in peers/forks.go): inbound, 100 MB of blocks or more, at 1 MB a
  * minute or faster over its whole stay, and its last shared block more than a
  * day behind the tip. From then on its block bytes are followed until it goes,
  * so the blocks it fetched after catching up count too - a few MB beside GB.
@@ -21,7 +21,7 @@
 const db = require('./db');
 
 // Same numbers as peers/forks.go (syncMinBytes, syncMinPerMin, syncBehind).
-const SYNC_MIN_BYTES = 20_000_000;
+const SYNC_MIN_BYTES = 100_000_000;
 const SYNC_MIN_PER_MIN = 1_000_000;
 const SYNC_BEHIND = 144;
 
@@ -52,7 +52,7 @@ function note(peers, atMs = Date.now()) {
   if (!Array.isArray(peers)) return;
   const tip = tipOf(peers);
   const nowSec = Math.floor(atMs / 1000);
-  // Only inbound peers that took 20 MB can be or have been syncing; with none
+  // Only inbound peers that took 100 MB can be or have been syncing; with none
   // there is nothing to write, and no write lock is taken (review).
   const big = peers.filter((p) => p && p.inbound && blockBytes(p) >= SYNC_MIN_BYTES && typeof p.conntime === 'number');
   if (!big.length) return;
@@ -64,7 +64,7 @@ function note(peers, atMs = Date.now()) {
   );
   const grow = database.prepare(`UPDATE sync_help SET block_bytes = ?, seen_at = ? WHERE conn = ? AND block_bytes < ?`);
   // What is already counted, read first: a long-lived inbound full node is
-  // past 20 MB on every poll, and a write lock for nothing is still a lock
+  // past 100 MB on every poll, and a write lock for nothing is still a lock
   // (review 11.12.2026). Written only where a row is new or has grown.
   const known = new Map();
   const has = database.prepare('SELECT block_bytes AS b FROM sync_help WHERE conn = ?');
@@ -87,7 +87,9 @@ function note(peers, atMs = Date.now()) {
 
 /** { nodes, bytes, since } since counting began, or null while no node has synced yet. */
 function summary() {
-  const row = db.instance.prepare(`SELECT COUNT(*) AS nodes, COALESCE(SUM(block_bytes), 0) AS bytes FROM sync_help`).get();
+  // Rows from before the floor was 100 MB (13.12.2026) stay, but count only
+  // once they reach it.
+  const row = db.instance.prepare(`SELECT COUNT(*) AS nodes, COALESCE(SUM(block_bytes), 0) AS bytes FROM sync_help WHERE block_bytes >= ?`).get(SYNC_MIN_BYTES);
   if (!row || !row.nodes) return null;
   const since = db.instance.prepare(`SELECT value FROM meta WHERE key = 'sync_help_since'`).get();
   return { nodes: row.nodes, bytes: row.bytes, since: since ? since.value : null };

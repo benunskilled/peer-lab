@@ -127,6 +127,7 @@ func TestSyncingFrom(t *testing.T) {
 		{"a day behind and fast", true, blocks(463), at(tip - 150), ago(12), 463},
 		{"the same over two days", true, blocks(463), at(-1), ago(2 * 24 * 60), 0},
 		{"a few blocks", true, blocks(4), at(-1), ago(5), 0},
+		{"a night of blocks, fast", true, blocks(60), at(-1), ago(10), 0},
 		{"we are the one catching up", false, blocks(463), at(-1), ago(12), 0},
 		{"no counters", true, nil, at(-1), ago(12), 0},
 		{"connection time unknown", true, blocks(463), at(-1), 0, 0},
