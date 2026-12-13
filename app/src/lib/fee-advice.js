@@ -196,16 +196,18 @@ function advise(rows, { minfee: current } = {}) {
 // after the row (review: a poll in between kept a stale answer for a block).
 const cache = new Map();
 function forPool(db, poolId) {
-  const last = db.prepare('SELECT id, template_fees IS NOT NULL AS f, template_minfee IS NOT NULL AS m FROM relay_race ORDER BY id DESC LIMIT 1').get();
+  const last = db.prepare('SELECT id, template_fees IS NOT NULL AS f, template_minfee IS NOT NULL AS m, template_fees_mid IS NOT NULL AS l FROM relay_race ORDER BY id DESC LIMIT 1').get();
   // And the pool's side (review R-1212-05 #10): a race written after the
   // block's template, or "Reset pool history", changes the samples too.
   const side = db.prepare(`SELECT (SELECT MAX(rowid) FROM stratum_observation) AS obs,
       (SELECT value FROM meta WHERE key = 'stratum_reset_at') AS reset`).get();
-  const head = last ? `${last.id}:${last.f}:${last.m}:${side.obs}:${side.reset}` : '';
+  // The later fees (template_fees_mid) come five minutes on, always to the
+  // newest block: a newer one stops them (relay-profiler readMidFees).
+  const head = last ? `${last.id}:${last.f}:${last.m}:${last.l}:${side.obs}:${side.reset}` : '';
   const hit = cache.get(poolId);
   if (hit && hit.head === head) return hit.value;
   const blocks = db.prepare(`
-    SELECT block_hash AS hash, block_height AS height, template_tx AS tx, template_fees AS fees, template_minfee AS minfee, detected_at AS at
+    SELECT block_hash AS hash, block_height AS height, template_tx AS tx, template_fees AS fees, template_fees_mid AS mid, template_minfee AS minfee, detected_at AS at
       FROM relay_race
      WHERE template_fees IS NOT NULL AND block_height IS NOT NULL
        -- Not the blocks from before 12.12.2026 whose template was asked for at
@@ -235,13 +237,24 @@ function forPool(db, poolId) {
     if (!j) continue;
     let fees = null;
     try { fees = JSON.parse(b.fees); } catch { continue; }
+    let mid = null;
+    try { mid = b.mid ? JSON.parse(b.mid) : null; } catch { mid = null; }
     const lag = j.at - b.at;
-    if (lag > -1000 && lag < 10000) rows.push({ height: b.height, tx: b.tx, lag, fees, minfee: b.minfee });
+    if (lag > -1000 && lag < 10000) rows.push({ height: b.height, tx: b.tx, lag, fees, mid, minfee: b.minfee });
   }
+  // The fees about five minutes on, as a block found then would carry them
+  // (review 13.12.2026), once there are enough blocks with them: then only
+  // those, every rate's count from the first read (what the pool's job was
+  // built from), its sats from the later one. Until then all blocks with the
+  // first read's fees - not the two mixed.
+  const later = rows.filter((r) => Array.isArray(r.mid) && r.mid.length === r.fees.length && r.mid.every((m, i) => Array.isArray(m) && m[0] === r.fees[i][0]));
+  const useRows = later.length >= MIN_BLOCKS
+    ? later.map((r) => ({ ...r, fees: r.fees.map(([rate, n], i) => [rate, n, r.mid[i][2]]), mid: undefined }))
+    : rows;
   const now = db.prepare('SELECT template_minfee AS m FROM relay_race WHERE template_minfee IS NOT NULL ORDER BY id DESC LIMIT 1').get();
   const value = empties >= EMPTY_MIN && empties >= rows.length
     ? { state: 'empty', blocks: empties + rows.length }
-    : advise(rows, { minfee: now ? now.m : null });
+    : advise(useRows, { minfee: now ? now.m : null });
   cache.set(poolId, { head, value });
   return value;
 }

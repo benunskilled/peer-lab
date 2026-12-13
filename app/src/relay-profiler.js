@@ -409,6 +409,26 @@ function isCatchingUp(info, header) {
 
 const FEES_AFTER_MS = 1000;
 
+/**
+ * The fees a while into the block (review 13.12.2026): read right after a
+ * block, the mempool has just been swept, and what a higher blockmintxfee
+ * leaves out looks smaller than in a block found minutes later - the one a
+ * miner would win. So the template is read a second time about five minutes
+ * on, only its fees kept; the transaction count of the first read stays what
+ * the pool's job was built from. Not when a newer block has come meanwhile:
+ * its own race has started, and this template would be on that block.
+ */
+function readMidFees(blockHash) {
+  const scan = templateFees.scanner();
+  return rpc
+    .timeCall('getblocktemplate', [{ rules: config.bitcoin.network === 'signet' ? ['segwit', 'signet'] : ['segwit'] }], { timeoutMs: 30000, count: '"txid"', onChunk: scan.feed })
+    .then(({ count }) => (sameTip(scan.prev(), blockHash) ? feeSummary(scan.txs(), count) : null))
+    .catch((err) => {
+      logger.warn('second template read failed (non-critical)', { error: err.message });
+      return null;
+    });
+}
+
 // The template builds on the block it is stored with: a block that came
 // right after, or a reorg, would give this one the next one's template. No
 // hash to compare with (a test): kept.
@@ -428,7 +448,7 @@ function sameTip(prev, blockHash) {
 // the block, not with the template: the setting only changes when Core
 // restarts, and by then even a slow node's pool has sent its job.
 // Tests shorten it.
-const timing = { minFeeAfterMs: 5_000, jobWaitMs: 20_000, jobPollMs: 200 };
+const timing = { minFeeAfterMs: 5_000, jobWaitMs: 20_000, jobPollMs: 200, midAfterMs: 300_000 };
 function minFee() {
   return rpc.getMiningInfo()
     .then((info) => {
@@ -664,6 +684,17 @@ async function handleHashBlock({ blockHash, detectedAtMs, t0 }) {
       logger.warn('could not store the template', { error: err.message });
     }
     if (!t.fees) return;
+    setTimeout(() => {
+      if (lastHashblockAt !== detectedAtMs) return;
+      readMidFees(blockHash).then((fees) => {
+        if (!fees) return;
+        try {
+          db.instance.prepare('UPDATE relay_race SET template_fees_mid = ? WHERE id = ?').run(JSON.stringify(fees), raceId);
+        } catch (err) {
+          logger.warn('could not store the later fees', { error: err.message });
+        }
+      });
+    }, timing.midAfterMs).unref?.();
     setTimeout(() => minFee().then((minfee) => {
       if (minfee == null) return;
       try {

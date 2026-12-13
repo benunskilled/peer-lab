@@ -500,6 +500,9 @@ function addLaterColumns() {
   addColumn('relay_race', 'template_fees', 'TEXT');
   // The node's blockmintxfee when the template was built, sat/vB (03.12.2026).
   addColumn('relay_race', 'template_minfee', 'REAL');
+  // The same template's fees about five minutes on, as a block found then
+  // would carry them (review 13.12.2026; relay-profiler readMidFees).
+  addColumn('relay_race', 'template_fees_mid', 'TEXT');
   // How many peers were connected at the block, kept when its per-peer rows
   // age out (relay retention, 03.12.2026).
   addColumn('relay_race', 'peers_n', 'INTEGER');

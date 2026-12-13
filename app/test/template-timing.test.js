@@ -240,3 +240,28 @@ test('between two tries the old wait is back, not only after the last (R-0712-06
   await done;
   assert.equal(during, before);
 });
+
+test('review 13.12.2026: the fees are read again a while on, and not after a newer block', async () => {
+  stratumRace.setEnabled(true);
+  db.instance.prepare(`UPDATE stratum_pool SET enabled = 1 WHERE host = 'gobrrr-pool_ckpool_1'`).run();
+  relay.timing.midAfterMs = 50;
+  try {
+    templateCalls = 0;
+    job(block(40).blockHash);
+    await relay.handleHashBlock(block(40));
+    const mid = (b) => db.instance.prepare('SELECT template_fees_mid AS m FROM relay_race WHERE block_hash = ?').get(b.blockHash).m;
+    assert.ok(await until(() => mid(block(40)) != null, 4000), 'the later fees are stored');
+    assert.deepEqual(JSON.parse(mid(block(40)))[0], [0.001, 3, 1550]);
+    assert.equal(templateCalls, 2, 'one read for the job, one for the later fees');
+    // A newer block before the five minutes: no second read for the old one.
+    relay.timing.midAfterMs = 400;
+    job(block(41).blockHash);
+    await relay.handleHashBlock(block(41));
+    job(block(42).blockHash);
+    await relay.handleHashBlock(block(42));
+    await new Promise((r) => setTimeout(r, 900));
+    assert.equal(mid(block(41)), null);
+  } finally {
+    relay.timing.midAfterMs = 300_000;
+  }
+});
