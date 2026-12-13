@@ -2513,7 +2513,7 @@ function drawNetwork() {
   // They take a block found here at once, whyever they picked this node.
   const pools = (netPeers || []).filter((p) => p.hb_from && p.kind === 'Pool node').length;
   const poolsHtml = pools
-    ? `If you find a block, it goes straight to <span class="net-hb" tabindex="0" title="${escapeHtml(POOLS_WHY)}">${hl(num(pools))} ${pools === 1 ? 'node of a mining pool' : 'nodes of mining pools'}</span>.`
+    ? `If you find a block, your node pushes it unasked to <span class="net-hb" tabindex="0" title="${escapeHtml(POOLS_WHY)}">${hl(num(pools))} ${pools === 1 ? 'node of a mining pool' : 'nodes of mining pools'}</span>.`
     : '';
   // Written only when it changed: the peer list comes every ten seconds.
   const put = (id, text, html) => {
