@@ -63,8 +63,8 @@ func TestUndescribedKindsGetALine(t *testing.T) {
 // A known block relay keeps its pill and says whose it is.
 func TestRelayNode(t *testing.T) {
 	p := convert([]rawPeer{{Addr: "64.20.34.46:40860", ConnectionType: "inbound", Inbound: true, Version: 70016}})[0]
-	if p.Kind != noAgentKind || p.About != "M45Core's block relay" || p.Tell != "M45Core block relay" || p.PoolProof != "This address is M45Core.com, BTCFlux's block relay" {
-		t.Errorf("got %q %q %q %q", p.Kind, p.About, p.Tell, p.PoolProof)
+	if p.Kind != noAgentKind || p.About != "M45Core's block relay" || p.Tell != "M45Core block relay" || p.PoolProof != "This address is M45Core.com, BTCFlux's block relay" || p.Pool != "M45Core" {
+		t.Errorf("got %q %q %q %q %q", p.Kind, p.About, p.Tell, p.PoolProof, p.Pool)
 	}
 }
 

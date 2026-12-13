@@ -587,6 +587,9 @@ func convertAt(raw []rawPeer, now time.Time) []Peer {
 			p.About, p.Tell = n.pool+"'s block relay", n.pool+" block relay"
 			p.Label, labelled = p.About, p.About
 			p.PoolProof = "This address " + n.proof
+			// Whose it is, for the dashboard's network card: it takes a found
+			// block for a pool. The list reads pool only for a "Pool node".
+			p.Pool = n.pool
 		}
 		if p.NoTxRelay {
 			p.NoTxWhy = noTxWhy(r, p.Kind)

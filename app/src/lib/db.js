@@ -541,7 +541,9 @@ function addLaterColumns() {
 // (Germany). A ticked eusolo is unticked - its numbers kept, mostly from
 // Germany - and the French server ticked in its place, so the two are not
 // mixed and the same server never races twice. Not while a pools test runs:
-// its pools stay as they are until it ends, and the next open moves it.
+// its pools stay as they are until it ends, and the next open moves it. A
+// test that ends puts back the pools from before it, eusolo too: the next
+// open moves it again, and the two are never ticked at once.
 const EU_CKPOOL = { host: 'eusolo.ckpool.org', port: 3333 };
 const FR_CKPOOL = { label: 'CKPool Solo France', host: 'frsolo.ckpool.org', port: 3333 };
 function moveEuCkpool() {
