@@ -374,6 +374,8 @@ th button:focus-visible, summary:focus-visible { outline: 2px solid var(--accent
 .group-card > .more {
   all: unset; cursor: pointer; display: inline-block; margin: 10px 20px 8px; color: var(--muted); font-size: 13px;
   text-decoration: underline; text-underline-offset: 3px;
+  /* "Show all 401" → "399": the same width (12.12.2026, nothing moves sideways). */
+  font-variant-numeric: tabular-nums;
 }
 .group-card > .more:hover { color: var(--text); }
 .group-card > .more:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 2px; }
@@ -1035,7 +1037,7 @@ details.card.panel > *:not(summary) { margin-top: 14px; }
 .panel .rt-switch button.on { background: #2c3b4a; color: var(--text); }
 /* The range and view switches are 23px tall: a finger gets 6px more above
    and below, not beside, where the next button starts. */
-.rt-switch button { position: relative; }
+.rt-switch button { position: relative; font-variant-numeric: tabular-nums; } /* "last 99" → "last 98": the same width */
 .rt-switch button::after { content: ""; position: absolute; inset: -6px 0; }
 .panel .inline-form input {
   background: #0f151b;
@@ -1716,6 +1718,12 @@ details.card.panel summary::before { margin: 0 2px 0 1px; width: 6px; height: 6p
 .fee-table { overflow-x: auto; margin-top: 6px; }
 .fee-table table { width: auto; border-collapse: collapse; font-variant-numeric: tabular-nums; }
 .fee-table th, .fee-table td { padding: 3px 0 3px 14px; text-align: right; white-space: nowrap; }
+/* Room for the widest number each column takes, so a new block's numbers do
+   not shift the columns sideways (12.12.2026, iPhone: up to 25 px). */
+.fee-table th:nth-child(2) { min-width: 6ch; }
+.fee-table th:nth-child(3) { min-width: 10ch; }
+.fee-table th:nth-child(4) { min-width: 5ch; }
+.fee-table th:nth-child(5), .fee-table th:nth-child(6) { min-width: 8ch; }
 .fee-table th { vertical-align: bottom; font-weight: 600; color: var(--muted); border-bottom: 1px solid var(--border); }
 .fee-table th .unit { text-transform: none; letter-spacing: 0; }
 .fee-table th:first-child, .fee-table td:first-child { padding-left: 0; }
