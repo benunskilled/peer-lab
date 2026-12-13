@@ -93,7 +93,7 @@ var poolNodes = map[netip.Addr]poolNode{
 	netip.MustParseAddr("49.255.179.152"):  {"Solo CK", "is ausolo.ckpool.org, Solo CK's stratum host"},
 	netip.MustParseAddr("51.79.162.31"):    {"Solo CK", "is sgsolo.ckpool.org, Solo CK's stratum host"},
 	netip.MustParseAddr("51.81.56.15"):     {"Solo CK", "is uesolo.ckpool.org, Solo CK's stratum host"},
-	netip.MustParseAddr("57.129.83.51"):    {"Solo CK", "is eusolo.ckpool.org and stratum.ckpool.org, Solo CK's stratum host"},
+	netip.MustParseAddr("57.129.83.51"):    {"Solo CK", "is desolo.ckpool.org, Solo CK's stratum host"},
 	netip.MustParseAddr("45.32.183.77"):    {"SoloFury", "is uk-btc.solofury.com, SoloFury's stratum host"},
 	netip.MustParseAddr("45.76.82.121"):    {"SoloFury", "is eu-btc.solofury.com, SoloFury's stratum host"},
 	netip.MustParseAddr("45.76.187.0"):     {"SoloFury", "is asia-btc.solofury.com, SoloFury's stratum host"},
