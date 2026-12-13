@@ -234,13 +234,11 @@ func forkApplies(kind string) bool {
 // 26.10.2026: one peer 6 blocks behind that had taken 11.9 GB in 2.5 days at
 // 3 MB a minute, another 27 behind with 3.8 GB - nodes at the tip that fetch
 // blocks all the time - and three genuine ones with no common block yet.
-// 100 MB, not 20 (13.12.2026): a node that was off for a night took 20 to
-// 100 MB and came at the rule by "height unknown" - it tells no block until it
-// has caught up. 116 of 141 counted in two days were such; from 100 MB on it
-// was away for days or syncs anew (a node takes blocks from about eight peers
-// at once, this one's share is an eighth).
+// 100 MB for a day (13.12.2026), then back to 20: most of those counted are
+// nodes back from a night off, and they did catch up from this one - the card
+// says "catch up", not "sync", so they count.
 const (
-	syncMinBytes  = 100_000_000
+	syncMinBytes  = 20_000_000
 	syncMinPerMin = 1_000_000.0
 	syncBehind    = 144
 )

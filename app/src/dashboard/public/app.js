@@ -2462,7 +2462,7 @@ function trafficPeriods(t) {
 // Who synced from it and the newest template come from /api/network on the
 // slow round; which peers take its new blocks unasked (hb_from), their kind
 // and their fee floor come with every peer list (window.peerLab.network).
-const HB_FROM_WHY = 'They picked your node as a high-bandwidth peer: a block your node gets or finds goes to them before Core has finished checking it. You delivered them blocks first.';
+const HB_FROM_WHY = 'They picked your node as a high-bandwidth peer: a block your node gets or finds goes to them before Core has finished checking it.';
 let netInfo = null;
 let netPeers = null;
 async function refreshNetwork() {
@@ -2490,19 +2490,21 @@ function floorLine(hb, t) {
   const at = t.rates.filter(([rate]) => rate <= floor + 1e-9).pop();
   const missing = at ? t.tx - at[1] : 0;
   if (missing <= 0) return '';
-  return `${num(peers)} of them ${peers === 1 ? 'takes' : 'take'} no transactions under ${satVb(floor)} sat/vB: a block you find would make ${peers === 1 ? 'it' : 'them'} fetch about ${roughly(missing)} transactions first.`;
+  const who = hb.length === 1 ? 'That peer takes' : `${num(peers)} of them ${peers === 1 ? 'takes' : 'take'}`;
+  const one = peers === 1;
+  return `${who} no transactions under ${satVb(floor)} sat/vB: if you find a block, ${one ? 'it' : 'they'} would have to fetch about ${roughly(missing)} transactions from you before ${one ? 'it' : 'they'} can pass it on.`;
 }
 function drawNetwork() {
   const card = document.getElementById('netCard');
   const h = netInfo && netInfo.helped;
   const helped = h && h.since && h.nodes
-    ? `Helped ${num(h.nodes)} ${h.nodes === 1 ? 'node' : 'nodes'} sync · ${fmtBytes(h.bytes)} of blocks since ${utcDay(h.since, true).replace(/ /g, '\u00a0')}`
+    ? `Helped ${num(h.nodes)} ${h.nodes === 1 ? 'node' : 'nodes'} catch up with the blockchain · ${fmtBytes(h.bytes)} since ${utcDay(h.since, true).replace(/ /g, '\u00a0')}`
     : '';
   const hb = (netPeers || []).filter((p) => p.hb_from);
   const pools = hb.filter((p) => p.kind === 'Pool node').length;
   const hbHtml = hb.length
-    ? `New blocks go straight to <span class="net-hb" tabindex="0" title="${escapeHtml(HB_FROM_WHY)}">${num(hb.length)} ${hb.length === 1 ? 'peer' : 'peers'}</span>`
-      + (pools ? `, ${num(pools)} of them ${pools === 1 ? 'a pool node' : 'pool nodes'}` : '')
+    ? `Among the first to bring new blocks to <span class="net-hb" tabindex="0" title="${escapeHtml(HB_FROM_WHY)}">${num(hb.length)} ${hb.length === 1 ? 'peer' : 'peers'}</span>`
+      + (pools ? (hb.length === 1 ? ', a mining pool' : `, ${num(pools)} of them ${pools === 1 ? 'a mining pool' : 'mining pools'}`) : '')
     : '';
   const floor = hb.length ? floorLine(hb, netInfo && netInfo.template) : '';
   // Written only when it changed: the peer list comes every ten seconds.
@@ -2521,7 +2523,8 @@ function drawNetwork() {
 }
 // A tap shows the why on a phone, where there is no hover.
 document.getElementById('netCard').addEventListener('click', (e) => {
-  if (e.target.closest('.net-hb')) showToast(HB_FROM_WHY, 'info');
+  const tip = e.target.closest('.net-hb');
+  if (tip) showToast(tip.title, 'info');
 });
 
 async function refreshTraffic() {
