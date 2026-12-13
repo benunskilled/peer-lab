@@ -2462,7 +2462,7 @@ function trafficPeriods(t) {
 // Who caught up from it and the newest template come from /api/network on the
 // slow round; which peers take its new blocks unasked (hb_from), their kind
 // and their fee floor come with every peer list (window.peerLab.network).
-const POOLS_WHY = 'Other pools build on the newest block they know. The sooner they have yours, the less likely a rival block found at the same time wins.';
+const POOLS_WHY = 'The sooner other pools have your block, the sooner they mine on top of it, and the less likely a rival block takes its place.';
 const HB_FROM_WHY = 'They picked your node as a high-bandwidth peer: a block your node gets or finds goes to them before Core has finished checking it.';
 let netInfo = null;
 let netPeers = null;
