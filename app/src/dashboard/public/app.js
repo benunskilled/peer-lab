@@ -2499,7 +2499,7 @@ function drawNetwork() {
   const card = document.getElementById('netCard');
   const h = netInfo && netInfo.helped;
   const helped = h && h.since && h.nodes
-    ? `Helped ${hl(num(h.nodes))} ${h.nodes === 1 ? 'node' : 'nodes'} catch up with the blockchain · ${hl(escapeHtml(fmtBytes(h.bytes)))} since ${escapeHtml(utcDay(h.since, true)).replace(/ /g, '\u00a0')}`
+    ? `Helped ${hl(num(h.nodes))} ${h.nodes === 1 ? 'node' : 'nodes'} catch up with the blockchain · ${hl(escapeHtml(fmtBytes(h.bytes)))} since ${escapeHtml(utcDay(h.since, true)).replace(/ /g, '\u00a0')}.`
     : '';
   // Not pool nodes: 9 of 10 had picked this node (13.12.2026), against one in
   // four of the plain Core nodes, and three connections each from one pool -
@@ -2509,7 +2509,7 @@ function drawNetwork() {
   const ofPool = (p) => p.kind === 'Pool node' || !!p.pool;
   const hb = (netPeers || []).filter((p) => p.hb_from && !ofPool(p));
   const hbHtml = hb.length
-    ? `Among the first to bring new blocks to <span class="net-hb" tabindex="0" title="${escapeHtml(HB_FROM_WHY)}">${hl(num(hb.length))} ${hb.length === 1 ? 'peer' : 'peers'}</span>`
+    ? `Among the first to bring new blocks to <span class="net-hb" tabindex="0" title="${escapeHtml(HB_FROM_WHY)}">${hl(num(hb.length))} ${hb.length === 1 ? 'peer' : 'peers'}</span>.`
     : '';
   const floor = hb.length ? floorLine(hb, netInfo && netInfo.template) : '';
   // They take a block found here at once, whyever they picked this node.
