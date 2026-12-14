@@ -125,8 +125,10 @@ function pruneNeverFirstPeers({ days = config.neverFirstPeerRetentionDays, maxSt
         // once what is left fits. Before, the first peer was taken whole,
         // however many rows it had.
         if (!ids.length) {
-          const gone = db.instance.prepare(`DELETE FROM relay_observation WHERE rowid IN
-            (SELECT rowid FROM relay_observation WHERE peer_id = ? LIMIT ?)`).run(r.id, MAX_ROWS_PER_STEP).changes;
+          // By key, not rowid: the table has none (db.js). Both halves go
+          // along idx_relay_obs_peer_race.
+          const gone = db.instance.prepare(`DELETE FROM relay_observation WHERE peer_id = @id AND race_id IN
+            (SELECT race_id FROM relay_observation WHERE peer_id = @id LIMIT @n)`).run({ id: r.id, n: MAX_ROWS_PER_STEP }).changes;
           // Rows left: the next step goes on. None left - its count is above
           // its rows, as after the relay retention (pruneOldRelayRows) - and
           // the peer goes now, or it would stand first in every step.
@@ -189,8 +191,10 @@ function pruneOldRelayRows({ days = config.relayObservationRetentionDays, maxSte
       ON CONFLICT(key) DO UPDATE SET value = excluded.value`).run(String(line));
   }
   const from = keptFrom();
-  const del = db.instance.transaction(() => db.instance.prepare(`DELETE FROM relay_observation WHERE rowid IN
-      (SELECT rowid FROM relay_observation WHERE race_id < ? AND first = 0 LIMIT ?)`).run(from, MAX_ROWS_PER_STEP).changes);
+  // By key, not rowid: the table has none (db.js). The oldest rows first,
+  // along the primary key.
+  const del = db.instance.transaction(() => db.instance.prepare(`DELETE FROM relay_observation WHERE (race_id, peer_id) IN
+      (SELECT race_id, peer_id FROM relay_observation WHERE race_id < ? AND first = 0 LIMIT ?)`).run(from, MAX_ROWS_PER_STEP).changes);
   let removed = 0;
   for (; steps < maxSteps; steps += 1) {
     const n = del.immediate();

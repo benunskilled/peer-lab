@@ -6,6 +6,95 @@ const Database = require('better-sqlite3');
 const config = require('./config');
 const logger = require('./logger').make('db');
 
+// relay_observation is defined apart from the rest of SCHEMA because
+// rebuildRelayObservation() needs it in two halves: the table under a
+// temporary name, filled before anything else exists, and then its indexes
+// (built once over the copied rows, not row by row) and triggers (which must
+// not fire for the copy, or every lifetime count would double).
+//
+// WITHOUT ROWID since 14.12.2026: the primary key IS the table. With a rowid,
+// the rows and the primary key's own index stored (race_id, peer_id) twice -
+// about a fifth of the whole file on a node with 1.4 million observations.
+// Nothing reads a rowid of this table.
+function relayObservationTable(name) {
+  return `CREATE TABLE IF NOT EXISTS ${name} (
+  race_id INTEGER NOT NULL REFERENCES relay_race(id),
+  peer_id INTEGER NOT NULL REFERENCES peer(id),
+  -- Always 1, and read by nothing: the presence of the row IS the
+  -- eligibility, which is why peer_relay_stats counts rows rather than
+  -- summing this. Still written (as 1) by the relay profiler, the demo seed
+  -- and the tests, so it stays: a 1 is stored in no payload bytes at all,
+  -- only its type byte in the row header.
+  eligible INTEGER NOT NULL DEFAULT 1,
+  first INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (race_id, peer_id)
+) WITHOUT ROWID;`;
+}
+
+const RELAY_OBSERVATION_DEPENDENTS = `
+-- peer_id first, but never for a query: nothing reads relay_observation by
+-- peer alone, and an index that only said (peer_id) was actively harmful -
+-- SQLite preferred it for recentRelayStats()'s GROUP BY and walked the entire
+-- history to answer a question about the last 500 blocks. Measured on two
+-- million observations: 3.7s that way, 32ms as a race_id range search.
+--
+-- What does need it is the foreign key. relay_observation.peer_id REFERENCES
+-- peer(id), so every row DELETE FROM peer removes has to prove no observation
+-- points at it, and without an index whose leftmost column is peer_id that
+-- proof is a full scan of this table - per deleted peer. The daily prune drops
+-- the feeler peers Core churns through by the hundred, which at two million
+-- rows took 25 seconds of exclusive write lock, well past the 10s busy_timeout
+-- every other process is waiting on, and growing with the history.
+--
+-- race_id and first ride along so the index can answer the window aggregate on
+-- its own if the planner ever reaches for it again; recentRelayStats() pins
+-- itself to the primary key regardless (see queries/peer-ranking.js).
+CREATE INDEX IF NOT EXISTS idx_relay_obs_peer_race ON relay_observation(peer_id, race_id, first);
+-- Partial on purpose: one row per block rather than one per peer per block,
+-- which is the difference between 2,208 rows and 415,490 on a node with a
+-- fortnight of history. Counting the blocks that credited more than one peer
+-- goes from 104 ms to 0.26 ms, which is what makes it affordable on a status
+-- poll; the index itself cost 18 ms to build and 28 KB on that same node.
+CREATE INDEX IF NOT EXISTS idx_relay_obs_first ON relay_observation(race_id) WHERE first = 1;
+
+-- The rollup is maintained by the database itself rather than by the writer.
+-- A summary table that some code path forgets to update is worse than no
+-- summary at all - it is wrong data that looks authoritative - and
+-- relay_observation is written from the relay profiler and from tests. With
+-- these triggers the invariant
+--   peer_relay_stats == SELECT peer_id, COUNT(*), SUM(first) FROM relay_observation
+-- holds by construction, in the same transaction as the row itself.
+CREATE TRIGGER IF NOT EXISTS trg_relay_observation_insert
+AFTER INSERT ON relay_observation
+BEGIN
+  INSERT INTO peer_relay_stats (peer_id, eligible, first)
+  VALUES (NEW.peer_id, 1, NEW.first)
+  ON CONFLICT(peer_id) DO UPDATE SET
+    eligible = peer_relay_stats.eligible + 1,
+    first = peer_relay_stats.first + NEW.first;
+END;
+
+-- Not for a row of a block older than the relay retention (meta
+-- relay_kept_from_race, queries/maintenance.js pruneOldRelayRows): those rows
+-- go to save space while the lifetime counts they make up stay.
+CREATE TRIGGER IF NOT EXISTS trg_relay_observation_delete
+AFTER DELETE ON relay_observation
+WHEN OLD.race_id >= COALESCE((SELECT CAST(value AS INTEGER) FROM meta WHERE key = 'relay_kept_from_race'), 0)
+BEGIN
+  UPDATE peer_relay_stats
+     SET eligible = eligible - 1, first = first - OLD.first
+   WHERE peer_id = OLD.peer_id;
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_relay_observation_update
+AFTER UPDATE OF first ON relay_observation
+BEGIN
+  UPDATE peer_relay_stats
+     SET first = first - OLD.first + NEW.first
+   WHERE peer_id = NEW.peer_id;
+END;
+`;
+
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS peer (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -140,46 +229,13 @@ CREATE TABLE IF NOT EXISTS relay_race (
   template_fees TEXT
 );
 
-CREATE TABLE IF NOT EXISTS relay_observation (
-  race_id INTEGER NOT NULL REFERENCES relay_race(id),
-  peer_id INTEGER NOT NULL REFERENCES peer(id),
-  -- Always 1, and read by nothing: the presence of the row IS the
-  -- eligibility, which is why peer_relay_stats counts rows rather than
-  -- summing this. Kept because dropping a column would rewrite a table that
-  -- holds millions of rows on a long-lived node, for no gain.
-  eligible INTEGER NOT NULL DEFAULT 1,
-  first INTEGER NOT NULL DEFAULT 0,
-  PRIMARY KEY (race_id, peer_id)
-);
--- peer_id first, but never for a query: nothing reads relay_observation by
--- peer alone, and an index that only said (peer_id) was actively harmful -
--- SQLite preferred it for recentRelayStats()'s GROUP BY and walked the entire
--- history to answer a question about the last 500 blocks. Measured on two
--- million observations: 3.7s that way, 32ms as a race_id range search.
---
--- What does need it is the foreign key. relay_observation.peer_id REFERENCES
--- peer(id), so every row DELETE FROM peer removes has to prove no observation
--- points at it, and without an index whose leftmost column is peer_id that
--- proof is a full scan of this table - per deleted peer. The daily prune drops
--- the feeler peers Core churns through by the hundred, which at two million
--- rows took 25 seconds of exclusive write lock, well past the 10s busy_timeout
--- every other process is waiting on, and growing with the history.
---
--- race_id and first ride along so the index can answer the window aggregate on
--- its own if the planner ever reaches for it again; recentRelayStats() pins
--- itself to the primary key regardless (see queries/peer-ranking.js).
-CREATE INDEX IF NOT EXISTS idx_relay_obs_peer_race ON relay_observation(peer_id, race_id, first);
+${relayObservationTable('relay_observation')}
+
 -- "The latest block" and "the last N races" go by when they came, not by the
 -- order they were written in: a race checked with Core again is written ten
 -- minutes late, and of two blocks moments apart the second can be written
 -- first (review G5, 15.11.2026).
 CREATE INDEX IF NOT EXISTS idx_relay_race_detected ON relay_race(detected_at DESC, id DESC);
--- Partial on purpose: one row per block rather than one per peer per block,
--- which is the difference between 2,208 rows and 415,490 on a node with a
--- fortnight of history. Counting the blocks that credited more than one peer
--- goes from 104 ms to 0.26 ms, which is what makes it affordable on a status
--- poll; the index itself cost 18 ms to build and 28 KB on that same node.
-CREATE INDEX IF NOT EXISTS idx_relay_obs_first ON relay_observation(race_id) WHERE first = 1;
 
 -- Running per-peer totals over relay_observation, maintained incrementally by
 -- the relay profiler as each race is recorded.
@@ -198,43 +254,7 @@ CREATE TABLE IF NOT EXISTS peer_relay_stats (
   first INTEGER NOT NULL DEFAULT 0
 );
 
--- The rollup is maintained by the database itself rather than by the writer.
--- A summary table that some code path forgets to update is worse than no
--- summary at all - it is wrong data that looks authoritative - and
--- relay_observation is written from the relay profiler and from tests. With
--- these triggers the invariant
---   peer_relay_stats == SELECT peer_id, COUNT(*), SUM(first) FROM relay_observation
--- holds by construction, in the same transaction as the row itself.
-CREATE TRIGGER IF NOT EXISTS trg_relay_observation_insert
-AFTER INSERT ON relay_observation
-BEGIN
-  INSERT INTO peer_relay_stats (peer_id, eligible, first)
-  VALUES (NEW.peer_id, 1, NEW.first)
-  ON CONFLICT(peer_id) DO UPDATE SET
-    eligible = peer_relay_stats.eligible + 1,
-    first = peer_relay_stats.first + NEW.first;
-END;
-
--- Not for a row of a block older than the relay retention (meta
--- relay_kept_from_race, queries/maintenance.js pruneOldRelayRows): those rows
--- go to save space while the lifetime counts they make up stay.
-CREATE TRIGGER IF NOT EXISTS trg_relay_observation_delete
-AFTER DELETE ON relay_observation
-WHEN OLD.race_id >= COALESCE((SELECT CAST(value AS INTEGER) FROM meta WHERE key = 'relay_kept_from_race'), 0)
-BEGIN
-  UPDATE peer_relay_stats
-     SET eligible = eligible - 1, first = first - OLD.first
-   WHERE peer_id = OLD.peer_id;
-END;
-
-CREATE TRIGGER IF NOT EXISTS trg_relay_observation_update
-AFTER UPDATE OF first ON relay_observation
-BEGIN
-  UPDATE peer_relay_stats
-     SET first = first - OLD.first + NEW.first
-   WHERE peer_id = NEW.peer_id;
-END;
-
+${RELAY_OBSERVATION_DEPENDENTS}
 CREATE TABLE IF NOT EXISTS stratum_pool (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   label TEXT NOT NULL,
@@ -432,6 +452,7 @@ function openOnce(cacheKiB) {
   // makes every connection wait up to 10s and retry instead - the timeout
   // set at the top of this function.
   db.exec(SCHEMA);
+  rebuildRelayObservation();
   addChosenColumn();
   addPairedColumn();
   addLaterColumns();
@@ -474,6 +495,58 @@ function guardDeleteTrigger() {
     db.prepare('DROP TRIGGER IF EXISTS trg_relay_observation_delete').run();
     db.exec(DELETE_TRIGGER);
   }).immediate();
+}
+
+/**
+ * relay_observation from before 14.12.2026 has a rowid: rebuilt once as
+ * WITHOUT ROWID (see relayObservationTable), in one IMMEDIATE transaction -
+ * copy, drop the old table with its indexes and triggers, rename, then build
+ * the indexes and triggers again. A failure or a kill anywhere rolls it all
+ * back, and the next start does it again.
+ *
+ * All four processes run this in open() at the same time after an update.
+ * The first to get the write lock rebuilds; the others look again once they
+ * have it and find nothing to do. On a long-lived node the rebuild can hold
+ * the lock past the 10 s busy_timeout: a process waiting for it then gets
+ * SQLITE_BUSY, which open() answers by opening again a moment later, for up
+ * to 40 attempts of up to 10 s each. Nothing measures in that time - no
+ * process is past open() - so no race is lost to it.
+ *
+ * The old pages go to the free list, not back to the disk: the file gets
+ * smaller at the next VACUUM (maybeVacuum), which the free share left
+ * behind here makes sure of.
+ */
+function hasRowidRelayObservation() {
+  const row = db.prepare(`SELECT sql FROM sqlite_schema WHERE type = 'table' AND name = 'relay_observation'`).get();
+  return !!row && !/\)\s*WITHOUT\s+ROWID\s*$/i.test(row.sql);
+}
+function rebuildRelayObservation() {
+  if (!hasRowidRelayObservation()) return;
+  logger.info('rebuilding relay_observation without rowid, once - the other processes wait for it');
+  const started = Date.now();
+  const rows = db.transaction(() => {
+    if (!hasRowidRelayObservation()) return null;
+    db.exec(`DROP TABLE IF EXISTS relay_observation_new;
+      ${relayObservationTable('relay_observation_new')}`);
+    // In key order, so the new table is written front to back.
+    const n = db.prepare(`INSERT INTO relay_observation_new (race_id, peer_id, eligible, first)
+      SELECT race_id, peer_id, eligible, first FROM relay_observation ORDER BY race_id, peer_id`).run().changes;
+    // Takes the old indexes and triggers with it. No foreign key points at
+    // relay_observation, so the drop checks nothing.
+    db.exec(`DROP TABLE relay_observation;
+      ALTER TABLE relay_observation_new RENAME TO relay_observation;
+      ${RELAY_OBSERVATION_DEPENDENTS}`);
+    return n;
+  }).immediate();
+  if (rows == null) return;
+  // The copy went through the write-ahead log, which keeps its size on disk
+  // until it is truncated: give that back now rather than carry it around.
+  try {
+    db.pragma('wal_checkpoint(TRUNCATE)');
+  } catch (err) {
+    logger.debug('could not truncate the WAL after the rebuild', { error: err.message });
+  }
+  logger.info('relay_observation rebuilt without rowid', { rows, ms: Date.now() - started });
 }
 
 // stratum_auto_pool.paired came after the first test builds (as chosen below).
