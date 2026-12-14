@@ -127,9 +127,23 @@
     const top = r && r.height && r.top <= 1 ? Math.round(r.bottom) + 8 : 8;
     jumpBar.style.setProperty("--jump-top", top + "px");
   }
+  // Only the reader's own scrolling brings the bar: a page that holds the
+  // reader's place while a card above grows (the browser's scroll anchoring,
+  // or ours in Safari 26) scrolls too, and the bar came up by itself with
+  // every new block (wackel check, 13.12.2026). A wheel, a finger, a key or
+  // a press on the scrollbar starts it; the glide after a flick goes on
+  // without input and counts while the scroll events keep coming.
+  let readerUntil = 0, pressed = false;
+  const reader = () => { readerUntil = Date.now() + 600; };
+  for (const ev of ["wheel", "touchstart", "touchmove", "keydown"]) window.addEventListener(ev, reader, { passive: true, capture: true });
+  window.addEventListener("pointerdown", () => { pressed = true; reader(); }, { passive: true, capture: true });
+  window.addEventListener("pointerup", () => { pressed = false; reader(); }, { passive: true, capture: true });
+  window.addEventListener("pointercancel", () => { pressed = false; }, { passive: true, capture: true });
   window.addEventListener("scroll", () => {
     const y = window.scrollY;
     if (Date.now() < jumpedUntil) { lastY = y; return; }
+    if (!pressed && Date.now() > readerUntil) { lastY = y; return; }
+    reader();
     const phone = window.matchMedia("(max-width: 600px)").matches;
     const up = y < lastY - 4, down = y > lastY + 4;
     // With a mouse the bar sits quietly in a corner whenever the reader is

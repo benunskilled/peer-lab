@@ -597,10 +597,13 @@
   function routeSwitch(box, view, n) {
     const sw = document.createElement("div");
     sw.className = "rt-switch";
-    for (const [v, label] of [["block", "This block"], ["median", `Typical \u00b7 last ${n}`]]) {
+    for (const [v, label] of [["block", "This block"], ["median", "Typical \u00b7 last "]]) {
       const btn = document.createElement("button");
       btn.type = "button";
       btn.textContent = label;
+      // Room for three digits: from 99 to 100 blocks the button grew 8 px and
+      // the one beside it moved (wackel check, 14.12.2026).
+      if (v === "median") btn.appendChild(document.createElement("span")).textContent = n;
       btn.className = v === view ? "on" : "";
       btn.setAttribute("aria-pressed", String(v === view));
       btn.addEventListener("click", () => setRouteView(v));
@@ -732,6 +735,22 @@
     for (let i = 1; i < journey.length; i++) seg(journey[i - 1], journey[i]);
   }
 
+  // A new block's race fills in over a second or two, pool by pool: drawn at
+  // first with the eight that had answered, the list shrank from thirteen
+  // and grew back row by row, and everything below the card went up and
+  // down with it (wackel check, 13.12.2026: 139 px). For a new block the
+  // rows of the last one are held, empty, while the others come in - a
+  // minute at most, for a pool taken out of the race since.
+  const RACE_HOLD_MS = 60_000;
+  const raceRows = { height: null, n: 0, hold: 0, since: 0 };
+  function heldRows(b, n) {
+    if (b.height !== raceRows.height) {
+      Object.assign(raceRows, { height: b.height, hold: raceRows.height == null ? 0 : raceRows.n, n: 0, since: Date.now() });
+    }
+    raceRows.n = Math.max(raceRows.n, n);
+    return Date.now() - raceRows.since < RACE_HOLD_MS ? Math.max(0, raceRows.hold - n) : 0;
+  }
+
   function renderBlockBody(b) {
     const body = $("blockBody");
     body.textContent = "";
@@ -748,7 +767,8 @@
     race.open = state.poolsOpen != null ? state.poolsOpen : n <= 4;
     race.addEventListener("toggle", () => { state.poolsOpen = race.open; });
     race.appendChild(h2);
-    if (!b.stratum || !(b.stratum.entries || []).length) {
+    const held = heldRows(b, n);
+    if (!n && !held) {
       const p = document.createElement("p");
       p.className = "note";
       p.textContent = "No race recorded for this block.";
@@ -758,7 +778,7 @@
       // Places counted in the list as it stands: the stored rank keeps the
       // number of a pool deleted since, and the list skipped it (21.11.2026).
       let place = 0;
-      for (const e of b.stratum.entries) {
+      for (const e of (b.stratum && b.stratum.entries) || []) {
         const tr = document.createElement("tr");
         const rank = document.createElement("td");
         rank.className = "num miss";
@@ -782,6 +802,13 @@
           ? "no job"
           : e.latency_ms === 0 ? "first" : "+" + window.peerLab.fmtMs(e.latency_ms);
         tr.append(rank, label, delta);
+        t.appendChild(tr);
+      }
+      for (let i = 0; i < held; i++) {
+        const tr = document.createElement("tr");
+        tr.className = "race-held";
+        tr.setAttribute("aria-hidden", "true");
+        for (let c = 0; c < 3; c++) tr.appendChild(document.createElement("td")).textContent = " ";
         t.appendChild(tr);
       }
       race.appendChild(t);

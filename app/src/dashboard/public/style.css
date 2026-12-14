@@ -1038,6 +1038,7 @@ details.card.panel > *:not(summary) { margin-top: 14px; }
 /* The range and view switches are 23px tall: a finger gets 6px more above
    and below, not beside, where the next button starts. */
 .rt-switch button { position: relative; font-variant-numeric: tabular-nums; } /* "last 99" → "last 98": the same width */
+.rt-switch button span { display: inline-block; min-width: 3ch; text-align: left; }
 .rt-switch button::after { content: ""; position: absolute; inset: -6px 0; }
 .panel .inline-form input {
   background: #0f151b;
@@ -1156,6 +1157,10 @@ details.card.panel > *:not(summary) { margin-top: 14px; }
    no hover to show the rest. */
 .panel .rotation-log-table td:last-child { white-space: normal; min-width: 12em; }
 .panel .trophy { margin-left: 4px; }
+/* Every pool keeps the trophy's room, unseen: moving to a pool with a longer
+   name it widened the Pool column by 12 px (wackel check, 14.12.2026). */
+.panel .trophy.held { visibility: hidden; }
+.panel .cards .trophy.held { display: none; }
 /* Each action cell renders a fixed two-slot layout (primary action, then
    Disconnect) with an empty placeholder - never an omitted element - for
    whichever slot doesn't apply to a given row (see actionsCell in app.js).
@@ -1722,11 +1727,23 @@ details.card.panel summary::before { margin: 0 2px 0 1px; width: 6px; height: 6p
 .fee-table th, .fee-table td { padding: 3px 0 3px 14px; text-align: right; white-space: nowrap; }
 /* Room for the widest number each column takes, so a new block's numbers do
    not shift the columns sideways (12.12.2026, iPhone: up to 25 px). */
-.fee-table th:nth-child(1) { min-width: 7ch; }
-.fee-table th:nth-child(2) { min-width: 6ch; }
-.fee-table th:nth-child(3) { min-width: 10ch; }
-.fee-table th:nth-child(4) { min-width: 5ch; }
-.fee-table th:nth-child(5), .fee-table th:nth-child(6) { min-width: 8ch; }
+/* On the number cells, in their own type: on the 11 px headings the room
+   was too small for a 13 px number, and the gain column had none (wackel
+   check 13.12.2026, iPhone: up to 28 px). As a width, not a min-width:
+   Safari gave the cell a min-width but not its column, so the cell stood out
+   past the column's line (14.12.2026). In a table a width is the least the
+   column takes; a longer number still widens it. Without the padding in it:
+   with it the room was 14 px short of the number. */
+.fee-table td { box-sizing: content-box; }
+/* The rate column as wide as its heading ("MIN FEE"): Safari drew the heading
+   6 px narrower at first and widened it a few seconds later (14.12.2026). */
+.fee-table td:nth-child(1) { width: 6.2ch; }
+.fee-table td:nth-child(2) { width: 5ch; }
+.fee-table td:nth-child(3) { width: 8ch; }
+.fee-table td:nth-child(4) { width: 5ch; }
+.fee-table td:nth-child(5), .fee-table td:nth-child(6) { width: 8ch; }
+/* The gain takes a sign and six digits ("+153,192"). */
+.fee-table td:nth-child(7) { width: 8ch; }
 .fee-table th { vertical-align: bottom; font-weight: 600; color: var(--muted); border-bottom: 1px solid var(--border); }
 .fee-table th .unit { text-transform: none; letter-spacing: 0; }
 .fee-table th:first-child, .fee-table td:first-child { padding-left: 0; }
@@ -1750,9 +1767,8 @@ details.card.panel summary::before { margin: 0 2px 0 1px; width: 6px; height: 6p
 .fee-table { container-type: inline-size; }
 @container (max-width: 260px) { .fee-table table { font-size: 12px; } .fee-table th, .fee-table td { padding-left: 8px; } .panel .fee-table th { letter-spacing: 0; } }
 /* At 320 px the box is 220 and the table took 226, the gain column cut off
-   (13.12.2026): fees up to seven digits ("1,234,567") need 9ch, not 10, and
-   the rates ("0.001") 6ch. */
-@container (max-width: 230px) { .fee-table table { font-size: 11px; } .fee-table th, .fee-table td { padding-left: 4px; } .fee-table th:nth-child(1) { min-width: 6ch; } .fee-table th:nth-child(3) { min-width: 9ch; } }
+   (13.12.2026): there the rates and the fees get a little less room. */
+@container (max-width: 230px) { .fee-table table { font-size: 11px; } .fee-table th, .fee-table td { padding-left: 4px; } .fee-table td:nth-child(3) { width: 7ch; } }
 /* The finished test's card on the narrowest phones (R-0312-03: 186 px). */
 @container (max-width: 200px) { .fee-table table { font-size: 10px; } .fee-table th, .fee-table td { padding-left: 3px; } }
 .auto-card p { margin: 6px 0 0; }
@@ -1919,8 +1935,13 @@ details.card.panel summary::before { margin: 0 2px 0 1px; width: 6px; height: 6p
   .auto-top .auto-connect { grid-column: 1 / -1; margin: 2px 0 4px; }
 }
 
-/* Past the first five, the pool table's rows wait behind "Show all". */
-.table-wrap:not(.pools-all) #pool-table tr.pool-more { display: none !important; }
+/* Past the first five, the pool table's rows wait behind "Show all". As a
+   table they are collapsed, not gone: the columns stay as wide as every
+   pool needs. During a pools test the five on top change with each block,
+   and the Pool column went from 257 to 404 px and back (wackel check,
+   13.12.2026). As cards they go. */
+.table-wrap:not(.pools-all) #pool-table tr.pool-more { visibility: collapse; }
+.table-wrap.cards:not(.pools-all) #pool-table tr.pool-more { display: none !important; }
 #pool-table-toggle { margin-top: 6px; }
 
 /* Slot Fill's log gains and loses rows every few minutes: never the line the
