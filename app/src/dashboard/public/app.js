@@ -1837,8 +1837,11 @@ function renderPoolPick() {
     if (!q) poolCountry = cc;
   }
 
+  // The own and hand-added pools race too but are not on this list: said, so
+  // the count here and the one on "Racing" do not seem to disagree.
+  const own = racing - tabCount.racing;
   document.getElementById('pool-pick-sum').textContent =
-    `${racing} of ${poolPick.max} racing · ${poolPick.pools.length} public pools`;
+    `${racing} racing${own > 0 ? ` · ${own} own` : ''} · ${poolPick.pools.length} public pools`;
   // A fresh install has nothing racing: the list is what to do first.
   if (!box.dataset.seen) {
     box.dataset.seen = '1';
