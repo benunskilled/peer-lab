@@ -712,7 +712,12 @@ async function handleHashBlock({ blockHash, detectedAtMs, t0 }) {
 function main() {
   let subscription;
   processGuard.install(logger, { onShutdown: () => subscription && subscription.stop() });
-  db.open();
+  // A small page cache, as for stratum-race (R-0612-02): once a block it
+  // writes a row per connected peer and reads their open sessions, nothing
+  // it would find in a cache ten minutes later. 4 MB rebuilds
+  // relay_observation as fast as the default 16 MB (measured on 1.5 million
+  // rows), should this be the process that does it.
+  db.open({ cacheKiB: 4096 });
   try {
     const row = db.instance.prepare(`SELECT value FROM meta WHERE key = 'last_credit'`).get();
     const c = row && JSON.parse(row.value);

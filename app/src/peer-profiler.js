@@ -490,7 +490,13 @@ async function main() {
   setInterval(flushTraffic, config.trafficFlushMs).unref?.();
   if (TX_SUPPLY) setInterval(flushTxSupply, TX_SUPPLY_FLUSH_MS).unref?.();
 
-  db.open();
+  // A small page cache, as for stratum-race (R-0612-02): the poll reads and
+  // writes the few hundred open sessions, and the daily prunes walk each range
+  // once, where a bigger cache holds nothing they read again. Measured on 1.5
+  // million relay rows: a 20,000-row prune step, Slot Fill's ranking query
+  // and the relay_observation rebuild took the same time with 4 MB as with
+  // the default 16 MB.
+  db.open({ cacheKiB: 4096 });
   logger.info('starting', { intervalMs: config.peerPollIntervalMs });
   health.start(db, 'peer-profiler', logger);
 
