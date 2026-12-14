@@ -218,6 +218,9 @@ function fitTables() {
 // The width of the last check and what it decided. The first check always
 // counts as wider, so it measures from scratch.
 const fitState = { width: -Infinity, level: 0, cards: false };
+// What was last written, kept beside the element rather than in a data-
+// attribute: a table's whole markup stood in the page twice.
+const drawnHtml = new WeakMap();
 let fitTimer = null;
 const scheduleFit = () => { clearTimeout(fitTimer); fitTimer = setTimeout(fitTables, 50); };
 // Rows re-rendered are tables again until fitTables has run: it puts the
@@ -230,8 +233,15 @@ const QUIET = '.live-dot, .stick';
 // header, which cannot change whether a table fits.
 const counts = (m) => !(m.target.closest && m.target.closest('#status'))
   && (m.type === 'childList' || (m.target.closest('main') && !m.target.closest(QUIET)));
+// The peer list's half (block card, map, peer tables) has no .table-wrap and
+// fits its own tables; its redraws every ten seconds only matter here when
+// they change the width, as a scrollbar coming or going does (review
+// 14.12.2026: each one ran this whole check).
+const OTHER_HALF = '#tables, #mapCard, #blockCard';
+const ours = (m) => !(m.target.closest && m.target.closest(OTHER_HALF));
 new MutationObserver((list) => {
-  if (list.some(counts)) fitTables();
+  const hits = list.filter(counts);
+  if (hits.some(ours) || (hits.length && document.documentElement.clientWidth !== fitState.width)) fitTables();
 }).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'open', 'hidden'] });
 // Only a change of width can change whether the tables fit. On an iPhone the
 // height changes all the time - Safari's toolbar shrinks and grows while the
@@ -1172,7 +1182,7 @@ function renderSlotBook() {
   // Drawn again only when something changed: a redraw every poll took the
   // keyboard focus off the button.
   const box2 = document.getElementById('slot-book-regions');
-  if (box2.dataset.drawn !== html) { putHtml(box2, html); box2.dataset.drawn = html; }
+  if (drawnHtml.get(box2) !== html) { putHtml(box2, html); drawnHtml.set(box2, html); }
   // The last look's word, only if it was about these very picks.
   const pk = s.status.picks;
   const same = pk && pk.regions.length === picked.length && pk.regions.every((r) => picked.includes(r));
@@ -1797,7 +1807,7 @@ const LIVE_CARDS = '#slot-fill';
 // focus off a switch and shut an open country list on iOS.
 function setHtml(id, html) {
   const el = document.getElementById(id);
-  if (el && el.dataset.drawn !== html) { putHtml(el, html); el.dataset.drawn = html; }
+  if (el && drawnHtml.get(el) !== html) { putHtml(el, html); drawnHtml.set(el, html); }
 }
 
 function renderPoolPick() {
