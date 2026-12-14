@@ -72,3 +72,50 @@ func TestAcceptsGzipSharedCases(t *testing.T) {
 		}
 	}
 }
+
+// The page's two files carry a strong tag, one for the packed and one for
+// the plain copy, and a browser that sends its tag back gets an empty 304.
+func TestStaticFilesRevalidate(t *testing.T) {
+	h := newHandler(&source{now: time.Now, fetch: mockPeers}, offDashboard())
+	get := func(path string, hdr map[string]string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest("GET", path, nil)
+		for k, v := range hdr {
+			req.Header.Set(k, v)
+		}
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		return rec
+	}
+	for _, path := range []string{"/app.js", "/world.json"} {
+		plain := get(path, nil)
+		packed := get(path, map[string]string{"Accept-Encoding": "gzip"})
+		tag, gzTag := plain.Header().Get("ETag"), packed.Header().Get("ETag")
+		if plain.Code != 200 || packed.Code != 200 || len(tag) < 10 || tag[0] != '"' || gzTag == "" || tag == gzTag {
+			t.Fatalf("%s: HTTP %d/%d, tags %q %q", path, plain.Code, packed.Code, tag, gzTag)
+		}
+		if again := get(path, nil).Header().Get("ETag"); again != tag {
+			t.Errorf("%s: tag changed between requests: %q, %q", path, tag, again)
+		}
+		for _, rec := range []*httptest.ResponseRecorder{plain, packed} {
+			if cc := rec.Header().Get("Cache-Control"); cc != "no-cache" {
+				t.Errorf("%s: Cache-Control %q", path, cc)
+			}
+		}
+
+		rec := get(path, map[string]string{"If-None-Match": tag})
+		if rec.Code != 304 || rec.Body.Len() != 0 || rec.Header().Get("ETag") != tag {
+			t.Errorf("%s plain: HTTP %d, %d bytes, tag %q", path, rec.Code, rec.Body.Len(), rec.Header().Get("ETag"))
+		}
+		rec = get(path, map[string]string{"If-None-Match": gzTag, "Accept-Encoding": "gzip"})
+		if rec.Code != 304 || rec.Body.Len() != 0 || rec.Header().Get("Content-Encoding") != "" {
+			t.Errorf("%s packed: HTTP %d, %d bytes, encoding %q", path, rec.Code, rec.Body.Len(), rec.Header().Get("Content-Encoding"))
+		}
+		// The other copy's tag, or an old one, brings the file.
+		if rec := get(path, map[string]string{"If-None-Match": tag, "Accept-Encoding": "gzip"}); rec.Code != 200 || rec.Header().Get("Content-Encoding") != "gzip" {
+			t.Errorf("%s: plain tag answered a packed request with HTTP %d", path, rec.Code)
+		}
+		if rec := get(path, map[string]string{"If-None-Match": `"0000"`}); rec.Code != 200 || rec.Body.Len() == 0 {
+			t.Errorf("%s: unknown tag answered with HTTP %d", path, rec.Code)
+		}
+	}
+}

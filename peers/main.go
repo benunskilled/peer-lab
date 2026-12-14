@@ -13,7 +13,9 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
+	"crypto/sha256"
 	"embed"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -62,6 +64,39 @@ var pageScript = func() []byte {
 	}
 	return append(js, "})();\n"...)
 }()
+
+// staticFile is one of the two files the page loads from here, with the
+// validators worked out once: the files are built in, so their bytes and
+// tags stay the same for the life of the process. The packed copy is
+// another representation of the same bytes and gets its own tag, so a
+// cache never takes one for the other.
+type staticFile struct {
+	name  string
+	body  []byte
+	tag   string
+	gzTag string
+}
+
+func newStaticFile(name string, body []byte) staticFile {
+	sum := sha256.Sum256(body)
+	h := hex.EncodeToString(sum[:12])
+	return staticFile{name: name, body: body, tag: `"` + h + `"`, gzTag: `"` + h + `-gz"`}
+}
+
+// serve answers with the file, or with 304 when the browser already holds
+// the representation it would get. no-cache: the browser keeps the file
+// but asks each time, and the tag makes that ask cost no body.
+func (f staticFile) serve(w http.ResponseWriter, r *http.Request) {
+	h := w.Header()
+	h.Set("Cache-Control", "no-cache")
+	if willGzip(r) {
+		h.Set("ETag", f.gzTag)
+	} else {
+		h.Set("ETag", f.tag)
+	}
+	// ServeContent compares If-None-Match (and If-Range) with this ETag.
+	http.ServeContent(w, r, f.name, time.Time{}, bytes.NewReader(f.body))
+}
 
 type config struct {
 	port    string
@@ -322,8 +357,11 @@ func (s *source) get(ctx context.Context) snapshot {
 // ---- HTTP -------------------------------------------------------------------
 
 func newHandler(src *source, dash *dashboardClient) http.Handler {
-	static, _ := fs.Sub(webFS, "web")
-	files := http.FileServer(http.FS(static))
+	worldJSON, err := webFS.ReadFile("web/world.json")
+	if err != nil {
+		panic(err)
+	}
+	script, world := newStaticFile("app.js", pageScript), newStaticFile("world.json", worldJSON)
 	mux := http.NewServeMux()
 
 	mux.HandleFunc("GET /api/health", func(w http.ResponseWriter, r *http.Request) {
@@ -424,14 +462,8 @@ func newHandler(src *source, dash *dashboardClient) http.Handler {
 	// directory listing. no-cache for both, world.json included: it changes
 	// between releases, and a day-long cache kept showing the old map after
 	// an update.
-	mux.HandleFunc("GET /app.js", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Cache-Control", "no-cache")
-		http.ServeContent(w, r, "app.js", time.Time{}, bytes.NewReader(pageScript))
-	})
-	mux.HandleFunc("GET /world.json", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Cache-Control", "no-cache")
-		files.ServeHTTP(w, r)
-	})
+	mux.HandleFunc("GET /app.js", script.serve)
+	mux.HandleFunc("GET /world.json", world.serve)
 
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
@@ -454,7 +486,7 @@ func newHandler(src *source, dash *dashboardClient) http.Handler {
 func gzipped(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Add("Vary", "Accept-Encoding")
-		if r.Method != http.MethodGet || r.Header.Get("Range") != "" || !acceptsGzip(r.Header.Get("Accept-Encoding")) {
+		if !willGzip(r) {
 			next.ServeHTTP(w, r)
 			return
 		}
@@ -464,6 +496,12 @@ func gzipped(next http.Handler) http.Handler {
 			g.gz.Close()
 		}
 	})
+}
+
+// willGzip tells whether gzipped packs the answer to r (if it is text):
+// the static files pick their ETag by it.
+func willGzip(r *http.Request) bool {
+	return r.Method == http.MethodGet && r.Header.Get("Range") == "" && acceptsGzip(r.Header.Get("Accept-Encoding"))
 }
 
 // gzipWriter decides on the status and type the handler set: only a 200 with

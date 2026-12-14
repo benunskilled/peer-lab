@@ -47,6 +47,33 @@ test('the peers service stays same-origin, read-only, and never receives credent
   assert.equal((await fetch(base + '/peers/api/peers')).status, 502);
 });
 
+test('a browser revalidating the map or script gets the service\'s 304 through the proxy', async (t) => {
+  let seen;
+  const upstream = http.createServer((req, res) => {
+    seen = req.headers['if-none-match'];
+    if (seen === '"abc-gz"') { res.writeHead(304, { ETag: '"abc-gz"', 'Cache-Control': 'no-cache' }); return res.end(); }
+    res.writeHead(200, { ETag: '"abc-gz"', 'Cache-Control': 'no-cache', 'Content-Type': 'application/json' });
+    res.end('{}');
+  });
+  await new Promise(r => upstream.listen(0, '127.0.0.1', r));
+  const front = http.createServer((req, res) => proxyPeers(req, res, new URL(req.url, 'http://x'), `http://127.0.0.1:${upstream.address().port}`));
+  await new Promise(r => front.listen(0, '127.0.0.1', r));
+  t.after(() => { front.close(); upstream.close(); });
+  const url = `http://127.0.0.1:${front.address().port}/peers/world.json`;
+  const first = await fetch(url);
+  assert.equal(first.status, 200);
+  assert.equal(first.headers.get('etag'), '"abc-gz"');
+  await first.text();
+  const again = await new Promise((resolve, reject) => {
+    http.get(url, { headers: { 'If-None-Match': '"abc-gz"' } }, resolve).on('error', reject);
+  });
+  assert.equal(seen, '"abc-gz"');
+  assert.equal(again.statusCode, 304);
+  assert.equal(again.headers.etag, '"abc-gz"');
+  assert.equal(again.headers['cache-control'], 'no-cache');
+  again.resume();
+});
+
 test('the proxy sends the app\'s token to the peers service, never the browser\'s (R-0512-04)', async () => {
   const http = require('node:http');
   const { proxyPeers } = require('../src/lib/peers-proxy');
