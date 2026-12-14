@@ -436,6 +436,7 @@ function openOnce(cacheKiB) {
   addPairedColumn();
   addLaterColumns();
   guardDeleteTrigger();
+  moveEuCkpool();
   // Which Bitcoin network this file belongs to (config resolveSqlitePath).
   db.prepare(`INSERT OR IGNORE INTO meta (key, value) VALUES ('network', ?)`).run(config.bitcoin.network);
   // The UTC day the sync count began (lib/sync-help.js): "since 11 Dec 2026".
@@ -500,6 +501,9 @@ function addLaterColumns() {
   addColumn('relay_race', 'template_fees', 'TEXT');
   // The node's blockmintxfee when the template was built, sat/vB (03.12.2026).
   addColumn('relay_race', 'template_minfee', 'REAL');
+  // The same template's fees about five minutes on, as a block found then
+  // would carry them (review 13.12.2026; relay-profiler readMidFees).
+  addColumn('relay_race', 'template_fees_mid', 'TEXT');
   // How many peers were connected at the block, kept when its per-peer rows
   // age out (relay retention, 03.12.2026).
   addColumn('relay_race', 'peers_n', 'INTEGER');
@@ -513,6 +517,10 @@ function addLaterColumns() {
   addColumn('stratum_auto_pool', 'final_firsts', 'INTEGER');
   addColumn('stratum_auto_pool', 'final_blocks', 'INTEGER');
   addColumn('stratum_auto_pool', 'final_reports', 'INTEGER');
+  // "empty job first", saved with the pool's 10 test blocks (review R-1212-05
+  // #8): read later from every race of the run, it took in warm-up jobs and
+  // blocks outside its sample, and aged out with them.
+  addColumn('stratum_auto_pool', 'empty_first', 'INTEGER');
   // Who brings transactions (tx-supply.js, 05.12.2026): in how many polls of
   // the session Core's last_transaction moved, out of how many, the last one
   // (unix seconds) and the bytes of tx, inv and getdata the peer sent.
@@ -526,6 +534,39 @@ function addLaterColumns() {
   // The blockmintxfee advice reads the latest blocks with fees (fee-advice.js):
   // without this, every block of a long history before them is walked first.
   db.exec(`CREATE INDEX IF NOT EXISTS idx_relay_race_fees ON relay_race(id) WHERE template_fees IS NOT NULL`);
+}
+
+// CKPool's EU name eusolo.ckpool.org leads to its new French server since
+// about 12.12.2026 and left the list in 1.5.0 for frsolo (France) and desolo
+// (Germany). A ticked eusolo is unticked - its numbers kept, mostly from
+// Germany - and the French server ticked in its place, so the two are not
+// mixed and the same server never races twice. Not while a pools test runs:
+// its pools stay as they are until it ends, and the next open moves it. A
+// test that ends puts back the pools from before it, eusolo too: the next
+// open moves it again, and the two are never ticked at once.
+const EU_CKPOOL = { host: 'eusolo.ckpool.org', port: 3333 };
+const FR_CKPOOL = { label: 'CKPool Solo France', host: 'frsolo.ckpool.org', port: 3333 };
+function moveEuCkpool() {
+  db.transaction(() => {
+    const eu = db.prepare(`SELECT id, enabled FROM stratum_pool WHERE lower(host) = ? AND port = ? AND chosen = 1`).get(EU_CKPOOL.host, EU_CKPOOL.port);
+    if (!eu) return;
+    // The pools test's state (stratum-auto.js readState).
+    const run = db.prepare(`SELECT value FROM meta WHERE key = 'stratum_auto'`).get();
+    try {
+      if (run && JSON.parse(run.value).state === 'running') return;
+    } catch {
+      // unreadable: the test reads it as off too
+    }
+    db.prepare(`UPDATE stratum_pool SET chosen = 0, enabled = 0 WHERE id = ?`).run(eu.id);
+    const fr = db.prepare(`SELECT id FROM stratum_pool WHERE lower(host) = ? AND port = ?`).get(FR_CKPOOL.host, FR_CKPOOL.port);
+    if (fr) {
+      db.prepare(`UPDATE stratum_pool SET chosen = 1, enabled = MAX(enabled, ?), label = ? WHERE id = ?`).run(eu.enabled, FR_CKPOOL.label, fr.id);
+    } else {
+      db.prepare(`INSERT INTO stratum_pool (label, host, port, enabled, is_default, created_at) VALUES (?, ?, ?, ?, 1, ?)`)
+        .run(FR_CKPOOL.label, FR_CKPOOL.host, FR_CKPOOL.port, eu.enabled, Date.now());
+    }
+    logger.info('EU CKPool moved to its French server', { paused: !eu.enabled });
+  }).immediate();
 }
 
 // stratum_pool.chosen came with 1.1.0; a database from 1.0 gets it here.

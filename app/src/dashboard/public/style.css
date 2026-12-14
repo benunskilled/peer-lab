@@ -96,7 +96,6 @@ body {
 .rt-dot.peer.inbound { background: var(--inbound); }
 .rt-dot.peer.outbound { background: var(--outbound); }
 .rt-dot.own { background: var(--accent); box-shadow: 0 0 0 4px rgba(247, 147, 26, .22); }
-.rt-dot.tpl { width: 8px; height: 8px; top: 28px; margin-left: -6px; background: var(--panel); border: 2px solid var(--text); }
 .rt-lab.peer.plain b { font-family: inherit; font-size: 14px; }
 .rt-switch { display: inline-flex; gap: 2px; margin: 0 0 10px; padding: 2px; border: 1px solid var(--border); border-radius: 999px; }
 .rt-switch button {
@@ -140,7 +139,6 @@ body {
 .rt-v li.pool::before, .rt-v li.win::before { background: var(--panel); border: 2px solid var(--text); }
 .rt-v li.pool::before { border-color: var(--accent); }
 .rt-v li.pool b, .rt-v li.own b { color: var(--accent); }
-.rt-v li.tpl::before { left: 4px; top: 8px; width: 8px; height: 8px; border-radius: 2px; background: var(--panel); border: 2px solid var(--text); }
 .rt-v li.peer::before { background: var(--muted); }
 .rt-v li.peer.manual::before { background: var(--manual); }
 .rt-v li.peer.inbound::before { background: var(--inbound); }
@@ -376,6 +374,8 @@ th button:focus-visible, summary:focus-visible { outline: 2px solid var(--accent
 .group-card > .more {
   all: unset; cursor: pointer; display: inline-block; margin: 10px 20px 8px; color: var(--muted); font-size: 13px;
   text-decoration: underline; text-underline-offset: 3px;
+  /* "Show all 401" → "399": the same width (12.12.2026, nothing moves sideways). */
+  font-variant-numeric: tabular-nums;
 }
 .group-card > .more:hover { color: var(--text); }
 .group-card > .more:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 2px; }
@@ -483,7 +483,9 @@ table.peers.aligned { table-layout: fixed; }
    (Manual). Folded, the count alone stands beside the name. */
 .group-card:not(.folded) .group-head > .kinds.chips:not(.head-count) { flex-basis: 100%; }
 .chips .chip { font-size: 12px; color: var(--muted); background: var(--panel-2); border: 1px solid var(--border); border-radius: 999px; padding: 2px 9px; line-height: 1.5; }
-.chips .chip i { font-style: normal; color: var(--text); font-weight: 600; margin-right: 3px; }
+/* Same-width digits and room for two (11.12.2026): a count going 9 -> 10
+   moved every chip after it sideways, many times an hour. */
+.chips .chip i { font-style: normal; color: var(--text); font-weight: 600; margin-right: 3px; font-variant-numeric: tabular-nums; display: inline-block; min-width: 2ch; text-align: center; }
 .kinds.chips .kind-pick { cursor: pointer; font: inherit; font-size: 12px; }
 .kinds.chips .kind-pick:hover { color: var(--text); border-color: #33475b; }
 .kinds.chips .kind-pick.on { color: var(--text); border-color: var(--accent); }
@@ -1035,7 +1037,8 @@ details.card.panel > *:not(summary) { margin-top: 14px; }
 .panel .rt-switch button.on { background: #2c3b4a; color: var(--text); }
 /* The range and view switches are 23px tall: a finger gets 6px more above
    and below, not beside, where the next button starts. */
-.rt-switch button { position: relative; }
+.rt-switch button { position: relative; font-variant-numeric: tabular-nums; } /* "last 99" → "last 98": the same width */
+.rt-switch button span { display: inline-block; min-width: 3ch; text-align: left; }
 .rt-switch button::after { content: ""; position: absolute; inset: -6px 0; }
 .panel .inline-form input {
   background: #0f151b;
@@ -1154,6 +1157,10 @@ details.card.panel > *:not(summary) { margin-top: 14px; }
    no hover to show the rest. */
 .panel .rotation-log-table td:last-child { white-space: normal; min-width: 12em; }
 .panel .trophy { margin-left: 4px; }
+/* Every pool keeps the trophy's room, unseen: moving to a pool with a longer
+   name it widened the Pool column by 12 px (wackel check, 14.12.2026). */
+.panel .trophy.held { visibility: hidden; }
+.panel .cards .trophy.held { display: none; }
 /* Each action cell renders a fixed two-slot layout (primary action, then
    Disconnect) with an empty placeholder - never an omitted element - for
    whichever slot doesn't apply to a given row (see actionsCell in app.js).
@@ -1339,8 +1346,10 @@ details.card.panel > *:not(summary) { margin-top: 14px; }
 .panel .traffic-totals .hint { grid-column: 1 / -1; }
 /* An amount and its unit stay together: "GB" alone on a line read as a typo. */
 .panel .traffic-totals .v span { white-space: nowrap; display: inline-block; }
-.panel .traffic-helped { margin: 0 0 8px; }
-.panel .traffic-helped:empty { display: none; }
+.net-card { padding: 16px 20px; }
+.net-card h2 { margin: 0 0 8px; font-size: 15px; }
+.net-card p { margin: 4px 0 0; color: var(--muted); }
+.net-card .net-hb { border-bottom: 1px dotted currentColor; cursor: help; }
 .panel .traffic-chart { margin-bottom: 10px; }
 .panel .traffic-chart svg { display: block; width: 100%; height: auto; }
 .panel .traffic-chart .sent { fill: url(#traffic-sent); }
@@ -1716,6 +1725,25 @@ details.card.panel summary::before { margin: 0 2px 0 1px; width: 6px; height: 6p
 .fee-table { overflow-x: auto; margin-top: 6px; }
 .fee-table table { width: auto; border-collapse: collapse; font-variant-numeric: tabular-nums; }
 .fee-table th, .fee-table td { padding: 3px 0 3px 14px; text-align: right; white-space: nowrap; }
+/* Room for the widest number each column takes, so a new block's numbers do
+   not shift the columns sideways (12.12.2026, iPhone: up to 25 px). */
+/* On the number cells, in their own type: on the 11 px headings the room
+   was too small for a 13 px number, and the gain column had none (wackel
+   check 13.12.2026, iPhone: up to 28 px). As a width, not a min-width:
+   Safari gave the cell a min-width but not its column, so the cell stood out
+   past the column's line (14.12.2026). In a table a width is the least the
+   column takes; a longer number still widens it. Without the padding in it:
+   with it the room was 14 px short of the number. */
+.fee-table td { box-sizing: content-box; }
+/* The rate column as wide as its heading ("MIN FEE"): Safari drew the heading
+   6 px narrower at first and widened it a few seconds later (14.12.2026). */
+.fee-table td:nth-child(1) { width: 6.2ch; }
+.fee-table td:nth-child(2) { width: 5ch; }
+.fee-table td:nth-child(3) { width: 8ch; }
+.fee-table td:nth-child(4) { width: 5ch; }
+.fee-table td:nth-child(5), .fee-table td:nth-child(6) { width: 8ch; }
+/* The gain takes a sign and six digits ("+153,192"). */
+.fee-table td:nth-child(7) { width: 8ch; }
 .fee-table th { vertical-align: bottom; font-weight: 600; color: var(--muted); border-bottom: 1px solid var(--border); }
 .fee-table th .unit { text-transform: none; letter-spacing: 0; }
 .fee-table th:first-child, .fee-table td:first-child { padding-left: 0; }
@@ -1738,11 +1766,16 @@ details.card.panel summary::before { margin: 0 2px 0 1px; width: 6px; height: 6p
    narrowest phones the table gets smaller, never a sideways scroll. */
 .fee-table { container-type: inline-size; }
 @container (max-width: 260px) { .fee-table table { font-size: 12px; } .fee-table th, .fee-table td { padding-left: 8px; } .panel .fee-table th { letter-spacing: 0; } }
-@container (max-width: 230px) { .fee-table table { font-size: 11px; } .fee-table th, .fee-table td { padding-left: 5px; } }
+/* At 320 px the box is 220 and the table took 226, the gain column cut off
+   (13.12.2026): there the rates and the fees get a little less room. */
+@container (max-width: 230px) { .fee-table table { font-size: 11px; } .fee-table th, .fee-table td { padding-left: 4px; } .fee-table td:nth-child(3) { width: 8ch; } }
 /* The finished test's card on the narrowest phones (R-0312-03: 186 px). */
 @container (max-width: 200px) { .fee-table table { font-size: 10px; } .fee-table th, .fee-table td { padding-left: 3px; } }
 .auto-card p { margin: 6px 0 0; }
 .auto-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; font-size: 13px; }
+/* On a phone "finished … ago" has a line of its own, always: it wrapped
+   there or not as the time grew, and the card below moved 23 px (12.12.2026). */
+@media (max-width: 640px) { .auto-head > .hint { flex-basis: 100%; } }
 .auto-card progress { display: block; width: 100%; height: 6px; margin: 8px 0 0; border: 0; border-radius: 3px;
   background: var(--border); appearance: none; -webkit-appearance: none; overflow: hidden; }
 .auto-card progress::-webkit-progress-bar { background: var(--border); border-radius: 3px; }
@@ -1792,15 +1825,15 @@ details.card.panel summary::before { margin: 0 2px 0 1px; width: 6px; height: 6p
 .auto-rank tr.ar-row td { vertical-align: middle; }
 .auto-rank .c-addr { width: 1%; }
 .auto-rank tr.ar-detail .ar-addr { display: none; }
-.auto-rank tr.ar-row:not(.ar-more) { cursor: default; }
-.auto-rank tr.ar-row:not(.ar-more) .c-chev span { visibility: hidden; }
+.auto-rank tr.ar-row:not(.ar-open) { cursor: default; }
+.auto-rank tr.ar-row:not(.ar-open) .c-chev span { visibility: hidden; }
 /* Narrower than 1100 px the address goes back into the fold, and every row
    opens (07.12.2026). */
 @container (max-width: 1100px) {
   .auto-rank .c-addr { display: none; }
   .auto-rank tr.ar-detail .ar-addr { display: block; }
-  .auto-rank tr.ar-row:not(.ar-more) { cursor: pointer; }
-  .auto-rank tr.ar-row:not(.ar-more) .c-chev span { visibility: visible; }
+  .auto-rank tr.ar-row:not(.ar-open) { cursor: pointer; }
+  .auto-rank tr.ar-row:not(.ar-open) .c-chev span { visibility: visible; }
 }
 .auto-rank tr.pool-off td { color: var(--muted); }
 /* A phone or a narrow card (03.12.2026): the table fits instead of
@@ -1902,6 +1935,16 @@ details.card.panel summary::before { margin: 0 2px 0 1px; width: 6px; height: 6p
   .auto-top .auto-connect { grid-column: 1 / -1; margin: 2px 0 4px; }
 }
 
-/* Past the first five, the pool table's rows wait behind "Show all". */
-.table-wrap:not(.pools-all) #pool-table tr.pool-more { display: none !important; }
+/* Past the first five, the pool table's rows wait behind "Show all". As a
+   table they are collapsed, not gone: the columns stay as wide as every
+   pool needs. During a pools test the five on top change with each block,
+   and the Pool column went from 257 to 404 px and back (wackel check,
+   13.12.2026). As cards they go. */
+.table-wrap:not(.pools-all) #pool-table tr.pool-more { visibility: collapse; }
+.table-wrap.cards:not(.pools-all) #pool-table tr.pool-more { display: none !important; }
 #pool-table-toggle { margin-top: 6px; }
+
+/* Slot Fill's log gains and loses rows every few minutes: never the line the
+   browser holds still while it changes, or the card below moves with it
+   (11.12.2026). The next card is held instead (app.js LIVE_CARDS). */
+#slot-fill { overflow-anchor: none; }

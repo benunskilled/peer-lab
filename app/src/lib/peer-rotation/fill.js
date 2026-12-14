@@ -286,10 +286,15 @@ function otherChain(session, chain) {
 // signs count, as before.
 function verdictsByKey(kinds) {
   const out = new Map();
-  if (kinds) for (const [addr, m] of kinds) out.set(keyOf(addr), m);
+  // A stale list (Core did not answer the peers service) is not acted on.
+  if (kinds && !kinds.stale) for (const [addr, m] of kinds) out.set(keyOf(addr), m);
   return out;
 }
 const listSaysDisguised = (m) => Boolean(m) && m.kind === 'Disguised';
+// The verdict is about this very session: the same connection time as Core's
+// session now (review R-1212-05 #3) - a peer back on the same address after a
+// reconnect is a new session, judged afresh. A verdict without one counts.
+const sameSession = (m, session) => !m || m.conntime == null || !session || session.conntime == null || m.conntime === session.conntime;
 // The log line for a Disguised peer: the peer list's reason when it gave one
 // ("claims Bitcoin Core 27.1, but it lacks NETWORK_LIMITED, ..."), so the log
 // shows what gave it away (16.11.2026), else the general line.
@@ -353,7 +358,7 @@ async function settleOne(trial, peers, chain, now, force, verdictOf = () => null
   // header height that otherChain() keeps (review, 15.11.2026).
   const listed = verdictOf(session);
   const byRule = disguised(session, peers);
-  const fake = byRule || listSaysDisguised(listed);
+  const fake = byRule || (listSaysDisguised(listed) && sameSession(listed, session));
   const fork = fake ? null : otherChain(session, chain);
   if (!fake && !fork && works(session, chain, trial.tip)) {
     dropTrial(trial.address);
@@ -417,7 +422,7 @@ async function dropUnmasked(kinds, peers, stillOn = () => true, now = Date.now()
   for (const { address } of rows) {
     if (onTrial.has(keyOf(address)) || !manualSession(peers, address)) continue;
     const listed = verdicts.get(keyOf(address));
-    if (!listSaysDisguised(listed)) continue;
+    if (!listSaysDisguised(listed) || !sameSession(listed, manualSession(peers, address))) continue;
     // Each removal waits for Core: switched off, locked or removed by hand
     // meanwhile, the rest is left alone (as retire.js does).
     if (!stillOn() || !still.get(address, ADDED_LABEL)) break;

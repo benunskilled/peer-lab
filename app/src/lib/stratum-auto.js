@@ -280,6 +280,20 @@ function statsOn(poolId, races) {
 // A pool's test blocks: the first 10 after it joined (and the grace).
 const chancesOf = (entry, races) => races.filter((r) => r.at > entry.joined_at + GRACE_MS).slice(0, SCREEN_BLOCKS);
 
+// Whether these chances may still change: Core announced a block among them
+// that no pool raced, and it is too young to count yet (UNRACED_AFTER_MS).
+// Taken now, a later block would stand in its place - 8 of 10 answered where
+// the first ten blocks held 7 (review R-1212-05 #7). Waited for instead; at
+// most until the last of them is UNRACED_AFTER_MS old.
+function unsettled(blocks, after, now) {
+  if (!blocks.length) return false;
+  const last = blocks[blocks.length - 1];
+  if (now - last.at >= UNRACED_AFTER_MS) return false;
+  const announced = db.instance.prepare('SELECT COUNT(*) AS n FROM relay_race WHERE detected_at > ? AND detected_at <= ?')
+    .get(after, last.core).n;
+  return announced > blocks.filter((r) => r.core > after && r.core <= last.core).length;
+}
+
 /**
  * "vs yours", block by block (R-2911-01): on each block where both have a
  * sent a job, how much later than the local pool this pool's job came. Two
@@ -514,10 +528,15 @@ function emptyFirstIds(s) {
   const preEmpty = new Set(s.preEmpty || []);
   const pre = new Set();
   const out = new Set();
-  for (const r of db.instance.prepare(`SELECT host, port, pool_id AS id FROM stratum_auto_pool WHERE pool_id IS NOT NULL`).all()) {
+  for (const r of db.instance.prepare(`SELECT host, port, pool_id AS id, empty_first AS e FROM stratum_auto_pool WHERE pool_id IS NOT NULL`).all()) {
     const k = key(r.host, r.port);
     if (preTested.has(k)) pre.add(r.id);
     if (preEmpty.has(k)) out.add(r.id);
+    // Saved with its 10 test blocks: decided on exactly those (review R-1212-05 #8).
+    if (r.e != null && !preTested.has(k)) {
+      pre.add(r.id);
+      if (r.e === 1) out.add(r.id);
+    }
   }
   for (const { id } of db.instance.prepare(`SELECT pool_id AS id FROM stratum_observation
       WHERE race_id IN (SELECT id FROM stratum_race WHERE created_at >= ? AND created_at <= ?) GROUP BY pool_id
@@ -639,7 +658,18 @@ function stop({ use = false, run = null, noEmpty = false } = {}) {
 function fill(now, places) {
   const probes = db.instance.prepare(`SELECT COUNT(*) AS n FROM stratum_auto_pool WHERE status = 'probe'`).get().n;
   if (probes >= places) return 0;
-  const next = db.instance.prepare(`SELECT host, port FROM stratum_auto_pool WHERE status = 'queued' ORDER BY pos LIMIT ?`).all(places - probes);
+  // A group runs to its end before the next joins: topped up on the next
+  // tick, its pools would end at different blocks and the last could again
+  // race alone (review of #4).
+  if (probes) return 0;
+  // A new group, when the last one is done: the queue in groups of even size.
+  // 76 shared pools in groups of 15 left one to race alone at the end - first
+  // on every block, 0 ms behind itself, into the final (review R-1212-05 #4).
+  // Six groups of 12 or 13 instead.
+  let free = places;
+  const queued = db.instance.prepare(`SELECT COUNT(*) AS n FROM stratum_auto_pool WHERE status = 'queued'`).get().n;
+  if (queued > 0) free = Math.min(free, Math.ceil(queued / Math.ceil(queued / places)));
+  const next = db.instance.prepare(`SELECT host, port FROM stratum_auto_pool WHERE status = 'queued' ORDER BY pos LIMIT ?`).all(free);
   for (const q of next) {
     const entry = catalog.find(q.host, q.port);
     let id = null;
@@ -719,6 +749,7 @@ const finalBehind = behindFirstOn;
 function endFinal(s, finalists, now) {
   const blocks = finalBlocks(s, now);
   if (blocks.length < FINAL_BLOCKS && finalists.length) return false;
+  if (finalists.length && unsettled(blocks, s.finalAt + GRACE_MS, now)) return false;
   const set = db.instance.prepare(`UPDATE stratum_auto_pool SET status = 'done', final_ms = ?, final_firsts = ?, final_blocks = ?, final_reports = ?
     WHERE host = ? AND port = ?`);
   const answered = (id) => blocks.filter((r) => r.ms.get(id) != null).length;
@@ -754,13 +785,14 @@ function step(now = Date.now()) {
     for (const p of probes) {
       const mine = chancesOf(p, races);
       if (mine.length < SCREEN_BLOCKS) continue;
+      if (unsettled(mine, p.joined_at + GRACE_MS, now)) continue;
       // Its numbers are saved once, from its 10 blocks.
       const st = statsOn(p.pool_id, mine);
       const v = vsOwnOn(p.pool_id, s.ownId, mine);
       db.instance.prepare(`UPDATE stratum_auto_pool SET status = 'done', ended_at = ?, blocks = ?, misses = ?, reports = ?,
-        score_ms = ?, vs_own_ms = ?, paired = ?, first_ms = ?, firsts = ? WHERE host = ? AND port = ?`)
+        score_ms = ?, vs_own_ms = ?, paired = ?, first_ms = ?, firsts = ?, empty_first = ? WHERE host = ? AND port = ?`)
         .run(now, st.blocks, st.misses, st.reports, st.scoreMs, v.vsOwnMs, v.paired,
-          behindFirstOn(p.pool_id, mine), firstsOn(p.pool_id, mine), p.host, p.port);
+          behindFirstOn(p.pool_id, mine), firstsOn(p.pool_id, mine), emptyOn(p.pool_id, mine) ? 1 : 0, p.host, p.port);
       db.instance.prepare('UPDATE stratum_pool SET chosen = 0, enabled = 0 WHERE id = ?').run(p.pool_id);
       changed = true;
     }

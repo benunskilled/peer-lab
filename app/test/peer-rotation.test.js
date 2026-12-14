@@ -151,11 +151,7 @@ function seedLivePeer({
   first = 0,
   trusted = false,
   kept = false,
-  // When this peer entered the manual set. The default is deliberately old:
-  // the new-slot-holder grace is measured from this, so a peer created "now"
-  // is inside its grace and cannot be displaced - which is the point of the
-  // grace, and would otherwise silently neuter every displacement test below.
-  // Tests about the grace itself pass justPromoted: true.
+  // When this peer entered the manual set: long ago, or (justPromoted) just now.
   justPromoted = false,
   // Core picked it as one of its three high-bandwidth compact-block peers.
   hb = false,
@@ -445,7 +441,7 @@ test('typing in a peer when the slots are full never displaces a protected one',
   const b = seedLivePeer({ connectionType: 'manual', trusted: true, kept: true, eligible: 144, first: 2 });
   const result = await peerSync.addTrustedPeer('198.51.100.210:8333', 'typed', { evictToFit: true, kept: true });
   assert.equal(result.ok, false);
-  assert.match(result.error, /protected/);
+  assert.match(result.error, /slots are locked - release one with its padlock first/);
   const rows = db.instance.prepare('SELECT address FROM trusted_peer ORDER BY address').all().map((r) => r.address);
   assert.deepEqual(rows, [a, b].sort());
 });
@@ -458,6 +454,17 @@ test('typing in a peer displaces the weakest unprotected one, even when a protec
   assert.equal(result.evicted.address, free);
   const rows = db.instance.prepare('SELECT address FROM trusted_peer').all().map((r) => r.address);
   assert.ok(rows.includes(keptWeak) && !rows.includes(free));
+});
+
+// 11.12.2026: with Slot Fill busy, all eight slots had just been filled, and an
+// address typed in was refused with no padlock anywhere (a new-slot grace held
+// them; it is gone - only the padlock protects).
+test('typing in a peer displaces one Slot Fill has just added', async () => {
+  seedLivePeer({ connectionType: 'manual', trusted: true, kept: true, eligible: 144, first: 1 });
+  const fresh = seedLivePeer({ connectionType: 'manual', trusted: true, eligible: 144, first: 40, justPromoted: true });
+  const result = await peerSync.addTrustedPeer('198.51.100.214:8333', 'typed', { evictToFit: true, kept: true });
+  assert.equal(result.ok, true);
+  assert.equal(result.evicted.address, fresh);
 });
 
 test('a peer without any record can be displaced by hand', async () => {
@@ -2131,6 +2138,22 @@ test('slot fill: a peer it added and the list later calls Disguised goes; locked
   assert.equal(logRows().find((r) => r.address === added).action, 'rejected');
   assert.deepEqual(await fill.dropUnmasked(new Map(), peers), [], 'no word from the peer list, nothing done');
   for (const a of [locked, byHand, fine]) db.instance.prepare('DELETE FROM trusted_peer WHERE address = ?').run(a);
+});
+
+test('slot fill: a verdict about an earlier session, or from a stale list, removes nothing (review R-1212-05 #3)', async () => {
+  const insert = db.instance.prepare('INSERT INTO trusted_peer (address, label, kept, created_at) VALUES (?, ?, ?, ?)');
+  const back = '198.18.7.40:8333';
+  insert.run(back, 'slot fill: Asia', 0, Date.now());
+  const session = { ...manualSession(back), conntime: 2000 };
+  // Judged on the session before the reconnect (conntime 1000): not this one.
+  assert.deepEqual(await fill.dropUnmasked(new Map([[back, { kind: 'Disguised', conntime: 1000 }]]), [session]), []);
+  // The peers service kept its last good list while Core did not answer.
+  const stale = new Map([[back, { kind: 'Disguised', conntime: 2000 }]]);
+  stale.stale = true;
+  assert.deepEqual(await fill.dropUnmasked(stale, [session]), []);
+  assert.ok(isManual(back));
+  // About this very session: it goes.
+  assert.deepEqual(await fill.dropUnmasked(new Map([[back, { kind: 'Disguised', conntime: 2000 }]]), [session]), [back]);
 });
 
 test('slot fill: switched off, its log stays, and what it holds against', () => {

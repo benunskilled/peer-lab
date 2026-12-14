@@ -29,6 +29,7 @@ const { stratumRanking, deletePool } = require('./stratum');
 const { latestBlock, blockDetail, routeMedian, reconstructionLast, deliveredEver, attributionHealth } = require('./blocks');
 const { pruneOldData, pruneNeverFirstPeers, pruneOldRelayRows } = require('./maintenance');
 const { trafficDays } = require('./traffic');
+const { networkHelp } = require('./network');
 
 module.exports = {
   peerRanking,
@@ -48,4 +49,5 @@ module.exports = {
   pruneNeverFirstPeers,
   pruneOldRelayRows,
   trafficDays,
+  networkHelp,
 };

@@ -171,14 +171,25 @@
    "source": "https://whitepool.tech/mining"
   },
   {
-   "name": "EU CKPool",
-   "host": "eusolo.ckpool.org",
+   "name": "CKPool Solo Germany",
+   "host": "desolo.ckpool.org",
    "port": 3333,
    "country": "DE",
    "region": "Hesse",
    "kind": "solo",
    "source": "https://solo.ckpool.org/",
-   "since": "1.0.0",
+   "since": "1.5.0",
+   "sv2": "https://solo.ckpool.org/"
+  },
+  {
+   "name": "CKPool Solo France",
+   "host": "frsolo.ckpool.org",
+   "port": 3333,
+   "country": "FR",
+   "region": "Hauts-de-France",
+   "kind": "solo",
+   "source": "https://solo.ckpool.org/",
+   "since": "1.5.0",
    "sv2": "https://solo.ckpool.org/"
   },
   {

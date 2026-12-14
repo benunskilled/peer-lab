@@ -1,9 +1,10 @@
 'use strict';
 
 // getblocktemplate builds a whole block in Core - real CPU on a Raspberry Pi,
-// at the moment a new block has just arrived. Its timing only means something
-// beside Stratum Race with a pool app of this Umbrel in it, so otherwise it is
-// not asked for at all.
+// at the moment a new block has just arrived. Its size and fees only mean
+// something beside Stratum Race with a pool app of this Umbrel in it, so
+// otherwise it is not asked for at all - and then only once that pool has its
+// job, never at the same moment (12.12.2026).
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -80,7 +81,7 @@ test('with Stratum Race off, no block template is requested', async () => {
   await settle();
   assert.equal(templateCalls, 0);
   const row = db.instance.prepare('SELECT template_ms AS ms FROM relay_race WHERE block_hash = ?').get(block(1).blockHash);
-  assert.equal(row.ms, null, 'and the block is still recorded, just without a template time');
+  assert.ok(row, 'and the block is still recorded');
 });
 
 test('with Stratum Race on but only remote pools, no block template is requested', async () => {
@@ -93,13 +94,16 @@ test('with Stratum Race on but only remote pools, no block template is requested
   assert.equal(templateCalls, 0);
 });
 
-test('with Stratum Race on and a local pool app, the template is timed as before', async () => {
+test('with Stratum Race on and a local pool app, the template is read once the pool has its job', async () => {
   stratumRace.setEnabled(true);
   db.instance.prepare(`INSERT INTO stratum_pool (label, host, port, enabled, created_at) VALUES ('GoBrrr', 'gobrrr-pool_ckpool_1', 3333, 1, ?) ON CONFLICT(host, port) DO UPDATE SET enabled = 1`).run(now);
   templateCalls = 0;
+  job(block(6).blockHash);
   await relay.handleHashBlock(block(6));
-  const tx = () => db.instance.prepare('SELECT template_tx AS tx FROM relay_race WHERE block_hash = ?').get(block(6).blockHash).tx;
-  assert.ok(await until(() => tx() != null), 'the template is timed');
+  const row = () => db.instance.prepare('SELECT template_ms AS ms, template_tx AS tx FROM relay_race WHERE block_hash = ?').get(block(6).blockHash);
+  const tx = () => row().tx;
+  assert.ok(await until(() => tx() != null), 'the template is read');
+  assert.equal(row().ms, null, 'and not timed: Peer Lab never asks at the pool\'s moment');
   assert.equal(templateCalls, 1);
   assert.equal(tx(), 3);
   // And what a higher blockmintxfee would have left of it.
@@ -110,29 +114,6 @@ test('with Stratum Race on and a local pool app, the template is timed as before
   const minfee = () => db.instance.prepare('SELECT template_minfee AS m FROM relay_race WHERE block_hash = ?').get(block(6).blockHash).m;
   assert.ok(await until(() => minfee() != null), 'read a while after the template');
   assert.equal(minfee(), 0.15);
-});
-
-test('with IPC on and Bassin in the race, the template is asked late, for the fees only', async () => {
-  // Bassin then gets its own template from Core; asked at once, Core would
-  // build two and Bassin would wait for this one.
-  const config = require('../src/lib/config');
-  stratumRace.setEnabled(true);
-  db.instance.prepare(`INSERT INTO stratum_pool (label, host, port, enabled, created_at) VALUES ('Bassin', 'bassin_ckpool_1', 3333, 1, ?) ON CONFLICT(host, port) DO UPDATE SET enabled = 1`).run(now);
-  config.bitcoin.ipc = true;
-  try {
-    templateCalls = 0;
-    // GoBrrr is in the race too and sends nothing: once the race has closed,
-    // the one pool's job is enough.
-    job(block(7).blockHash, { done: true });
-    await relay.handleHashBlock(block(7));
-    const row = () => db.instance.prepare('SELECT template_ms AS ms, template_tx AS tx, template_fees AS f FROM relay_race WHERE block_hash = ?').get(block(7).blockHash);
-    assert.ok(await until(() => row().tx != null), 'the template is still read');
-    assert.equal(row().ms, null, 'but its time is not the pool\'s, so none is stored');
-    assert.ok(row().f, 'the fees are there for the advice');
-  } finally {
-    config.bitcoin.ipc = false;
-    db.instance.prepare(`UPDATE stratum_pool SET enabled = 0 WHERE host = 'bassin_ckpool_1'`).run();
-  }
 });
 
 test('a template built on another block is not stored with this one', async () => {
@@ -178,24 +159,10 @@ test('while Core catches up, the blocks after the first get no template', async 
     job(String(10 + i).padStart(64, 'd'));
     await relay.handleHashBlock({ blockHash: String(10 + i).padStart(64, 'd'), detectedAtMs: at + i * 500, t0: process.hrtime.bigint() });
   }
-  assert.ok(await until(() => templateCalls >= 1), 'the first is timed');
+  assert.ok(await until(() => templateCalls >= 1), 'the first is read');
   await settle();
   assert.equal(templateCalls, 1, 'only the first, before it is known to be a catch-up');
   rpc.getBlockchainInfo = async () => ({ blocks: 1, headers: 1, initialblockdownload: false });
-});
-
-test('the next three blocks are asked late, without a time, so the pool is not held up', async () => {
-  // Core holds its lock while it writes out Peer Lab's template; a pool asking
-  // just after would wait for it (R-0312-02). Only every fourth is timed.
-  stratumRace.setEnabled(true);
-  relay.timing.count = 1; // the block after a timed one
-  templateCalls = 0;
-  job(block(20).blockHash);
-  await relay.handleHashBlock(block(20));
-  const row = () => db.instance.prepare('SELECT template_ms AS ms, template_tx AS tx, template_fees AS f FROM relay_race WHERE block_hash = ?').get(block(20).blockHash);
-  assert.ok(await until(() => row().tx != null), 'the template is still read');
-  assert.equal(row().ms, null, 'but not timed');
-  assert.ok(row().f, 'and its fees are there for the advice');
 });
 
 test('asked late only once this Umbrel\'s pool has its job on this block', async () => {
@@ -205,7 +172,6 @@ test('asked late only once this Umbrel\'s pool has its job on this block', async
   const row = (b) => db.instance.prepare('SELECT template_tx AS tx FROM relay_race WHERE block_hash = ?').get(b.blockHash);
 
   // Only a public pool has sent its job: nothing asked yet.
-  relay.timing.count = 1;
   templateCalls = 0;
   job(block(30).blockHash, { umbrel: false });
   await relay.handleHashBlock(block(30));
@@ -216,7 +182,6 @@ test('asked late only once this Umbrel\'s pool has its job on this block', async
   assert.ok(await until(() => row(block(30)).tx != null), 'asked once it has');
 
   // The race closed and the pool sent nothing: not asked at all.
-  relay.timing.count = 1;
   templateCalls = 0;
   job(block(31).blockHash, { umbrel: false, done: true });
   await relay.handleHashBlock(block(31));
@@ -224,7 +189,6 @@ test('asked late only once this Umbrel\'s pool has its job on this block', async
   assert.equal(templateCalls, 0);
 
   // A job on another block, and none ever on this one: given up after the wait.
-  relay.timing.count = 1;
   templateCalls = 0;
   job(block(30).blockHash);
   await relay.handleHashBlock(block(32));
@@ -277,17 +241,27 @@ test('between two tries the old wait is back, not only after the last (R-0712-06
   assert.equal(during, before);
 });
 
-test('while a pools test runs, even the fourth block is asked late (04.12.2026)', async () => {
+test('review 13.12.2026: the fees are read again a while on, and not after a newer block', async () => {
   stratumRace.setEnabled(true);
-  relay.timing.count = 0; // a block that would be timed at once
-  db.instance.prepare(`INSERT OR REPLACE INTO meta (key, value) VALUES ('stratum_auto', ?)`).run(JSON.stringify({ state: 'running' }));
+  db.instance.prepare(`UPDATE stratum_pool SET enabled = 1 WHERE host = 'gobrrr-pool_ckpool_1'`).run();
+  relay.timing.midAfterMs = 50;
   try {
-    job(block(90).blockHash);
-    await relay.handleHashBlock(block(90));
-    const row = () => db.instance.prepare('SELECT template_ms AS ms, template_tx AS tx FROM relay_race WHERE block_hash = ?').get(block(90).blockHash);
-    assert.ok(await until(() => row().tx != null), 'the template is still read');
-    assert.equal(row().ms, null, 'but not timed');
+    templateCalls = 0;
+    job(block(40).blockHash);
+    await relay.handleHashBlock(block(40));
+    const mid = (b) => db.instance.prepare('SELECT template_fees_mid AS m FROM relay_race WHERE block_hash = ?').get(b.blockHash).m;
+    assert.ok(await until(() => mid(block(40)) != null, 4000), 'the later fees are stored');
+    assert.deepEqual(JSON.parse(mid(block(40)))[0], [0.001, 3, 1550]);
+    assert.equal(templateCalls, 2, 'one read for the job, one for the later fees');
+    // A newer block before the five minutes: no second read for the old one.
+    relay.timing.midAfterMs = 400;
+    job(block(41).blockHash);
+    await relay.handleHashBlock(block(41));
+    job(block(42).blockHash);
+    await relay.handleHashBlock(block(42));
+    await new Promise((r) => setTimeout(r, 900));
+    assert.equal(mid(block(41)), null);
   } finally {
-    db.instance.prepare(`DELETE FROM meta WHERE key = 'stratum_auto'`).run();
+    relay.timing.midAfterMs = 300_000;
   }
 });

@@ -27,7 +27,8 @@ const zmqPort = pick(process.env.BITCOIN_ZMQ_HASHBLOCK_PORT, process.env.APP_BIT
 
 const dataDir = pick(process.env.DATA_DIR, '/data');
 const network = pick(process.env.BITCOIN_NETWORK, process.env.APP_BITCOIN_NETWORK, 'mainnet');
-// The Bitcoin Node app's IPC switch (its exports.sh), off unless set.
+// The Bitcoin Node app's IPC switch (its exports.sh), off unless set: whether
+// Bassin hears of new blocks over IPC or over ZMQ (lib/local-pools blockPath).
 const ipc = /^true$/i.test(pick(process.env.BITCOIN_IPC_ENABLED, process.env.APP_BITCOIN_IPC_ENABLED, 'false'));
 
 /**
@@ -102,25 +103,6 @@ module.exports = {
   // will actually hold open at once. Note this is a pool of its own, not a
   // share of Core's automatic outbound slots.
   maxManualPeers: Number(pick(process.env.MAX_MANUAL_PEERS, '8')),
-
-  // How many blocks a peer keeps its new manual slot for before anyone may
-  // take it away. Counted from the moment it entered the manual set, not over
-  // its lifetime: the two are the same thing only for a peer that has never
-  // been seen before, and the difference is what let a promoted peer lose its
-  // slot ten minutes later on a real node. It had 900 blocks of history, so by
-  // the lifetime reading its grace had elapsed before it ever held the slot.
-  //
-  // Without any grace Slot Fill eats itself: a peer that has just taken a
-  // slot has almost no recent record yet, so it reads as the weakest of the
-  // eight and is evicted by anyone with a longer history - which puts it back
-  // in the candidate pool, where that history counts again and wins the slot
-  // straight back. Seen in the wild as two peers swapping every ten minutes
-  // for hours, each swap a real disconnect and a real addnode.
-  //
-  // This protects only against eviction by a better peer. It deliberately does
-  // NOT hold a slot for a peer that never connects - retireOfflineManualPeers
-  // still frees that one on the offline grace below.
-  newManualGraceBlocks: Number(pick(process.env.NEW_MANUAL_PEER_GRACE_BLOCKS, '50')),
 
   // How many manual peers one region (a continent) should hold while another
   // region has a candidate - see peer-rotation/spread.js. One: six regions

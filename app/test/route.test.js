@@ -134,13 +134,13 @@ test('an RPC error is an error, not a fast answer', async () => {
 // ---- the typical block ----------------------------------------------------
 
 let n = 0;
-function seedBlock({ core, ping, template, own }) {
+function seedBlock({ core, ping, tx = null, own }) {
   n += 1;
   const hash = n.toString(16).padStart(64, '0');
   const created = 1_700_000_000_000 + n * 600_000;
   db.instance
-    .prepare(`INSERT INTO relay_race (block_hash, detected_at, template_ms, first_ping_ms) VALUES (?, ?, ?, ?)`)
-    .run(hash, created + core, template, ping);
+    .prepare(`INSERT INTO relay_race (block_hash, detected_at, template_tx, first_ping_ms) VALUES (?, ?, ?, ?)`)
+    .run(hash, created + core, tx, ping);
   const pools = db.instance.prepare('SELECT id, is_default FROM stratum_pool').all();
   const race = db.instance
     .prepare('INSERT INTO stratum_race (prevhash, created_at) VALUES (?, ?)')
@@ -154,38 +154,52 @@ function seedBlock({ core, ping, template, own }) {
 
 test('the typical route is the median of every stop, each counted from its own first job', () => {
   db.instance.prepare(`INSERT INTO stratum_pool (label, host, port, enabled, is_default, created_at) VALUES ('Public', 'a', 1, 1, 1, 0)`).run();
-  db.instance.prepare(`INSERT INTO stratum_pool (label, host, port, enabled, is_default, created_at) VALUES ('GoBrrr', 'b', 1, 1, 0, 0)`).run();
-  seedBlock({ core: 100, ping: 40, template: 80, own: 300 });
-  seedBlock({ core: 200, ping: 60, template: 90, own: 400 });
-  seedBlock({ core: 300, ping: 80, template: 70, own: 500 });
+  db.instance.prepare(`INSERT INTO stratum_pool (label, host, port, enabled, is_default, created_at) VALUES ('GoBrrr', 'gobrrr-pool_ckpool_1', 3333, 1, 0, 0)`).run();
+  seedBlock({ core: 100, ping: 40, tx: 2000, own: 300 });
+  seedBlock({ core: 200, ping: 60, tx: 3000, own: 400 });
+  seedBlock({ core: 300, ping: 80, tx: 4000, own: 500 });
 
   const m = blocks.routeMedian();
   assert.equal(m.blocks, 3);
   assert.deepEqual(m.core, { ms: 200, n: 3 });
   assert.deepEqual(m.peer, { ms: 140, n: 3 });     // 60, 140, 220
-  assert.deepEqual(m.template, { ms: 290, n: 3 }); // 180, 290, 370
+  assert.equal(m.template, undefined, 'no Template stop since 12.12.2026');
+  assert.deepEqual(m.tx, { ms: 3000, n: 3 }, 'the size from every block');
   assert.deepEqual(m.own, { ms: 400, n: 3 });
   assert.equal(m.ownLabel, 'GoBrrr');
 });
 
-// Blocks from before template timing still count for the stops they have.
-test('an older block without template timing still counts for its other stops', () => {
+// Review R-1212-05 #11: the typical stretch is the median of each block's
+// duration, not the difference of the two stops' medians.
+test('the typical stretch from Core to the job is the median duration, not a gap between medians', () => {
   db.instance.prepare(`INSERT INTO stratum_pool (label, host, port, enabled, is_default, created_at) VALUES ('Public', 'a', 1, 1, 1, 0)`).run();
-  db.instance.prepare(`INSERT INTO stratum_pool (label, host, port, enabled, is_default, created_at) VALUES ('GoBrrr', 'b', 1, 1, 0, 0)`).run();
-  seedBlock({ core: 100, ping: null, template: null, own: 300 });
-  seedBlock({ core: 200, ping: 50, template: 90, own: 400 });
+  db.instance.prepare(`INSERT INTO stratum_pool (label, host, port, enabled, is_default, created_at) VALUES ('GoBrrr', 'gobrrr-pool_ckpool_1', 3333, 1, 0, 0)`).run();
+  seedBlock({ core: 0, ping: null, own: 500 });
+  seedBlock({ core: 100, ping: null, own: 110 });
+  seedBlock({ core: 200, ping: null, own: 210 });
+  const m = blocks.routeMedian();
+  assert.equal(m.own.ms - m.core.ms, 110, 'the medians are 100 and 210');
+  assert.deepEqual(m.gaps.own, { ms: 10, n: 3 }, 'but the job came 10 ms after Core on a typical block');
+});
+
+// Blocks without a template read still count for the stops they have.
+test('a block without its template still counts for its other stops', () => {
+  db.instance.prepare(`INSERT INTO stratum_pool (label, host, port, enabled, is_default, created_at) VALUES ('Public', 'a', 1, 1, 1, 0)`).run();
+  db.instance.prepare(`INSERT INTO stratum_pool (label, host, port, enabled, is_default, created_at) VALUES ('GoBrrr', 'gobrrr-pool_ckpool_1', 3333, 1, 0, 0)`).run();
+  seedBlock({ core: 100, ping: null, tx: null, own: 300 });
+  seedBlock({ core: 200, ping: 50, tx: 3000, own: 400 });
 
   const m = blocks.routeMedian();
   assert.equal(m.core.n, 2);
-  assert.equal(m.template.n, 1);
+  assert.equal(m.tx.n, 1);
   assert.equal(m.peer.n, 1);
 });
 
 // Found by an outside review: with two own pools the route took the fastest
 // of them per block, and showed the median of those under one pool's name.
 test('with two own pools the route shows one pool and only its own times', () => {
-  db.instance.prepare(`INSERT INTO stratum_pool (label, host, port, enabled, is_default, created_at) VALUES ('Own A', 'a', 1, 1, 0, 0)`).run();
-  db.instance.prepare(`INSERT INTO stratum_pool (label, host, port, enabled, is_default, created_at) VALUES ('Own B', 'b', 1, 1, 0, 0)`).run();
+  db.instance.prepare(`INSERT INTO stratum_pool (label, host, port, enabled, is_default, created_at) VALUES ('Own A', 'gobrrr-pool_ckpool_1', 3333, 1, 0, 0)`).run();
+  db.instance.prepare(`INSERT INTO stratum_pool (label, host, port, enabled, is_default, created_at) VALUES ('Own B', 'bassin_ckpool_1', 3333, 1, 0, 0)`).run();
   const ids = Object.fromEntries(db.instance.prepare('SELECT label, id FROM stratum_pool').all().map((r) => [r.label, r.id]));
   const times = [{ 'Own A': 100, 'Own B': 200 }, { 'Own A': 1000, 'Own B': 900 }, { 'Own A': 1100 }];
   for (const t of times) {
@@ -204,6 +218,34 @@ test('with two own pools the route shows one pool and only its own times', () =>
   const m = blocks.routeMedian();
   assert.equal(m.ownLabel, 'Own A'); // measured in all three blocks
   assert.deepEqual(m.own, { ms: 1000, n: 3 }); // 100, 1000, 1100 - none of Own B's
+});
+
+// Review 12.12.2026: a pool removed since, or one on another machine, is no
+// stop on this node's route.
+test('the route leaves out own pools removed since and pools on other machines', () => {
+  const add = db.instance.prepare(`INSERT INTO stratum_pool (label, host, port, enabled, is_default, chosen, created_at) VALUES (?, ?, ?, 1, 0, ?, 0)`);
+  add.run('GoBrrr', 'gobrrr-pool_ckpool_1', 3333, 0); // unticked since
+  add.run('VPS pool', 'pool.example.com', 3333, 1); // somebody else's node
+  add.run('Bassin', 'bassin_ckpool_1', 3333, 1);
+  const ids = Object.fromEntries(db.instance.prepare('SELECT label, id FROM stratum_pool').all().map((r) => [r.label, r.id]));
+  // Two blocks, GoBrrr and the VPS pool in both: either would be the most measured.
+  for (const times of [[['VPS pool', 0], ['GoBrrr', 50], ['Bassin', 100]], [['VPS pool', 0], ['GoBrrr', 60]]]) {
+    n += 1;
+    const hash = n.toString(16).padStart(64, '0');
+    const created = 1_700_000_000_000 + n * 600_000;
+    db.instance.prepare(`INSERT INTO relay_race (block_hash, detected_at) VALUES (?, ?)`).run(hash, created + 50);
+    const race = db.instance.prepare('INSERT INTO stratum_race (prevhash, created_at) VALUES (?, ?)').run(hash, created);
+    times.forEach(([label, ms], i) => db.instance
+      .prepare('INSERT INTO stratum_observation (race_id, pool_id, latency_ms, rank) VALUES (?, ?, ?, ?)')
+      .run(race.lastInsertRowid, ids[label], ms, i + 1));
+    if (times.length === 3) {
+      const e = Object.fromEntries(blocks.stratumForBlock(hash).entries.map((x) => [x.label, x]));
+      assert.deepEqual([e['GoBrrr'].chosen, e['VPS pool'].local, e['Bassin'].local], [false, false, true]);
+    }
+  }
+  const m = blocks.routeMedian();
+  assert.equal(m.ownLabel, 'Bassin');
+  assert.deepEqual(m.own, { ms: 100, n: 1 });
 });
 
 test('no race recorded at all, no typical route', () => {

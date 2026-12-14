@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.5.0 – 2026-12-14
+
+- New card "Your node for the network": how many nodes synced from yours, to how many peers it brings new blocks among the first, and to how many pool nodes it pushes a block you find.
+- blockmintxfee advice: worked out from the mempool a few minutes after a block, and only when it beats chance.
+- Block template: read only after your own pool has its job.
+- Block route: one own pool again, each stretch with its own typical time.
+- Pools test: groups of even size; "empty job first" judged on a pool's ten test blocks.
+- Pools: CKPool Germany and France instead of "EU CKPool"; a ticked EU CKPool becomes France and keeps its numbers. 207 pools.
+- Peers: Zig SoloPool and Luxor's "PPLNS" tag named.
+- Fixes: adding a peer by hand keeps its live connection; Slot Fill and races more careful; the page no longer moves by itself.
+- Operators as of 11 December 2026, Tor exits as of 13 December, locations as of 1 December.
+
 ## 1.4.0 – 2026-12-11
 
 - Pools test: a switch between the fastest 5 and the fastest 5 without "empty". The final always holds at least 5 pools without an empty job first, so both are measured head to head. "Use the top 5" takes the five shown.

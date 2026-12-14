@@ -26,14 +26,19 @@ const dns = require('dns');
 // added by hand under that address (Bassin "3456:3333" in umbrel-apps
 // bassin/docker-compose.yml, 03.12.2026). Bassin's alone: 3456 is its own
 // number, while 2018 or 23334 on another machine in the LAN would be that
-// machine's Public Pool or DATUM, built from another node (review). ipc: takes
-// its work from Core over IPC when the Bitcoin Node app has it switched on.
+// machine's Public Pool or DATUM, built from another node (review).
+// path: how the app hears of a new block in its Umbrel setup (R-1212-01,
+// checked against umbrel-apps and each app's source, 12.12.2026): GoBrrr and
+// Pogolo get ZMQ; Bassin IPC when the Bitcoin Node app has it on, else ZMQ;
+// Public Pool gets no ZMQ and asks every 500 ms (bitcoin-rpc.service.ts);
+// DATUM gets no block notification and asks every second (its fallback
+// poller, datum_blocktemplates.c).
 const LOCAL_POOLS = [
-  { key: 'gobrrr', label: 'GoBrrr', host: 'gobrrr-pool_ckpool_1', port: 3333 },
-  { key: 'bassin', label: 'Bassin', host: 'bassin_ckpool_1', port: 3333, ipc: true, published: [3456] },
-  { key: 'public-pool', label: 'Public Pool', host: 'public-pool_server_1', port: 2018 },
-  { key: 'datum', label: 'DATUM', host: 'datum_datum_1', port: 23334 },
-  { key: 'pogolo', label: 'Pogolo', host: 'pogolo_pogolo_1', port: 5661 },
+  { key: 'gobrrr', label: 'GoBrrr', host: 'gobrrr-pool_ckpool_1', port: 3333, path: 'zmq' },
+  { key: 'bassin', label: 'Bassin', host: 'bassin_ckpool_1', port: 3333, published: [3456], path: 'ipc-or-zmq' },
+  { key: 'public-pool', label: 'Public Pool', host: 'public-pool_server_1', port: 2018, path: 'poll-0.5' },
+  { key: 'datum', label: 'DATUM', host: 'datum_datum_1', port: 23334, path: 'poll-1' },
+  { key: 'pogolo', label: 'Pogolo', host: 'pogolo_pogolo_1', port: 5661, path: 'zmq' },
 ];
 
 /**
@@ -137,10 +142,12 @@ function umbrelPool(pool, isLocal) {
     || null;
 }
 
-// Whether a pool in the race is one that can take its work over IPC.
-function canUseIpc(pool, isLocal) {
+// How this Umbrel's pool app hears of a new block: 'ipc', 'zmq', 'poll-0.5'
+// or 'poll-1'; null for any other pool.
+function blockPath(pool, isLocal, ipcOn) {
   const l = umbrelPool(pool, isLocal);
-  return Boolean(l && l.ipc);
+  if (!l) return null;
+  return l.path === 'ipc-or-zmq' ? (ipcOn ? 'ipc' : 'zmq') : l.path;
 }
 
-module.exports = { LOCAL_POOLS, RECHECK_MS, RECHECK_EMPTY_STEPS_MS, list, installed, restart, umbrelPool, canUseIpc, _setLookup };
+module.exports = { LOCAL_POOLS, RECHECK_MS, RECHECK_EMPTY_STEPS_MS, list, installed, restart, umbrelPool, blockPath, _setLookup };

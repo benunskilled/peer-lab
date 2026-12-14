@@ -646,11 +646,15 @@ async function refreshPeers() {
   const peers = await api('/api/peers/ranking');
   if (seq !== peerRequestSeq) return;
   // A peer just removed or disconnected is left out until the server no longer
-  // lists it as connected or manual, or the wait is over.
+  // lists it as connected or manual - nor the peer list, which asks Core on
+  // its own clock (11.12.2026: the ranking let go of a removed peer first,
+  // the list still had it, and its row came back for a moment, without its
+  // numbers, five rows further down with its panel open) - or the wait is over.
   const now = Date.now();
   for (const [address, at] of justGone) {
     const row = peers.find((p) => p.address === address);
-    if (now - at > GONE_MS || !row || (!row.live && !row.trusted)) justGone.delete(address);
+    const listed = peerListAddrs && peerListAddrs.has(address);
+    if (now - at > GONE_MS || (!listed && (!row || (!row.live && !row.trusted)))) justGone.delete(address);
   }
   lastPeerRanking = peers;
   rankingByAddress = new Map(peers.map((p) => [p.address, p]));
@@ -705,6 +709,8 @@ window.peerLab = {
   },
   foldable,
   // The peer list's counts of connected peers per group, for the tiles.
+  // The whole peer list, for the card at the top (drawNetwork).
+  network: (peers) => { netPeers = peers; drawNetwork(); },
   liveCounts: (counts) => { listCounts = counts; listCountsAt = Date.now(); drawTiles(counts); renderSlotBook(); },
   foldInPlace,
   flagOf: (cc) => flagOf(cc),
@@ -721,10 +727,16 @@ window.peerLab = {
   // Its row stays a moment with this word ("Removed"), or null.
   leaving: (address) => (leaving.get(address) || {}).text || null,
   // Its 5 s are over: drawn again in this last moment, it is already gliding.
-  leavingOut: (address) => { const l = leaving.get(address); return Boolean(l && Date.now() - l.at >= LEAVE_MS); },
+  leavingOut: (address) => { const l = leaving.get(address); return Boolean(l && leaveOutAt && l.at <= leaveOutAt); },
+  // The peer list's latest answer, before anything is left out of it.
+  listed: (addrs) => { peerListAddrs = addrs; },
+  // An action on this peer is on its way (Remove, Disconnect, the padlock).
+  pending: (address) => pendingPeers.has(address),
+  // Has the reader scrolled by hand since `t`?
+  scrolledSince: (t) => handScrollAt > t,
   // The place for the slim row, once: `take` says it has been used.
   leavingPlace: (take) => {
-    if (leavingPlace && Date.now() - leavingPlace.at > LEAVE_MS) leavingPlace = null;
+    if (leavingPlace && !leaving.has(leavingPlace.address)) leavingPlace = null;
     const p = leavingPlace;
     if (take) leavingPlace = null;
     return p;
@@ -932,31 +944,81 @@ const GONE_MS = 40000;
 // two seconds after its interval, which /api/status sends (15 s by default).
 let GONE_RECHECK_MS = 17000;
 const justGone = new Map(); // address -> time it was removed or disconnected
+let peerListAddrs = null; // the addresses in the peer list's last answer (listed())
 // The row of a peer removed or disconnected here stays a moment, closed and
 // slim, saying so, then glides out (16.11.2026: the row and its open panel
 // went at once, and on a phone everything below jumped a screen up under the
 // finger). The list keeps the row; this says how long and what it says.
+// Removing several one after another (11.12.2026: "I lose my bearings
+// when I delete many"): the slim rows all stay while the reader is still at
+// work in the tables and glide out together once it has been quiet for
+// LEAVE_MS, so the list does not move between two taps.
 const LEAVE_MS = 5000;
 const GLIDE_MS = 400;
 const leaving = new Map(); // address -> { at, text }
-// Where on screen the button was tapped: the slim row comes to stand there,
-// so the panel closing does not pull what was below up under the finger.
+let leaveBusyAt = 0; // the last tap in the tables while rows are leaving
+let leaveOutAt = 0; // when the slim rows started gliding out, or 0
+let leaveTimer = null; // waits for the quiet
+let glideTimer = null; // ends a glide; never cut short by a new removal (review)
+// Where the row stood on screen: the slim row comes to stand there, so the
+// card keeps its place and the next row stands right below (11.12.2026: it
+// came to stand at the tapped button instead, and the card jumped up to
+// 433 px with every removal).
 let leavingPlace = null; // { address, top, at }
-function markLeaving(address, text, top) {
+function leaveWhenQuiet() {
+  clearTimeout(leaveTimer);
+  const wait = leaveBusyAt + LEAVE_MS - Date.now();
+  if (wait > 0) { leaveTimer = setTimeout(leaveWhenQuiet, wait); return; }
+  if (glideTimer) return; // one glide at a time; it calls back when done
+  const out = Date.now();
+  leaveOutAt = out;
+  for (const tr of document.querySelectorAll('#tables tr.leaving')) tr.classList.add('out');
+  glideTimer = setTimeout(() => {
+    glideTimer = null;
+    for (const [address, l] of leaving) if (l.at <= out) leaving.delete(address);
+    leaveOutAt = 0;
+    window.dispatchEvent(new Event('peerlab:ranking'));
+    // A removal during the glide waits for its own quiet.
+    if (leaving.size) leaveWhenQuiet();
+  }, GLIDE_MS);
+}
+// `since`: when the button was pressed - a reader who scrolled by hand while
+// the request was on its way keeps their own place (review).
+function markLeaving(address, text, top, since = Date.now()) {
   const at = Date.now();
   leaving.set(address, { at, text });
-  leavingPlace = typeof top === 'number' ? { address, top, at, y: window.scrollY } : null;
+  leaveBusyAt = at;
+  leavingPlace = typeof top === 'number' ? { address, top, at: since, y: window.scrollY } : null;
   window.dispatchEvent(new Event('peerlab:ranking'));
-  setTimeout(() => {
-    for (const tr of document.querySelectorAll('#tables tr.leaving')) {
-      if (tr.dataset.anchor && tr.dataset.anchor.endsWith(' ' + address)) tr.classList.add('out');
-    }
-  }, LEAVE_MS);
-  setTimeout(() => {
-    if (leaving.get(address) && leaving.get(address).at === at) leaving.delete(address);
-    window.dispatchEvent(new Event('peerlab:ranking'));
-  }, LEAVE_MS + GLIDE_MS);
+  leaveWhenQuiet();
 }
+document.addEventListener('pointerdown', (e) => {
+  if (leaving.size && !leaveOutAt && e.target.closest && e.target.closest('#tables')) leaveBusyAt = Date.now();
+}, true);
+// The top of the peer's own row on screen, not of its open panel - and if
+// the reader scrolled down its panel to the button, so the row is above the
+// screen, the top of the screen: the next row then shows right below it,
+// in the same place for every removal.
+const LEAVE_TOP_MIN = 72;
+function rowTop(address) {
+  const tr = [...document.querySelectorAll('#tables tr[data-anchor]')].find((t) => t.dataset.anchor.endsWith(' ' + address));
+  return tr ? Math.max(tr.getBoundingClientRect().top, LEAVE_TOP_MIN) : undefined;
+}
+// The last time the reader scrolled by hand: the slim row is put in its
+// place only if they have not since. The page's own scrolling (a browser's
+// scroll anchoring, a panel closing) is not the reader's.
+// Also the glide after a flick on a phone (no touchmove any more) and
+// dragging the scrollbar (review).
+let handScrollAt = 0;
+let flickEndAt = 0;
+let flicked = false;
+let barDrag = false;
+for (const ev of ['wheel', 'touchmove']) window.addEventListener(ev, () => { handScrollAt = Date.now(); if (ev === 'touchmove') flicked = true; }, { passive: true });
+window.addEventListener('touchend', () => { if (flicked) flickEndAt = Date.now(); flicked = false; }, { passive: true });
+window.addEventListener('pointerdown', (e) => { if (e.target === document.documentElement) barDrag = true; }, true);
+window.addEventListener('pointerup', () => { barDrag = false; }, true);
+window.addEventListener('scroll', () => { if (barDrag || Date.now() - flickEndAt < 1500) handScrollAt = Date.now(); }, { passive: true });
+window.addEventListener('keydown', (e) => { if (/^(Arrow(Up|Down)|Page(Up|Down)|Home|End| )$/.test(e.key)) handScrollAt = Date.now(); });
 const recheckGone = () => setTimeout(() => refreshPeers().catch(() => {}), GONE_RECHECK_MS);
 
 // A counter, not a flag. A boolean only covered the time the POST was in
@@ -1524,9 +1586,10 @@ function feeAdviceBody(a) {
       ${feeNumbersHtml(a, `<p class="hint">It leaves out about ${hl(n(a.tx - a.bestTx))} cheap transactions (under ${hl(`${satVb(a.best)} sat/vB`)}).</p>
       <p class="hint">Set it in the Bitcoin Node app: Settings → Optimization → blockmintxfee enter ${hl(satVb(a.best))}. Saving restarts Bitcoin Core.</p>`)}`;
   }
-  if (a.state === 'keep') return `<p><b>Minimum fee for ${name} (blockmintxfee):</b> a higher one would not help now. ${a.why === 'small' ? 'It would save too little time to be worth restarting Bitcoin Core.' : 'The time it saves is worth less than the fees it leaves out.'}</p>
+  if (a.state === 'keep') return `<p><b>Minimum fee for ${name} (blockmintxfee):</b> a higher one would not help now. ${{ small: 'It would save too little time to be worth restarting Bitcoin Core.', noise: 'The time it seems to save could just be chance.' }[a.why] || 'The time it saves is worth less than the fees it leaves out.'}</p>
     <p class="hint">From the last ${hl(n(a.blocks))} blocks.</p>
     ${feeNumbersHtml(a)}`;
+  if (a.state === 'empty') return `<p class="hint">No blockmintxfee advice for ${name}: it sends a job without transactions first, so your miner starts on the new block right away. Leaving out cheap transactions would not win time here.</p>`;
   if (a.state === 'sizes') return `<p class="hint">No blockmintxfee advice for ${name} yet: the templates of the last ${hl(n(a.blocks))} blocks were all about the same size, so it cannot tell yet what fewer transactions would save.</p>`;
   // A block every ten minutes or so: what is left, roughly.
   return `<p class="hint">blockmintxfee advice for ${name}: collecting data, ${hl(n(a.blocks))} of ${n(a.need)} blocks (about ${hl(fmtLong(Math.max(1, a.need - a.blocks) * 600000))} left).</p>`;
@@ -1622,6 +1685,7 @@ function putHtml(el, html) {
 // growing 718 -> 880 px pushed Traffic down step by step (02.12.2026,
 // Safari 26.6). There, the part of the page the reader is at is held where it
 // is on screen, the way Chrome and Firefox do it themselves.
+const LIVE_CARDS = '#slot-fill';
 (function holdReaderPlace() {
   if (!window.ResizeObserver || (window.CSS && CSS.supports('overflow-anchor', 'auto'))) return;
   const shown = (el) => !el.hidden && el.offsetParent !== null;
@@ -1657,7 +1721,11 @@ function putHtml(el, html) {
   let scrolled = 0; // window.scrollY when the tops in chain were taken
   const pick = () => {
     chain = [];
-    let el = firstOnScreen([...document.querySelectorAll('main > section, main > #tables')]);
+    // Not Slot Fill (11.12.2026): its log gains and loses rows every few
+    // minutes, and held by its last lines the card below moved with it
+    // (336 px in Safari 26). The card after it is held instead; style.css
+    // keeps Chrome's own anchoring off it the same way.
+    let el = firstOnScreen([...document.querySelectorAll('main > section, main > #tables')].filter((s) => !s.matches(LIVE_CARDS)));
     while (el && chain.length < 10) {
       chain.push({ el, at: el.parentElement ? [...el.parentElement.children].indexOf(el) : -1 });
       if (el.id === 'tables' || el.tagName === 'TR' || el.tagName === 'svg') break;
@@ -1813,6 +1881,15 @@ function setPoolCountry(cc) {
   renderPoolPick();
 }
 
+// How a pool app of this Umbrel hears of a new block (server: local-pools
+// blockPath), beside its "local" tag (12.12.2026).
+const PATH_TAGS = Object.fromEntries([
+  ['ipc', 'IPC', 'Core tells it about a new block directly and hands it the template over IPC.'],
+  ['zmq', 'ZMQ', 'Hears about a new block from Core over ZMQ, then asks for the template (getblocktemplate).'],
+  ['poll-0.5', 'polls 0.5 s', 'Asks Core every 0.5 s whether there is a new block, so it can start up to 0.5 s late.'],
+  ['poll-1', 'polls 1 s', 'Asks Core every second whether there is a new block, so it can start up to 1 s late.'],
+].map(([k, text, why]) => [k, ` <span class="off-tag" title="${why}">${text}</span>`]));
+
 // A pool on this Umbrel or this network: a container name (no dot, as the
 // pool apps are reached), a private address or a .local name. Orange with a
 // "local" tag in the table, like "Your pool" on the block card (27.11.2026).
@@ -1858,13 +1935,16 @@ const stratumUrl = (p) => `stratum+tcp://${p.host}:${p.port}`;
 const shownUrl = (p) => `stratum+tcp://<wbr><span class="u-host">${escapeHtml(p.host).replace(/-/g, '\u2011').replace(/\./g, '.<wbr>')}:${escapeHtml(String(p.port))}</span>`;
 const connectBox = (p) => (p.host && p.port ? `<span class="auto-connect"><code>${shownUrl(p)}</code><button type="button" class="secondary" data-action="copy-text" data-text="${escapeHtml(stratumUrl(p))}">Copy</button></span>` : '');
 
+const QUALIFYING_TAG = ' <span class="off-tag" title="Not in the final: it fills this place with its numbers from the qualifying rounds.">qualifying</span>';
 function poolList(pools, isFinal) {
   if (!pools.length) return '';
   // On a phone only the time stays, beside the name (03.12.2026).
   const behind = (p) => (isFinal && p.finalMs != null
     ? `<span class="at-behind hint">${fmtMs(p.finalMs)}<span class="at-words"> behind the first</span></span><span class="at-firsts hint">first on ${num(p.finalFirsts ?? 0)} of ${num(p.finalBlocks ?? 0)}</span>`
     : `<span class="at-behind hint">${fmtMs(p.firstMs)}<span class="at-words"> behind the first</span></span><span class="at-firsts hint">first on ${num(p.firsts ?? 0)} of ${num(p.blocks ?? 0)}</span>`);
-  const items = pools.map((p, i) => `<li${isFinal && i >= 5 ? ' class="at-more"' : ''}><div class="at-row"><span class="at-name">${pickFlag(p.country)} ${escapeHtml(p.name)}${p.emptyFirst ? EMPTY_SHORT : ''}${p.sv2 ? SV2_TAG : ''}</span>${behind(p)}${connectBox(p)}</div></li>`).join('');
+  // In the final's list, one that filled a place from the qualifying rounds
+  // says so: its numbers are not the final's (review R-1212-05 #16).
+  const items = pools.map((p, i) => `<li${isFinal && i >= 5 ? ' class="at-more"' : ''}><div class="at-row"><span class="at-name">${pickFlag(p.country)} ${escapeHtml(p.name)}${p.emptyFirst ? EMPTY_SHORT : ''}${p.sv2 ? SV2_TAG : ''}${isFinal && p.finalMs == null ? QUALIFYING_TAG : ''}</span>${behind(p)}${connectBox(p)}</div></li>`).join('');
   const toggle = isFinal && pools.length > 5
     ? `<button type="button" class="link" data-action="final-all">${autoFinalOpen ? 'Show top 5 only' : `Show all ${pools.length} in the final`}</button>` : '';
   return `<ol class="auto-top${autoFinalOpen ? ' at-all' : ''}">${items}</ol>${toggle}`;
@@ -2024,7 +2104,9 @@ function renderAuto(s) {
     const sw = anyEmpty ? `<div class="rt-switch auto-kind at-switch" role="group" aria-label="Which five">${[['', 'Fastest 5'], ['1', 'Without empty']].map(([v, t]) =>
       `<button type="button" data-no-empty="${v}" class="${Boolean(v) === noEmpty ? 'on' : ''}" aria-pressed="${Boolean(v) === noEmpty}">${t}</button>`).join('')}</div>` : '';
     const inTop = new Set(top.map((p) => `${p.host}:${p.port}`));
-    const inFinal = (s.ranking || []).filter((p) => p.finalMs != null && !p.fewReports && !inTop.has(`${p.host}:${p.port}`));
+    // "Without empty" holds for the whole list, not only the five (review R-1212-05 #16).
+    const inFinal = (s.ranking || []).filter((p) => p.finalMs != null && !p.fewReports && !inTop.has(`${p.host}:${p.port}`)
+      && !(noEmpty && p.emptyFirst));
     const finalists = top.filter((p) => p.finalMs != null).length + inFinal.length;
     const list = poolList(finalists ? [...top, ...inFinal] : top, finalists > 0);
     // What the button adds: the five fastest, or fewer when fewer were measured.
@@ -2034,23 +2116,28 @@ function renderAuto(s) {
     // how often first, how many of its 10 blocks it answered and, with a
     // local pool, against yours.
     // In the group order, the numbers it shows: the final has its own list.
-    const byGroup = (s.ranking || []).slice().sort((a, b) => a.fewReports - b.fewReports
-      || (a.firstMs == null) - (b.firstMs == null) || (a.firstMs ?? 0) - (b.firstMs ?? 0) || (b.firsts ?? 0) - (a.firsts ?? 0));
+    // A pool that answered few of its blocks takes its place by time too,
+    // grey and tagged, its "Answered" beside it (12.12.2026): only the top,
+    // the final and "Use the top" leave it out.
+    const byGroup = (s.ranking || []).slice().sort((a, b) =>
+      (a.firstMs == null) - (b.firstMs == null) || (a.firstMs ?? 0) - (b.firstMs ?? 0) || (b.firsts ?? 0) - (a.firsts ?? 0));
     // One row per pool, the whole name always (07.12.2026: nothing cut off),
     // a long one going on under the name, not under the flag. A tap opens the
     // rest: on a phone the numbers that have no column there, then "empty job
-    // first" in words and the address to copy. On a wide card the address
-    // has a column of its own and only "empty" opens.
+    // first" and SV2 in words and the address to copy. On a wide card nothing
+    // opens: the address has a column of its own, and "empty" and SV2 say it
+    // when pointed at (12.12.2026).
     const cols = own ? 8 : 7;
     const rows = byGroup.map((p, i) => {
       const key = `${p.host}:${p.port}`;
       const open = autoRowsOpen.has(key);
       const name = escapeHtml(p.name).replace(/\.(?=\S)/g, '.<wbr>');
       const narrow = `<p class="ar-narrow">${own ? `vs yours: ${signedMs(p.vsOwnMs)} · ` : ''}Wins: ${num(p.firsts ?? 0)} · Answered: ${num(p.reports ?? 0)} of ${num(p.blocks ?? 0)}</p>`;
-      const empty = p.emptyFirst ? '<p>Empty job first: most of its first jobs had no transactions yet. The time is the empty job’s.</p>' : '';
-      return `<tr class="ar-row${p.fewReports ? ' pool-off' : ''}${p.emptyFirst ? ' ar-more' : ''}${open ? ' ar-open' : ''}" data-key="${escapeHtml(key)}">
-        <td class="c-rank">${p.fewReports ? '' : i + 1}</td>
-        <td class="c-name"><span class="ar-pool"><span class="ar-flag">${pickFlag(p.country)}</span><span class="ar-text">${name}${p.emptyFirst ? ' <span class="off-tag">empty</span>' : ''}${p.sv2 ? SV2_TAG : ''}${p.fewReports ? ' <span class="off-tag">few answers</span>' : ''}</span></span></td>
+      const empty = (p.emptyFirst ? '<p>Empty job first: most of its first jobs had no transactions yet. The time is the empty job’s.</p>' : '')
+        + (p.sv2 ? `<p>${TAG_WHY.sv2}</p>` : '');
+      return `<tr class="ar-row${p.fewReports ? ' pool-off' : ''}${open ? ' ar-open' : ''}" data-key="${escapeHtml(key)}">
+        <td class="c-rank">${i + 1}</td>
+        <td class="c-name"><span class="ar-pool"><span class="ar-flag">${pickFlag(p.country)}</span><span class="ar-text">${name}${p.emptyFirst ? ' <span class="off-tag" title="Most of its first jobs had no transactions yet. The time is the empty job&#39;s.">empty</span>' : ''}${p.sv2 ? SV2_TAG : ''}${p.fewReports ? ' <span class="off-tag">few answers</span>' : ''}</span></span></td>
         <td class="c-addr">${p.host && p.port ? `<span class="ar-copy"><code>${escapeHtml(stratumUrl(p))}</code><button type="button" class="secondary" data-action="copy-text" data-text="${escapeHtml(stratumUrl(p))}">Copy</button></span>` : ''}</td>
         <td class="c-ms">${fmtMs(p.firstMs)}</td>
         <td class="c-wins">${p.firsts ?? 0}</td>
@@ -2061,7 +2148,6 @@ function renderAuto(s) {
       <tr class="ar-detail"${open ? '' : ' hidden'} data-key="${escapeHtml(key)}"><td colspan="${cols}">${narrow}${empty}<div class="ar-addr">${connectBox(p)}</div></td></tr>`;
     }).join('');
     const all = rows ? `<details class="auto-all"${autoAllOpen ? ' open' : ''}><summary>All ${s.ranking.length} pools</summary>
-      <p class="hint">“Behind first”: how far behind the first job for the same block, on average over the blocks it answered. ${s.fewReports ? `Answered fewer than ${s.minReports} of their ${s.screenBlocks} blocks: listed last, not among the fastest. ` : ''}${own ? `“vs yours”: sooner (−) or later (+) than ${own}, on the same blocks.` : ''}</p>
       <div class="auto-rank-wrap"><table class="auto-rank"><thead><tr><th class="c-rank">#</th><th class="c-name">Pool</th><th class="c-addr"></th><th class="c-ms">Behind first</th><th class="c-wins">Wins</th><th class="c-ans">Answered</th>${own ? '<th class="c-vs">vs yours</th>' : ''}<th class="c-chev"></th></tr></thead>
       <tbody>${rows}</tbody></table></div></details>` : '';
     html = `<div class="auto-head"><b>Done · ${s.total} ${KIND_WORD[s.kind] || ''}pools tested${took}</b>${s.finishedAt ? `<span class="hint">finished ${fmtDuration(Date.now() - s.finishedAt)} ago</span>` : ''}</div>
@@ -2168,10 +2254,11 @@ document.getElementById('auto-card').addEventListener('click', (e) => {
   // A row opens with a tap and closes with one on it or on what it opened -
   // but not when that tap was on Copy.
   const row = !e.target.closest('button, code') && e.target.closest('.auto-rank tr[data-key]');
-  // On a wide card the address has its column: only "empty" has more to show.
+  // On a wide card the address has its column and the tags their tooltips:
+  // nothing to open there (an open row still closes).
   const wide = row && row.closest('table').querySelector('td.c-addr')?.offsetParent != null;
   const head = row && (row.classList.contains('ar-detail') ? row.previousElementSibling : row);
-  if (row && (!wide || head.classList.contains('ar-more') || head.classList.contains('ar-open'))) {
+  if (row && (!wide || head.classList.contains('ar-open'))) {
     const key = row.dataset.key;
     const tr = row.classList.contains('ar-detail') ? row.previousElementSibling : row;
     const open = !autoRowsOpen.has(key);
@@ -2240,7 +2327,7 @@ function renderPools(pools) {
     const trial = r && r.status === 'probe';
     return `
     <tr data-key="pool:${p.id}"${run ? '' : ' tabindex="0"'} class="${run ? '' : 'can-act'}${p.enabled ? '' : ' pool-off'}${more(p, i) ? ' pool-more' : ''}">
-      <td><b${localPool(p.host) ? ' class="local-pool"' : ''}>${escapeHtml(p.label)}</b>${localPool(p.host) ? ' <span class="off-tag local-tag">local</span>' : ''}${p.emptyFirst ? EMPTY_TAG : ''}${p.wonLastRace ? ' <span class="trophy" title="Won the most recent race">🏆</span>' : ''}${p.enabled ? '' : ' <span class="off-tag">Off</span>'}</td>
+      <td><b${localPool(p.host) ? ' class="local-pool"' : ''}>${escapeHtml(p.label)}</b>${localPool(p.host) ? ' <span class="off-tag local-tag">local</span>' : ''}${PATH_TAGS[p.path] || ''}${p.emptyFirst ? EMPTY_TAG : ''}${p.wonLastRace ? ' <span class="trophy" title="Won the most recent race">🏆</span>' : ''}${p.enabled ? '' : ' <span class="off-tag">Off</span>'}${p.wonLastRace ? '' : ' <span class="trophy held" aria-hidden="true">🏆</span>'}</td>
       <td class="client">${escapeHtml(`${p.host}:${p.port}`)}</td>
       <td class="auto-col">${localPool(p.host) ? (run && run.own && run.own.id === p.id ? signedMs(0) : NONE) : signedMs(r?.vsOwnMs)}</td>
       <td class="pool-wins"><b>${!run ? num(p.wins) : trial ? num(r.firsts ?? 0) : run.own && run.own.id === p.id ? num(run.ownFirsts ?? 0) : NONE}</b></td>
@@ -2371,6 +2458,86 @@ function trafficPeriods(t) {
   return [['Today (UTC)', t.today], ['Last 7 days', t.week], ['Last 30 days', t.month]];
 }
 
+// The card at the top: what this node does for the network (13.12.2026).
+// Who caught up from it and the newest template come from /api/network on the
+// slow round; which peers take its new blocks unasked (hb_from), their kind
+// and their fee floor come with every peer list (window.peerLab.network).
+const POOLS_WHY = 'The sooner other pools have your block, the sooner they mine on top of it, and the less likely a rival block takes its place.';
+const HB_FROM_WHY = 'They picked your node as a high-bandwidth peer: a block your node gets or finds goes to them before Core has finished checking it.';
+let netInfo = null;
+let netPeers = null;
+async function refreshNetwork() {
+  netInfo = await api('/api/network');
+  drawNetwork();
+}
+// About 7,100, not 7,129: the template changes by the second.
+const roughly = (n) => num(n >= 1000 ? Math.round(n / 100) * 100 : n >= 100 ? Math.round(n / 10) * 10 : n);
+// The fee floor most of the peers above the node's own share, and how many
+// of the template's transactions they would not have: those under it.
+const FLOOR_MAX = 1000;
+function floorLine(hb, t) {
+  if (!t || t.minfee == null || !t.tx) return '';
+  const byFloor = new Map();
+  for (const p of hb) {
+    // A node still syncing asks for no transactions at all with a floor of
+    // millions of sat/vB (Core's MAX_MONEY feefilter): not a fee floor.
+    if (p.min_fee == null || !(p.min_fee > t.minfee + 1e-9) || p.min_fee > FLOOR_MAX) continue;
+    byFloor.set(p.min_fee, (byFloor.get(p.min_fee) || 0) + 1);
+  }
+  const [floor, peers] = [...byFloor].sort((a, b) => b[1] - a[1] || a[0] - b[0])[0] || [];
+  if (!peers) return '';
+  // What the template carries at that rate; a rate between two steps takes
+  // the lower one, which can only count fewer missing.
+  const at = t.rates.filter(([rate]) => rate <= floor + 1e-9).pop();
+  const missing = at ? t.tx - at[1] : 0;
+  if (missing <= 0) return '';
+  const who = hb.length === 1 ? 'That peer takes' : `${hl(num(peers))} of them ${peers === 1 ? 'takes' : 'take'}`;
+  const one = peers === 1;
+  return `${who} no transactions under ${hl(`${satVb(floor)} sat/vB`)}: if you find a block, ${one ? 'it' : 'they'} would have to fetch about ${hl(roughly(missing))} transactions from you before ${one ? 'it' : 'they'} can pass it on.`;
+}
+function drawNetwork() {
+  const card = document.getElementById('netCard');
+  const h = netInfo && netInfo.helped;
+  const helped = h && h.since && h.nodes
+    ? `Helped ${hl(num(h.nodes))} ${h.nodes === 1 ? 'node' : 'nodes'} catch up with the blockchain · ${hl(escapeHtml(fmtBytes(h.bytes)))} since ${escapeHtml(utcDay(h.since, true)).replace(/ /g, '\u00a0')}.`
+    : '';
+  // Not pool nodes: 9 of 10 had picked this node (13.12.2026), against one in
+  // four of the plain Core nodes, and three connections each from one pool -
+  // their software asks it of every peer, so it says nothing about who was
+  // first. A pool's block relay known by its address (M45Core, pools.go)
+  // has no "Pool node" kind but a pool, and counts with them.
+  const ofPool = (p) => p.kind === 'Pool node' || !!p.pool;
+  const hb = (netPeers || []).filter((p) => p.hb_from && !ofPool(p));
+  const hbHtml = hb.length
+    ? `Among the first to bring new blocks to <span class="net-hb" tabindex="0" title="${escapeHtml(HB_FROM_WHY)}">${hl(num(hb.length))} ${hb.length === 1 ? 'peer' : 'peers'}</span>.`
+    : '';
+  const floor = hb.length ? floorLine(hb, netInfo && netInfo.template) : '';
+  // They take a block found here at once, whyever they picked this node.
+  const pools = (netPeers || []).filter((p) => p.hb_from && ofPool(p)).length;
+  const poolsHtml = pools
+    ? `If you find a block, your node pushes it unasked to <span class="net-hb" tabindex="0" title="${escapeHtml(POOLS_WHY)}">${hl(num(pools))} ${pools === 1 ? 'node of a mining pool' : 'nodes of mining pools'}</span>.`
+    : '';
+  // Written only when it changed: the peer list comes every ten seconds.
+  const put = (id, text, html) => {
+    const el = document.getElementById(id);
+    if (el.dataset.was !== (html || text)) {
+      el.dataset.was = html || text;
+      if (html) putHtml(el, html); else el.textContent = text;
+    }
+    el.hidden = !(html || text);
+  };
+  put('netHelped', '', helped);
+  put('netHb', '', hbHtml);
+  put('netFloor', '', floor);
+  put('netPools', '', poolsHtml);
+  card.hidden = !(helped || hbHtml || poolsHtml);
+}
+// A tap shows the why on a phone, where there is no hover.
+document.getElementById('netCard').addEventListener('click', (e) => {
+  const tip = e.target.closest('.net-hb');
+  if (tip) showToast(tip.title, 'info');
+});
+
 async function refreshTraffic() {
   const t = await api('/api/traffic');
   // The arrows carry the colours of the bars, so they are the legend too.
@@ -2381,10 +2548,6 @@ async function refreshTraffic() {
       .map(([l, v]) => `<div class="t"><div class="l">${l}</div><div class="v">${arrows(v)}</div></div>`)
       .join('')
     : '<p class="hint">Nothing recorded yet - the first numbers appear within an hour of the app starting.</p>');
-  const h = t.helped;
-  document.getElementById('traffic-helped').textContent = h && h.since
-    ? `Helped ${num(h.nodes)} ${h.nodes === 1 ? 'node' : 'nodes'} sync · ${fmtBytes(h.bytes)} of blocks since ${utcDay(h.since, true).replace(/ /g, '\u00a0')}`
-    : '';
   // From the first day recorded on, in a frame as long as the server's days.
   lastTrafficDays = t.since ? { days: t.days.filter((d) => d.day >= t.since), slots: t.days.length } : null;
   drawTrafficChart();
@@ -2811,8 +2974,7 @@ document.body.addEventListener('click', async (e) => {
     pendingPeers.add(address);
   }
   const originalLabel = btn.textContent;
-  // Where the button stands when the answer comes (the reader may have scrolled meanwhile).
-  const tapTop = () => (btn.isConnected && btn.getBoundingClientRect().height ? btn.getBoundingClientRect().top : undefined);
+  const actionAt = Date.now();
   if (isPeerOrPoolAction) {
     btn.disabled = true;
     // The lock is an icon, not a label - replacing its text with an ellipsis
@@ -2855,7 +3017,7 @@ document.body.addEventListener('click', async (e) => {
     if (action === 'untrust') {
       await api('/api/peers/untrust', { method: 'POST', body: JSON.stringify({ address }) });
       justGone.set(address, Date.now());
-      markLeaving(address, 'Removed', tapTop());
+      markLeaving(address, 'Removed', rowTop(address), actionAt);
       recheckGone();
       showToast(`Removed ${address} as manual peer and disconnected it.`, 'success');
     }
@@ -2863,7 +3025,7 @@ document.body.addEventListener('click', async (e) => {
       await api('/api/peers/disconnect', { method: 'POST', body: JSON.stringify({ address }) });
       // A manual peer stays manual and Core dials it again, so only a non-manual one leaves the tables.
       const was = (lastPeerRanking || []).find((p) => p.address === address);
-      if (!was || !was.trusted) { justGone.set(address, Date.now()); markLeaving(address, 'Disconnected', tapTop()); }
+      if (!was || !was.trusted) { justGone.set(address, Date.now()); markLeaving(address, 'Disconnected', rowTop(address), actionAt); }
       recheckGone();
       showToast(`Disconnected ${address}.`, 'success');
     }
@@ -3174,7 +3336,7 @@ function startRefreshLoop() {
     rotating = true;
     try {
       // Traffic is written once an hour, so it rides on this slow round too.
-      await Promise.all([refreshRotation(), refreshTraffic()]);
+      await Promise.all([refreshRotation(), refreshTraffic(), refreshNetwork()]);
     } catch (err) {
       console.warn('Slot Fill or traffic refresh failed', err);
     } finally {

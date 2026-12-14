@@ -37,6 +37,10 @@
     const r = dashboard() && rankOf(p);
     return Boolean(r && r.first > 0);
   };
+  // "Never first" is a forecast from the software; a peer that has delivered
+  // a block first is shown as what it did, not as what it could not (review
+  // R-1212-05 #13: a btcd-library client with no services did deliver one).
+  const neverFirst = (p) => Boolean(p.no_relay) && !hasDelivered(p);
 
   function deliveredSet() {
     const b = liveBlock();
@@ -287,7 +291,7 @@
       if (ping != null) tip.append(": each time one more round trip to the peer, a ping of about ", hl(window.peerLab.fmtMs(ping)), " here plus checking the missing transactions");
       tip.append(". ");
     }
-    tip.append("Bitcoin Core keeps only 100 rejected or replaced transactions for rebuilding blocks by default (blockreconstructionextratxn). A larger value, e.g. 10000, can save some of these requests if your node had the missing transactions earlier, and uses a little more memory: Bitcoin Node app \u2192 Settings \u2192 Advanced, add ");
+    tip.append("Bitcoin Core keeps only 100 rejected or replaced transactions for rebuilding blocks by default (blockreconstructionextratxn). A larger value, e.g. 10000, can save some of these requests: Bitcoin Node app \u2192 Settings \u2192 Advanced, add ");
     const code = document.createElement("code");
     code.textContent = "blockreconstructionextratxn=10000";
     tip.append(code, ". Saving restarts Bitcoin Core.");
@@ -417,7 +421,9 @@
     if (!s || s.core_ms == null || !(s.entries || []).length) return null;
     const winner = s.entries.find((e) => e.rank === 1 && e.latency_ms != null);
     if (!winner) return null;
-    const own = s.entries.find((e) => e.own && e.latency_ms != null) || null;
+    // A pool app on this Umbrel only: a pool on another machine builds its
+    // job from another node, so it is not on this node's route.
+    const own = s.entries.find((e) => e.own && e.local && e.latency_ms != null) || null;
 
     const stops = [];
     // The winner is the zero. When it is the owner's own pool the two are one
@@ -450,38 +456,15 @@
       // Credited, but with no ping to place it by: named rather than drawn.
       sub: [!(lead && ping != null) && credited.length ? "via " + hostOf(credited[0].addr) : "your node"],
     });
-    if (b.template_ms != null) {
-      stops.push({ kind: "tpl", t: s.core_ms + b.template_ms, name: "Template", sub: ["ready in Core"], tx: b.template_tx });
-    }
-    // Three blocks in four have their template read later, untimed (relay
-    // profiler): no Template stop then, but the job stretch keeps its size.
-    if (own) stops.push({ kind: "own", t: own.latency_ms, name: own.label, sub: ["your job"], ...(b.template_ms == null && b.template_tx != null ? { tplTx: b.template_tx } : {}) });
+    // No "Template ready" stop since 12.12.2026: Peer Lab reads the template
+    // only after the pool has its job, so it has no time of its own. The
+    // stretch from Core to the job keeps the template's size.
+    if (own) stops.push({ kind: "own", t: own.latency_ms, name: own.label, sub: ["your job"], ...(b.template_tx != null ? { tplTx: b.template_tx } : {}) });
     for (const st of stops) if (typeof st.sub === "string") st.sub = [st.sub];
     return byTime(stops);
   }
 
-  // Core's template time is kept in whole milliseconds, the pool's job to the
-  // fraction, and with small templates the job is ready the same moment:
-  // rounding alone can put the job before the template it was built from.
-  // Within that much the template waits for it, and the job stretch - the
-  // one that says how many transactions the template carried - stays.
-  // Further apart, the template is this app's own call to Core, which the
-  // pool never waited for: moved, it showed 4 ms for a measured 64
-  // (21.11.2026). Then it is left out, and the stretch from Core to the job
-  // is drawn as measured.
-  const TEMPLATE_ROUNDING_MS = 2;
   function byTime(stops) {
-    const tpl = stops.find((s) => s.kind === "tpl");
-    const own = stops.find((s) => s.kind === "own");
-    if (tpl && own && own.t < tpl.t) {
-      if (tpl.t - own.t <= TEMPLATE_ROUNDING_MS) tpl.t = own.t;
-      else {
-        stops.splice(stops.indexOf(tpl), 1);
-        // The time goes, the size stays: how many transactions the template
-        // carried is a count, not a moment (24.11.2026).
-        own.tplTx = tpl.tx;
-      }
-    }
     return stops.sort((x, y) => x.t - y.t);
   }
 
@@ -495,9 +478,11 @@
     const n = (st) => `median of ${st.n} ${st.n === 1 ? "block" : "blocks"}`;
     const stops = [{ kind: "win", t: 0, name: "First pool", sub: ["first job"] }];
     if (m.peer) stops.push({ kind: "peer", t: m.peer.ms, name: "Your peer", sub: ["has the block"], title: n(m.peer), plain: true });
-    stops.push({ kind: "core", t: m.core.ms, name: "Core", sub: ["your node"], title: n(m.core) });
-    if (m.template) stops.push({ kind: "tpl", t: m.template.ms, name: "Template", sub: ["ready in Core"], title: n(m.template), tx: m.tx && m.tx.ms });
-    if (m.own) stops.push({ kind: "own", t: m.own.ms, name: m.own_label || "Your pool", sub: ["your job"], title: n(m.own) });
+    // gap: the stretch into this stop as its own median over the blocks (review
+    // R-1212-05 #11), not the difference of two medians.
+    const gaps = m.gaps || {};
+    stops.push({ kind: "core", t: m.core.ms, name: "Core", sub: ["your node"], title: n(m.core), ...(gaps.core ? { gap: gaps.core.ms } : {}) });
+    if (m.own) stops.push({ kind: "own", t: m.own.ms, name: m.own_label || "Your pool", sub: ["your job"], title: n(m.own), ...(m.tx ? { tplTx: m.tx.ms } : {}), ...(gaps.own ? { gap: gaps.own.ms } : {}) });
     return byTime(stops);
   }
 
@@ -539,22 +524,21 @@
   // Core had to ask for missing transactions; "at least" then, because the
   // round trip is only the floor.
   function stretch(a, z) {
-    const ms = window.peerLab.fmtMs(z.t - a.t);
+    // The typical route's stretch into Core or the own job has its own median
+    // (gap), taken only when the stretch starts where it was measured from.
+    const measured = z.gap != null && ((z.kind === "core" && a.kind === "peer") || (z.kind === "own" && a.kind === "core"));
+    const ms = window.peerLab.fmtMs(measured ? z.gap : z.t - a.t);
     if (a.kind === "peer" && z.kind === "core") {
       const kind = a.hb === 1 ? "⚡" : a.hb === 0 ? "announced" : "";
       const what = kind && a.asked ? kind + " + asked" : kind || (a.asked ? "asked" : "ping");
       return [what, (a.asked ? "at least\u00a0" : "~") + ms, HOP_WHY];
     }
-    if (a.kind === "win" && z.kind === "peer") return ["reaches your peer", ms, ""];
-    if (a.kind === "core" && z.kind === "tpl") return ["template", ms, "Core builds a new block template (getblocktemplate)"];
-    if (a.kind === "tpl" && z.kind === "own") {
-      // The template's size is most of the reason this stretch varies: the
-      // pool handles every transaction in it before it can send the job.
-      const tx = a.tx != null ? " · " + Math.round(a.tx).toLocaleString("en-US") + " tx" : "";
-      return ["job" + tx, ms, "Your pool notices the block and turns the template into a job" +
-        (tx ? " - the more transactions the template carries, the longer that takes" : "")];
-    }
-    // No template timing for this block: the two are one stretch.
+    // Your peer's stop is Core's moment less the round trips of the last hop;
+    // the time Core spent checking the block before it said so is in this
+    // stretch, not that one - it cannot be told apart (review 13.12.2026).
+    if (a.kind === "win" && z.kind === "peer") return ["reaches your peer", ms, "Includes the time Bitcoin Core takes to check the block."];
+    // The template's size is most of the reason this stretch varies: the
+    // pool handles every transaction in it before it can send the job.
     if (a.kind === "core" && z.kind === "own") {
       const tx = z.tplTx != null ? " · " + Math.round(z.tplTx).toLocaleString("en-US") + " tx" : "";
       return ["template + job" + tx, ms, "Core builds a new block template (getblocktemplate), your pool notices the block and turns it into a job" +
@@ -613,10 +597,13 @@
   function routeSwitch(box, view, n) {
     const sw = document.createElement("div");
     sw.className = "rt-switch";
-    for (const [v, label] of [["block", "This block"], ["median", `Typical \u00b7 last ${n}`]]) {
+    for (const [v, label] of [["block", "This block"], ["median", "Typical \u00b7 last "]]) {
       const btn = document.createElement("button");
       btn.type = "button";
       btn.textContent = label;
+      // Room for three digits: from 99 to 100 blocks the button grew 8 px and
+      // the one beside it moved (wackel check, 14.12.2026).
+      if (v === "median") btn.appendChild(document.createElement("span")).textContent = n;
       btn.className = v === view ? "on" : "";
       btn.setAttribute("aria-pressed", String(v === view));
       btn.addEventListener("click", () => setRouteView(v));
@@ -748,6 +735,22 @@
     for (let i = 1; i < journey.length; i++) seg(journey[i - 1], journey[i]);
   }
 
+  // A new block's race fills in over a second or two, pool by pool: drawn at
+  // first with the eight that had answered, the list shrank from thirteen
+  // and grew back row by row, and everything below the card went up and
+  // down with it (wackel check, 13.12.2026: 139 px). For a new block the
+  // rows of the last one are held, empty, while the others come in - a
+  // minute at most, for a pool taken out of the race since.
+  const RACE_HOLD_MS = 60_000;
+  const raceRows = { height: null, n: 0, hold: 0, since: 0 };
+  function heldRows(b, n) {
+    if (b.height !== raceRows.height) {
+      Object.assign(raceRows, { height: b.height, hold: raceRows.height == null ? 0 : raceRows.n, n: 0, since: Date.now() });
+    }
+    raceRows.n = Math.max(raceRows.n, n);
+    return Date.now() - raceRows.since < RACE_HOLD_MS ? Math.max(0, raceRows.hold - n) : 0;
+  }
+
   function renderBlockBody(b) {
     const body = $("blockBody");
     body.textContent = "";
@@ -761,10 +764,14 @@
     const h2 = document.createElement("summary");
     race.className = "pool-fold";
     h2.textContent = `Pools \u00b7 relative to the fastest${n ? " \u00b7 " + n : ""}`;
-    race.open = state.poolsOpen != null ? state.poolsOpen : n <= 4;
+    // Counted with the rows held for the last block: a new block drawn
+    // before its race came in had none, opened the fold by itself and kept
+    // it open (review, 14.12.2026).
+    const held = heldRows(b, n);
+    race.open = state.poolsOpen != null ? state.poolsOpen : n + held <= 4;
     race.addEventListener("toggle", () => { state.poolsOpen = race.open; });
     race.appendChild(h2);
-    if (!b.stratum || !(b.stratum.entries || []).length) {
+    if (!n && !held) {
       const p = document.createElement("p");
       p.className = "note";
       p.textContent = "No race recorded for this block.";
@@ -774,7 +781,7 @@
       // Places counted in the list as it stands: the stored rank keeps the
       // number of a pool deleted since, and the list skipped it (21.11.2026).
       let place = 0;
-      for (const e of b.stratum.entries) {
+      for (const e of (b.stratum && b.stratum.entries) || []) {
         const tr = document.createElement("tr");
         const rank = document.createElement("td");
         rank.className = "num miss";
@@ -798,6 +805,13 @@
           ? "no job"
           : e.latency_ms === 0 ? "first" : "+" + window.peerLab.fmtMs(e.latency_ms);
         tr.append(rank, label, delta);
+        t.appendChild(tr);
+      }
+      for (let i = 0; i < held; i++) {
+        const tr = document.createElement("tr");
+        tr.className = "race-held";
+        tr.setAttribute("aria-hidden", "true");
+        for (let c = 0; c < 3; c++) tr.appendChild(document.createElement("td")).textContent = " ";
         t.appendChild(tr);
       }
       race.appendChild(t);

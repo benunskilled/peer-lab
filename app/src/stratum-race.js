@@ -190,7 +190,15 @@ function syncConnections() {
 
   // Start connections for newly enabled pools.
   for (const pool of pools) {
-    if (active.has(pool.id)) continue;
+    const running = active.get(pool.id);
+    if (running) {
+      // Removed and added again under a new name, between two passes: the id
+      // and the connection stay, the name follows - into the same object the
+      // connection's handlers read, so the live race shows it too (review
+      // R-1212-05 #17).
+      if (running.pool.label !== pool.label) running.pool.label = pool.label;
+      continue;
+    }
 
     // Second line of defence behind the API's own validation (lib/validate.js).
     // net.connect() throws SYNCHRONOUSLY for a port outside 1-65535, and this
@@ -344,6 +352,9 @@ function writeRace(race, opts, tries = 1) {
   if (tries > 1 && opts.misses) stepAuto();
 }
 
+// A row for a pool deleted since the race opened: the foreign key refuses it.
+const isGonePool = (err) => /FOREIGN KEY/i.test(String(err && err.message)) || String(err && err.code) === 'SQLITE_CONSTRAINT_FOREIGNKEY';
+
 function writeRaceRows(race, { misses }) {
   let s;
   let id;
@@ -397,20 +408,21 @@ function writeRaceRows(race, { misses }) {
   }
   race.id = id;
 
-  // One statement per row rather than all of them in one transaction.
-  // `active` is only reconciled with stratum_pool every
-  // POOL_REFRESH_INTERVAL_MS, so for a few minutes after the user deletes a
-  // pool it still holds that pool's id - and an insert referencing a deleted
-  // pool violates the foreign key. ON CONFLICT resolution does NOT cover
-  // foreign-key violations, so inside one transaction that row took every
-  // other pool's row down with it on rollback: the race ended up with rows
-  // only for some pools, which is precisely the Win%/Miss bias that once had
-  // to be erased from the whole history.
-  // Per-row failure costs exactly that row, and never crashes this process.
+  // The rows go in inside writeRace's transaction. `active` is only
+  // reconciled with stratum_pool every POOL_REFRESH_INTERVAL_MS, so for a few
+  // minutes after the user deletes a pool it still holds that pool's id, and
+  // an insert for it violates the foreign key: that one row is skipped (SQLite
+  // ends only that statement). Any other failure takes the whole race back
+  // (review R-1212-05 #15) - kept, it was a race without its winner.
   for (const r of results) {
     try {
       s.recordReport.run(id, r.poolId, r.elapsedMs, r.rank, r.withTxs == null ? null : (r.withTxs ? 1 : 0));
     } catch (err) {
+      // Only a pool removed meanwhile is skipped. Anything else takes the
+      // whole race back (the transaction around this): kept, it was a race
+      // without its winner, and the same block written again later counted as
+      // a duplicate (review R-1212-05 #15).
+      if (!isGonePool(err)) throw err;
       logger.warn('failed to record pool report', { label: r.label, error: err.message });
     }
   }
@@ -424,6 +436,7 @@ function writeRaceRows(race, { misses }) {
     try {
       s.recordMiss.run(id, poolId);
     } catch (err) {
+      if (!isGonePool(err)) throw err;
       logger.warn('failed to record a miss for finalized race', { raceId: id, poolId, error: err.message });
     }
   }

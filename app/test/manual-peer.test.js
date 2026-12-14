@@ -372,11 +372,11 @@ test('adding a peer at capacity frees exactly one slot, and names what it droppe
   }
 });
 
-test('a refused addnode leaves no trusted row behind, and the dropped session is the price', async () => {
+test('a refused addnode leaves no trusted row behind, and an inbound session stays', async () => {
   const { server, port } = await withListeningPort();
   const address = `127.0.0.1:${port}`;
   try {
-    mock.method(rpc, 'getPeerInfo', async () => [{ addr: address, connection_type: 'inbound' }]);
+    mock.method(rpc, 'getPeerInfo', async () => [{ id: 7, addr: '127.0.0.1:51234', connection_type: 'inbound', servicesnames: ['NETWORK'] }]);
     const disconnects = [];
     mock.method(rpc, 'disconnectNode', async (addr) => { disconnects.push(addr); });
     mock.method(rpc, 'addNode', async () => { throw new Error('Error: Node address is invalid'); });
@@ -385,15 +385,10 @@ test('a refused addnode leaves no trusted row behind, and the dropped session is
 
     assert.equal(result.ok, false);
     assert.equal(db.instance.prepare('SELECT COUNT(*) AS n FROM trusted_peer WHERE address = ?').get(address).n, 0);
-    // Nothing of ours moved - no row, no eviction. But the old session is
-    // gone, and that is a genuine regression against the previous order,
-    // written down here rather than left to be rediscovered: clearing the way
-    // has to happen before the addnode or the addnode does not produce a
-    // connection at all, so a refusal after it costs the connection. It is
-    // bounded - this only runs when such a session exists, moments after a
-    // successful handshake to the same host - and the peer dialled in once,
-    // so it will dial in again.
-    assert.deepEqual(disconnects, [address], 'the way was cleared before the addnode was refused');
+    // Nothing moved, the live connection included: an inbound twin goes only
+    // once the add stands (review R-1212-05 #1, 12.12.2026). Core dials a
+    // manual peer while that host is connected inbound on another port.
+    assert.deepEqual(disconnects, [], 'a refused add costs no connection');
   } finally {
     server.close();
   }
@@ -428,7 +423,9 @@ test('an inbound session is found by host, not by its ephemeral address', async 
   const address = `127.0.0.1:${port}`;
   try {
     mock.method(rpc, 'getPeerInfo', async () => [
-      { id: 41, addr: '127.0.0.1:51234', connection_type: 'inbound', network: 'ipv4' },
+      { id: 41, addr: '127.0.0.1:51234', connection_type: 'inbound', network: 'ipv4', servicesnames: ['NETWORK', 'WITNESS'] },
+      // Another program on the same public IP: no block service, not the node.
+      { id: 42, addr: '127.0.0.1:51300', connection_type: 'inbound', network: 'ipv4', servicesnames: [] },
     ]);
     const disconnects = [];
     mock.method(rpc, 'disconnectNode', async (target) => { disconnects.push(target); });
@@ -436,7 +433,7 @@ test('an inbound session is found by host, not by its ephemeral address', async 
 
     await manualAddPeer(address);
 
-    assert.deepEqual(disconnects, [41], 'by Core\'s own peer id, so the two spellings cannot disagree again');
+    assert.deepEqual(disconnects, [41], 'by Core\'s own peer id, so the two spellings cannot disagree again; the tool stays');
   } finally {
     server.close();
   }

@@ -88,6 +88,13 @@ Where each tag comes from:
   exactly 3 % of the reward in blocks 972373, 974087 and 974683, the finder
   the rest. NiceHash announced 972373 and 974087 as EasyMining blocks
   (x.com/NiceHashMining/status/2112875109207724109 and .../2116771269089656836).
+- Luxor, "Mined by Luxor PPLNS" and bc1qjwpg2qtuqymlhcv44lekg4xfjymxdz00uqqw5y:
+  block 979362 says "Mined by Luxor PPLNS w/ LuxOS" and pays its reward to that
+  address, which mempool.space does not know. stratum.work's feed from Luxor's
+  own stratum server handed out 77 jobs at that height with exactly this text
+  and this address (stratum.work/api/mining-notify?height=979362, checked
+  12 December 2026). Luxor's docs describe only FPPS, so what "PPLNS" means
+  there is open; the pool is Luxor's.
 
 When mempool/mining-pools takes one of them in, its entry here can go
 (Braiins Solo, Parasite, Public Pool, FutureBit Apollo Solo and MARA's

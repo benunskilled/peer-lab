@@ -214,7 +214,7 @@
   // so nothing needs a pointer to be read.
   const placeTitle = (p) => p.network === "not_publicly_routable" ? (p.app || "This Umbrel")
     : p.region || (p.cc ? regionName(p.cc) : netLabel(p.network));
-  const neverNote = (p) => !p.no_relay ? ""
+  const neverNote = (p) => !neverFirst(p) ? ""
     : p.fork ? "Probably on a chain of its own, not yours - then it cannot deliver one of your blocks first."
     : p.no_services ? "Offers no services, so your node never asks it for blocks - it will not deliver one first."
     : "Software that does not pass blocks on - this peer can never deliver one first.";
@@ -315,8 +315,8 @@
           const what = span("pc-what");
           const testing = onTrial(p);
           const label = testing ? "Testing" : p.linking_lion ? "LinkingLion" : p.kind;
-          const pill = span("kind " + (testing || p.offline ? "never" : p.linking_lion ? "lion" : p.kind === "Disguised" ? "disg" : p.no_relay ? "never" : "first"),
-            (p.no_relay && !testing ? "\u2298 " : "") + label);
+          const pill = span("kind " + (testing || p.offline ? "never" : p.linking_lion ? "lion" : p.kind === "Disguised" ? "disg" : neverFirst(p) ? "never" : "first"),
+            (neverFirst(p) && !testing ? "\u2298 " : "") + label);
           if (testing) pill.title = TRIAL_TITLE;
           // The marks in a slot of their own, as in the table: every pill starts in one place, mark or none.
           const marks = span("hb-marks");
@@ -409,7 +409,7 @@
         // LinkingLion has its own pill whatever software it claims; the
         // software stays in the line under it.
         const testing = onTrial(p);
-        pill.className = "kind " + (testing || p.offline ? "never" : p.linking_lion ? "lion" : p.kind === "Disguised" ? "disg" : p.no_relay ? "never" : "first");
+        pill.className = "kind " + (testing || p.offline ? "never" : p.linking_lion ? "lion" : p.kind === "Disguised" ? "disg" : neverFirst(p) ? "never" : "first");
         // The pill says the kind and nothing else, for every peer: what Core
         // saw (no services, no tx, no headers) is in the panel. Software that
         // passes no blocks on gets the ⊘ and a muted row; "never first" is
@@ -417,7 +417,7 @@
         // services" it said the same twice).
         // One layout in every row, and the pill is never cut.
         const label = testing ? "Testing" : p.linking_lion ? "LinkingLion" : p.kind;
-        if (p.no_relay && !testing) {
+        if (neverFirst(p) && !testing) {
           const ico = document.createElement("span");
           ico.className = "ico";
           ico.textContent = "⊘";

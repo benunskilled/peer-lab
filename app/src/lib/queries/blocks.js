@@ -2,11 +2,13 @@
 
 const db = require('../db');
 const prevhash = require('../prevhash');
+const { umbrelPool } = require('../local-pools');
+const { isLocalHost } = require('../stratum-auto');
 
 // One block as the page reads it, from relay_race.
 const RACE_COLUMNS = `id, block_hash AS blockHash, block_height AS blockHeight, detected_at AS detectedAt,
   pool_name AS poolName, pool_tag AS poolTag, pool_source AS poolSource,
-  template_ms AS templateMs, template_tx AS templateTx, first_ping_ms AS firstPingMs,
+  template_tx AS templateTx, first_ping_ms AS firstPingMs,
   recon, recon_missing_bytes AS reconMissingBytes, block_size AS blockSize, first_hb AS firstHb,
   first_count AS firstCount`;
 
@@ -93,7 +95,7 @@ function stratumForBlock(blockHash) {
   const entries = db.instance
     .prepare(
       `SELECT sp.label AS label, sp.host AS host, sp.port AS port,
-              sp.is_default AS isDefault,
+              sp.is_default AS isDefault, sp.chosen AS chosen,
               so.latency_ms AS latencyMs, so.rank AS rank, so.with_txs AS withTxs
          FROM stratum_observation so
          JOIN stratum_pool sp ON sp.id = so.pool_id
@@ -108,6 +110,12 @@ function stratumForBlock(blockHash) {
       // A pool the owner added himself rather than one of the public ones
       // this app ships with - the answer to "and how did mine do".
       own: !e.isDefault,
+      // A pool app on this Umbrel (lib/local-pools): its job is built from
+      // this node's template, so it belongs on this node's route. A pool
+      // added by hand on another machine builds from another node.
+      local: Boolean(umbrelPool(e, isLocalHost)),
+      // Still in the race, not unticked or removed since.
+      chosen: e.chosen === 1,
       latencyMs: e.latencyMs,
       rank: e.rank,
       // No job inside the race window. Kept as a row rather than dropped: a
@@ -160,30 +168,39 @@ function hopPings(firstHb, recon) {
 }
 
 function routeMedian(limit = ROUTE_MEDIAN_BLOCKS) {
-  // The newest block is written in steps - template time and the stratum race
+  // The newest block is written in steps - its template and the stratum race
   // land after the block itself - so the key follows those too, or the
   // newest block stayed out of the median until the next one came.
   const head = db.instance
-    .prepare(`SELECT id, (template_ms IS NOT NULL) + 2 * (template_tx IS NOT NULL) AS t, first_ping_ms IS NOT NULL AS p, recon AS r,
+    .prepare(`SELECT id, template_tx IS NOT NULL AS t, first_ping_ms IS NOT NULL AS p, recon AS r,
                      (SELECT MAX(rowid) FROM stratum_observation) AS obs,
+                     -- Unticking, removing or renaming a pool changes the route's own pool
+                     -- (a pool added again keeps its id, with the new name: review R-1212-04).
+                     (SELECT group_concat(id || '=' || label, '|') FROM stratum_pool WHERE chosen = 1 AND is_default = 0) AS ownIds,
                      -- A block written late (older detected_at, higher id) changes this.
                      (SELECT MAX(id) FROM relay_race) AS maxId
                 FROM relay_race ORDER BY detected_at DESC, id DESC LIMIT 1`)
     .get();
   if (!head) return null;
-  const key = `${head.id}:${head.maxId}:${head.t}:${head.p}:${head.r}:${head.obs}:${limit}`;
+  const key = `${head.id}:${head.maxId}:${head.t}:${head.p}:${head.r}:${head.obs}:${head.ownIds}:${limit}`;
   if (routeCache.key === key) return routeCache.value;
 
   const races = db.instance
     .prepare(
       `SELECT block_hash AS blockHash, detected_at AS detectedAt,
-              template_ms AS templateMs, template_tx AS templateTx, first_ping_ms AS firstPingMs,
+              template_tx AS templateTx, first_ping_ms AS firstPingMs,
               first_hb AS firstHb, recon
          FROM relay_race ORDER BY detected_at DESC, id DESC LIMIT ?`,
     )
     .all(limit);
 
-  const core = [], peer = [], template = [], tx = [];
+  const core = [], peer = [], tx = [];
+  // The stretches as durations, block by block (review R-1212-05 #11): the
+  // difference of two stops' medians is not the typical time between them -
+  // three blocks with Core at 0/100/200 and the job at 500/110/210 took 10 ms
+  // typically, not 110. Peer to Core, and Core to the own pool's job.
+  const hop = [];
+  const job = new Map(); // per own pool, as the stops
   // Per own pool, not the fastest own pool of each block: with two of them
   // that was a median of whichever won, shown under one pool's name - a
   // number neither pool ever had. The route shows the own pool measured in
@@ -194,26 +211,37 @@ function routeMedian(limit = ROUTE_MEDIAN_BLOCKS) {
     if (!race || !race.createdAt) continue;
     const c = r.detectedAt - race.createdAt;
     core.push(c);
-    if (r.firstPingMs != null) peer.push(c - r.firstPingMs * hopPings(r.firstHb, r.recon));
-    if (r.templateMs != null) template.push(c + r.templateMs);
-    // Its size from the same blocks as its time: three in four are read
-    // later and untimed (relay-profiler templateLate).
-    if (r.templateMs != null && r.templateTx != null) tx.push(r.templateTx);
+    if (r.firstPingMs != null) {
+      peer.push(c - r.firstPingMs * hopPings(r.firstHb, r.recon));
+      hop.push(r.firstPingMs * hopPings(r.firstHb, r.recon));
+    }
+    // How many transactions the template carried. No "Template ready" stop
+    // since 12.12.2026: Peer Lab no longer asks Core at the pool's moment
+    // (relay-profiler readTemplate), so it has no such time.
+    if (r.templateTx != null) tx.push(r.templateTx);
     for (const e of race.entries) {
-      if (!e.own || e.latencyMs == null) continue;
+      // Only this Umbrel's pool apps still in the race (review 12.12.2026):
+      // one removed since stayed on the typical route, and one on another
+      // machine was drawn with this node's template size.
+      if (!e.own || !e.local || !e.chosen || e.latencyMs == null) continue;
       const k = `${e.host}:${e.port}`;
       if (!ownPools.has(k)) ownPools.set(k, { label: e.label, ms: [] });
       ownPools.get(k).ms.push(e.latencyMs);
+      if (!job.has(k)) job.set(k, []);
+      job.get(k).push(e.latencyMs - c);
     }
   }
   // Ties go to the pool met first, which is the one in the newest block.
   let ownPool = null;
-  for (const p of ownPools.values()) if (!ownPool || p.ms.length > ownPool.ms.length) ownPool = p;
+  let ownKey = null;
+  for (const [k, p] of ownPools) if (!ownPool || p.ms.length > ownPool.ms.length) { ownPool = p; ownKey = k; }
   const own = ownPool ? ownPool.ms : [];
   const ownLabel = ownPool ? ownPool.label : null;
   const stop = (xs) => (xs.length ? { ms: median(xs), n: xs.length } : null);
+  // gaps.core: peer to Core; gaps.own: Core to the own pool's job.
+  const gaps = { core: stop(hop), own: stop(ownKey ? job.get(ownKey) : []) };
   const value = core.length
-    ? { blocks: core.length, core: stop(core), peer: stop(peer), template: stop(template), own: stop(own), tx: stop(tx), ownLabel }
+    ? { blocks: core.length, core: stop(core), peer: stop(peer), own: stop(own), tx: stop(tx), ownLabel, gaps }
     : null;
   routeCache = { key, value };
   return value;
@@ -392,5 +420,5 @@ function reconstructionLast(n = ROUTE_MEDIAN_BLOCKS) {
 
 module.exports = {
   reconstructionLast,
-  latestBlock, blockDetail, routeMedian, hopPings, deliveredEver, attributionHealth, ATTRIBUTION_WINDOW_MS,
+  latestBlock, blockDetail, routeMedian, stratumForBlock, hopPings, deliveredEver, attributionHealth, ATTRIBUTION_WINDOW_MS,
 };

@@ -12,40 +12,6 @@
 const config = require('../config');
 
 /**
- * The manual peers that may be evicted right now to make room for a better
- * one - everybody except those still inside their new-peer grace.
- *
- * A peer that has only just taken a slot has barely any record yet, so it
- * reads as the weakest of the eight no matter how good it actually is. Both
- * eviction paths would then hand its slot to anyone with a longer history,
- * which drops the newcomer back into the candidate pool - where its own full
- * history counts again and immediately wins the slot back. That loop ran for
- * hours on a real node, one disconnect and one addnode every ten minutes,
- * between two peers 0.2 points apart.
- *
- * Note this only shields against being out-ranked. A peer that never connects
- * at all is still retired by retireOfflineManualPeers on the offline grace -
- * otherwise a bad address would hold a scarce slot for fifty blocks it was
- * never present for.
- *
- * With every slot inside the grace this returns nothing, and no swap happens
- * this pass. That is the intended outcome, not a failure: there is no one it
- * would be fair to displace yet.
- *
- * The other half of "who loses the slot" is queries.weakestTrustedPeer, which
- * lives over there because the interactive "Add as Manual" at capacity has to
- * reclaim a slot by exactly the same standard this does. Both eviction paths
- * compose the two: the weakest *of the evictable ones*.
- */
-function evictableTrusted(trusted) {
-  // A peer with the star set is never a candidate for displacement, at any
-  // record. That is what the star means: this one stays, whatever the
-  // measurement says, because the reason for keeping it is not something this
-  // app can measure - a friend's node, a second node of your own.
-  return trusted.filter((p) => !p.kept && !p.withinNewManualGrace);
-}
-
-/**
  * How long this manual peer has been unreachable *as a manual peer*.
  *
  * Two clocks, and the answer is whichever started later. The obvious one is
@@ -105,7 +71,6 @@ function fmtHours(ms) {
 }
 
 module.exports = {
-  evictableTrusted,
   offlineForMs,
   offlineGraceMs,
   fmtHours,
