@@ -2743,7 +2743,8 @@ if (firstFold) {
 function foldSums() {
   const rot = document.getElementById('rotation-toggle');
   // Folded, the card says what Slot Fill is doing in a few words.
-  document.getElementById('rotation-sum').textContent = !rot.checked ? 'off'
+  // Off, the folded line also says what switching it on is for (14.12.2026).
+  document.getElementById('rotation-sum').textContent = !rot.checked ? 'off \u00b7 fills free manual slots'
     : lastSlotStatus && lastSlotStatus.enabled ? slotStatusText(lastSlotStatus.status, Date.now()).short : 'on';
   const pools = document.querySelectorAll('#pool-table input[data-action="toggle-pool"]:checked').length;
   // During a pools test, its progress instead (04.12.2026).
