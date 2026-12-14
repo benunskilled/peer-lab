@@ -683,8 +683,8 @@ function getOrCreatePeer(address) {
   return getPeerStmt.get(address);
 }
 
-// DELETEs (queries.pruneOldData) free up rows but SQLite never shrinks the
-// file on disk for them on its own - only VACUUM actually reclaims that
+// DELETEs (the prunes in queries/maintenance.js) free up rows but SQLite
+// never shrinks the file on disk for them on its own - only VACUUM reclaims that
 // space. VACUUM briefly needs up to ~2x the file's current size and
 // rewrites the whole thing, so it's throttled to at most once a week
 // (tracked in `meta`) rather than run after every prune - the DB stays
@@ -697,20 +697,27 @@ function maybeVacuum() {
   if (Date.now() - last < VACUUM_INTERVAL_MS) return false;
 
   // A calendar is the wrong trigger for this. VACUUM rewrites the entire file
-  // under an exclusive lock, and this file is append-only in every way that
-  // matters: relay_observation and relay_race are deliberately never pruned
-  // (they ARE the ranking), so the only deletions are transient peer sessions
-  // and expired stratum history - a rounding error against the relay data.
-  // Measured on a year-old database: freelist_count was 0, and the VACUUM took
-  // eleven seconds on NVMe to reclaim nothing. On the SD or USB storage an
-  // Umbrel usually runs on, considerably longer.
+  // under an exclusive lock, and most weeks there is little to reclaim. Back
+  // when relay_observation was never pruned, the only deletions were feeler
+  // sessions and expired stratum history: measured on a year-old database,
+  // freelist_count was 0, and the VACUUM took eleven seconds on NVMe to
+  // reclaim nothing. On the SD or USB storage an Umbrel usually runs on,
+  // considerably longer.
+  //
+  // The daily prunes do more now - relay rows past the retention, inbound
+  // peers that never delivered first (queries/maintenance.js) - but once the
+  // retention has caught up, a day frees about what the next day's rows
+  // take, and SQLite fills free pages before it grows the file. A large free
+  // share is left by one-off events: the retention working off a long
+  // history in its first weeks, or the relay_observation rebuild in open()
+  // (rebuildRelayObservation), which frees the old table whole.
   //
   // That matters beyond wasted I/O. The exclusive lock outlasts the 10s
   // busy_timeout that db.js sets *because of* this VACUUM, so a block landing
   // inside the window loses its race - the one kind of data this app cannot
   // reconstruct. Ask the file whether there is anything to reclaim instead,
   // which makes this a no-op in the normal case and lets it run after an
-  // unusually large prune, the only case it was ever for.
+  // unusually large prune or the rebuild, the only cases it is for.
   const freePages = db.pragma('freelist_count', { simple: true });
   const totalPages = db.pragma('page_count', { simple: true });
   if (!totalPages || freePages / totalPages < VACUUM_MIN_FREE_FRACTION) {
@@ -838,12 +845,14 @@ function resetPoolHistory() {
 /**
  * How much disk this app's data actually occupies, write-ahead log included.
  *
- * Worth surfacing rather than leaving to be discovered: relay_observation is
- * deliberately never pruned - it is the ranking - so the file only ever grows,
- * at roughly four megabytes a day on a node with a couple of hundred peers -
- * measured, 23 MB over 5.7 days and 864 blocks at about 200 peers, so a gigabyte
- * and a half a year. That is a fine price for the measurement, but nobody should
- * have to find it out by running out of disk.
+ * Worth surfacing rather than leaving to be discovered: relay_observation, a
+ * row per connected peer per block, is most of the file. Before the relay
+ * retention it grew without end, at roughly four megabytes a day on a node
+ * with a couple of hundred peers (measured, 23 MB over 5.7 days and 864
+ * blocks at about 200 peers). Since 03.12.2026 a peer's row for a block it did
+ * not deliver first goes after config.relayObservationRetentionDays, so the
+ * file levels off after that many days; what still grows for good is one
+ * block row and its Firsts per block, and the peers that delivered one.
  *
  * The WAL is counted because it is real disk usage and can be a large fraction
  * of the total between checkpoints. A missing file is simply zero - the sizes

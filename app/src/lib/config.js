@@ -214,8 +214,9 @@ module.exports = {
   // A peer that has EVER appeared in relay_observation (i.e. was actually
   // connected at the moment a block landed, at least once) is one of the
   // relatively few long-lived connections the ranking is actually about -
-  // its peer row and full session history are never pruned, no matter how
-  // old, same as a manually trusted peer. Everything else - crawler bots,
+  // its peer row and full session history are kept however old, same as a
+  // manually trusted peer (an inbound one that never delivered first goes
+  // after neverFirstPeerRetentionDays, below). Everything else - crawler bots,
   // one-off inbound probes, feelers and addr-fetch connections that came
   // and went without ever once being around for a block - has no
   // analytical value here. Bitcoin Core's P2P layer churns through

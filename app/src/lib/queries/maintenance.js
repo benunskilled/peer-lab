@@ -48,8 +48,8 @@ function pruneOldData({
     // "Has relay history" is asked of peer_relay_stats rather than of
     // relay_observation: db.js's triggers keep exactly one row there per peer
     // that appears in relay_observation, so it is the same set of peers - one
-    // row each, instead of scanning a table that is never pruned and holds one
-    // row per peer per block (millions, on a node that has run for months).
+    // row each, instead of scanning a table that holds one row per peer per
+    // block (over a million, even with the relay retention).
     const feelerSessionsDeleted = db.instance
       .prepare(
         `DELETE FROM peer_session
@@ -76,7 +76,8 @@ function pruneOldData({
       .run().changes;
 
     // Rollup rows only ever exist for peers that appear in relay_observation,
-    // and those peers are never pruned - so this should always be a no-op.
+    // and the one prune that removes such a peer (pruneNeverFirstPeers)
+    // removes its rollup row with it - so this should always be a no-op.
     // It runs anyway so the summary table can never outlive its peer and
     // silently resurrect a stale row under a recycled id.
     db.instance.prepare(`DELETE FROM peer_relay_stats WHERE peer_id NOT IN (SELECT id FROM peer)`).run();

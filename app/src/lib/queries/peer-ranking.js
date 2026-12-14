@@ -185,10 +185,11 @@ function peerRankingSql() {
        FROM peer p
        LEFT JOIN trusted_peer tp ON tp.address = p.address
        -- Two GROUP BY passes over the whole of relay_observation used to sit
-       -- here. That table is deliberately never pruned, so their cost grew
-       -- with every block the node ever saw; peer_relay_stats holds the same
-       -- totals as one row per peer, kept exact by triggers on
-       -- relay_observation itself (see db.js), so it cannot drift.
+       -- here. That table holds a row per peer per block (only the rows past
+       -- the relay retention go), so their cost grew with the history;
+       -- peer_relay_stats holds the same totals as one row per peer, kept
+       -- exact by triggers on relay_observation itself (see db.js), so it
+       -- cannot drift.
        LEFT JOIN peer_relay_stats prs ON prs.peer_id = p.id
        LEFT JOIN peer_session os ON os.peer_id = p.id AND os.ended_at IS NULL
        LEFT JOIN (
