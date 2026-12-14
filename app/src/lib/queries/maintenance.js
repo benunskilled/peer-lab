@@ -48,8 +48,8 @@ function pruneOldData({
     // "Has relay history" is asked of peer_relay_stats rather than of
     // relay_observation: db.js's triggers keep exactly one row there per peer
     // that appears in relay_observation, so it is the same set of peers - one
-    // row each, instead of scanning a table that is never pruned and holds one
-    // row per peer per block (millions, on a node that has run for months).
+    // row each, instead of scanning a table that holds one row per peer per
+    // block (over a million, even with the relay retention).
     const feelerSessionsDeleted = db.instance
       .prepare(
         `DELETE FROM peer_session
@@ -76,7 +76,8 @@ function pruneOldData({
       .run().changes;
 
     // Rollup rows only ever exist for peers that appear in relay_observation,
-    // and those peers are never pruned - so this should always be a no-op.
+    // and the one prune that removes such a peer (pruneNeverFirstPeers)
+    // removes its rollup row with it - so this should always be a no-op.
     // It runs anyway so the summary table can never outlive its peer and
     // silently resurrect a stale row under a recycled id.
     db.instance.prepare(`DELETE FROM peer_relay_stats WHERE peer_id NOT IN (SELECT id FROM peer)`).run();
@@ -125,8 +126,10 @@ function pruneNeverFirstPeers({ days = config.neverFirstPeerRetentionDays, maxSt
         // once what is left fits. Before, the first peer was taken whole,
         // however many rows it had.
         if (!ids.length) {
-          const gone = db.instance.prepare(`DELETE FROM relay_observation WHERE rowid IN
-            (SELECT rowid FROM relay_observation WHERE peer_id = ? LIMIT ?)`).run(r.id, MAX_ROWS_PER_STEP).changes;
+          // By key, not rowid: the table has none (db.js). Both halves go
+          // along idx_relay_obs_peer_race.
+          const gone = db.instance.prepare(`DELETE FROM relay_observation WHERE peer_id = @id AND race_id IN
+            (SELECT race_id FROM relay_observation WHERE peer_id = @id LIMIT @n)`).run({ id: r.id, n: MAX_ROWS_PER_STEP }).changes;
           // Rows left: the next step goes on. None left - its count is above
           // its rows, as after the relay retention (pruneOldRelayRows) - and
           // the peer goes now, or it would stand first in every step.
@@ -189,8 +192,10 @@ function pruneOldRelayRows({ days = config.relayObservationRetentionDays, maxSte
       ON CONFLICT(key) DO UPDATE SET value = excluded.value`).run(String(line));
   }
   const from = keptFrom();
-  const del = db.instance.transaction(() => db.instance.prepare(`DELETE FROM relay_observation WHERE rowid IN
-      (SELECT rowid FROM relay_observation WHERE race_id < ? AND first = 0 LIMIT ?)`).run(from, MAX_ROWS_PER_STEP).changes);
+  // By key, not rowid: the table has none (db.js). The oldest rows first,
+  // along the primary key.
+  const del = db.instance.transaction(() => db.instance.prepare(`DELETE FROM relay_observation WHERE (race_id, peer_id) IN
+      (SELECT race_id, peer_id FROM relay_observation WHERE race_id < ? AND first = 0 LIMIT ?)`).run(from, MAX_ROWS_PER_STEP).changes);
   let removed = 0;
   for (; steps < maxSteps; steps += 1) {
     const n = del.immediate();
