@@ -152,11 +152,17 @@ CREATE TABLE IF NOT EXISTS peer_session (
   min_ping_ms REAL,
   last_ping_ms REAL
 );
--- No standalone index on peer_session(peer_id): idx_peer_session_open below
--- starts with the same column, so SQLite already uses it for a plain
--- peer_id lookup. A second copy only cost write amplification on one of the
--- two busiest tables in the schema.
-CREATE INDEX IF NOT EXISTS idx_peer_session_open ON peer_session(peer_id, ended_at);
+-- No standalone index on peer_session(peer_id): idx_peer_session_peer_started
+-- below starts with the same column, so SQLite uses it for a plain peer_id
+-- lookup and for the foreign key check of DELETE FROM peer.
+--
+-- idx_peer_session_open (peer_id, ended_at) is gone since 14.12.2026: the
+-- lookups of a peer's open session take the partial idx_peer_session_live or
+-- walk that one peer's sessions newest first. Measured on 20,000 peers and
+-- 100,000 sessions without it: the ranking 6.8 -> 6.3 ms, the offline manual
+-- peers 0.16 -> 0.21 ms, the daily feeler prune 1.3 -> 1.6 ms - noise, against
+-- one more index for every session write to keep up to date.
+DROP INDEX IF EXISTS idx_peer_session_open;
 
 CREATE INDEX IF NOT EXISTS idx_peer_session_peer_started ON peer_session(peer_id, started_at DESC);
 -- Partial index over just the currently-open sessions. liveSummary() runs

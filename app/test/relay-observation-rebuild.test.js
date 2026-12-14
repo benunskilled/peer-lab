@@ -87,7 +87,8 @@ test.before(() => {
   execFileSync(process.execPath, ['-e', `require(${JSON.stringify(DB_MODULE)}).open().close();`], { env: childEnv });
   const h = new Database(file);
   h.pragma('foreign_keys = ON');
-  h.exec(`DROP TABLE relay_observation; ${OLD_RELAY_OBSERVATION}`);
+  h.exec(`DROP TABLE relay_observation; ${OLD_RELAY_OBSERVATION}
+    CREATE INDEX idx_peer_session_open ON peer_session(peer_id, ended_at);`);
   assert.doesNotMatch(relaySql(h), /WITHOUT ROWID/);
   const peer = h.prepare('INSERT INTO peer (address, first_seen_at) VALUES (?, ?)');
   const race = h.prepare('INSERT INTO relay_race (block_hash, detected_at) VALUES (?, ?)');
@@ -134,6 +135,8 @@ test('four processes opening an old database at once rebuild it once, every row 
     assert.equal(h.prepare(`SELECT COUNT(*) AS n FROM sqlite_schema WHERE name LIKE 'relay_observation_%'`).get().n, 0, 'no copy left behind');
     assert.equal(h.pragma('quick_check', { simple: true }), 'ok');
     assert.deepEqual(h.prepare('PRAGMA foreign_key_check(relay_observation)').all(), []);
+    // Dropped on the same open (14.12.2026).
+    assert.equal(h.prepare(`SELECT COUNT(*) AS n FROM sqlite_schema WHERE name = 'idx_peer_session_open'`).get().n, 0);
   } finally {
     h.close();
   }
