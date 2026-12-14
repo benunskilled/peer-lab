@@ -1480,7 +1480,7 @@ details.card.panel > *:not(summary) { margin-top: 14px; }
 /* The same for the other small controls (21.11.2026: under 32 px on a phone). Grown up and down only, so
    buttons side by side do not take each other's taps. */
 .map-card .map-legend .legend-pick, .b-peer, .rt-switch > button, .region-pick, .panel button.secondary,
-.map-zoom button, #zoomIn, #zoomOut, #zoomReset, .pool-fold > summary, .footer-source { position: relative; }
+#zoomIn, #zoomOut, #zoomReset, .pool-fold > summary, .footer-source { position: relative; }
 .map-card .map-legend .legend-pick::after { content: ""; position: absolute; inset: -8px 0; }
 .b-peer::after { content: ""; position: absolute; inset: -6px 0; }
 .rt-switch > button::after { content: ""; position: absolute; inset: -5px 0; }

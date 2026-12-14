@@ -109,18 +109,10 @@
     store.set(FOLD_KEY, JSON.stringify([...folded]));
   }
   foldable($("mapCard"), $("mapHead"), "map");
-  // The legend: folded the first time, on every width (14.11.2026: open, it
-  // stood between the map and the tables on every visit); after that it stays
-  // as the reader left it. A new key, so a page that met the old rule (open on
-  // a wide screen) folds it once too.
-  if ($("keyCard")) {
-    if (store.get("peerlab.keyFolded") == null) {
-      store.set("peerlab.keyFolded", "1");
-      folded.add("key");
-      store.set(FOLD_KEY, JSON.stringify([...folded]));
-    }
-    foldable($("keyCard"), $("keyHead"), "key");
-  }
+  // The legend: folded the first time with the rest (above; 14.11.2026: open,
+  // it stood between the map and the tables on every visit); after that it
+  // stays as the reader left it.
+  if ($("keyCard")) foldable($("keyCard"), $("keyHead"), "key");
   // The block card does not fold itself (12.11.2026): its head is two short
   // lines, and everything else is in its one fold, "Details".
 
