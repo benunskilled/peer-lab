@@ -318,6 +318,14 @@ th button:focus-visible, summary:focus-visible { outline: 2px solid var(--accent
   .zoom { right: 6px; bottom: 4px; gap: 4px; flex-direction: row; }
   .zoom button { width: 28px; height: 28px; }
 }
+/* For a finger, the small zoom buttons and the filter's × reach a little past
+   what is drawn (review 14.12.2026: 26-28 px, under the usual 36 or more).
+   The look and the layout stay as they are. */
+@media (pointer: coarse) {
+  .zoom button, .linkish { position: relative; }
+  .zoom button::after { content: ""; position: absolute; inset: -4px -2px; }
+  .linkish::after { content: ""; position: absolute; inset: -6px; }
+}
 
 .tooltip {
   position: absolute; pointer-events: none; z-index: 2; min-width: 170px;

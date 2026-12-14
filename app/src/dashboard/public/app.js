@@ -2898,6 +2898,26 @@ function showToast(message, kind) {
   }
 }
 
+// On a phone there is no hover, so a tooltip never showed: some sixty
+// explanations (tags, column heads, the trophy) were out of reach there
+// (review 14.12.2026). A tap on one shows it as a toast, as the net card's
+// and the pool list's tags already did. Only a small mark or a column head:
+// a tap on a row cell still opens the row, and a button, a link or a switch
+// does what it does. A tag inside a row shows its word and leaves the row.
+// Not the numbers on a peer's card (First/Blocks): they are much of the card,
+// and a tap there opens the peer.
+const TAP_TIP = 'span[title]:not(.pc-x), b[title], i[title], small[title], abbr[title], th[title]';
+const TAP_ACTS = 'button, a, input, select, textarea, label, summary, [data-action]';
+if (window.matchMedia && window.matchMedia('(hover: none)').matches) {
+  document.addEventListener('click', (e) => {
+    const tip = e.target.closest && e.target.closest(TAP_TIP);
+    if (!tip || !tip.title || tip.dataset.why || tip.closest(TAP_ACTS) || e.target.closest(TAP_ACTS)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    showToast(tip.title, 'info');
+  }, true);
+}
+
 // Quick-fill for the solo pools available in the Umbrel app store. The list,
 // with the container name and internal stratum port of each and why those
 // differ from what a miner on the LAN uses, lives in src/lib/local-pools.js;
