@@ -86,6 +86,9 @@
   // open unless the reader closed it (28.10.2026).
   const FOLD_KEY = "peerlab.folded";
   const folded = new Set((() => { try { return JSON.parse(store.get(FOLD_KEY)) || []; } catch { return []; } })());
+  // What a folded card leaves out until it opens, by card: a peer group's
+  // table (renderTables).
+  const unbuilt = new WeakMap();
   // The dashboard's foldable, with this script's store and fitting.
   // window.peerLab, not dashboard(): this runs before that is declared.
   function foldable(card, title, id) {
@@ -94,7 +97,11 @@
       save: () => store.set(FOLD_KEY, JSON.stringify([...folded])),
       // Folded, a chip row measured no width and was left whole: fit it
       // now, and the tables with it, whose lines were measured folded too.
+      // A table left out while folded is drawn first, before anything is
+      // measured or painted.
       onOpened: () => {
+        const build = unbuilt.get(card);
+        if (build) { unbuilt.delete(card); build(); }
         for (const row of card.querySelectorAll(".one-line")) fitOneLine(row);
         fitTables();
       },

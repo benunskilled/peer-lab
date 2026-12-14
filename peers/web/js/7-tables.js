@@ -92,9 +92,17 @@
       // far down the page, so it shows its top ten - in the order of the
       // current sort - with a toggle for the rest. The others never get long.
       const limited = g === "inbound" && peers.length > INBOUND_LIMIT;
-      card.appendChild(peerTable(g, rows, limited && !state.showAllInbound));
+      orderRows(g, rows);
       rows.forEach((p, i) => shown.set(p.addr, { g, p, i }));
-      if (limited) showAllButton(card, head.summary, g, peers);
+      const build = () => {
+        card.appendChild(peerTable(g, rows, limited && !state.showAllInbound));
+        if (limited) showAllButton(card, head.summary, g, peers);
+      };
+      // A folded group shows its head only: its table, a few hundred rows
+      // for Inbound, is drawn as the group opens (unbuilt, see foldable),
+      // from these same rows, and not on every refresh while nobody sees it.
+      if (card.classList.contains("folded")) unbuilt.set(card, build);
+      else build();
       root.appendChild(card);
     }
     lastShown = shown;
@@ -256,9 +264,8 @@
     return { summary, picksShown };
   }
 
-  // The table of one group, sorted as its header says; `top` shows only the
-  // first INBOUND_LIMIT rows.
-  function peerTable(g, peers, top) {
+  // A group's rows in the order its header says, in place.
+  function orderRows(g, peers) {
     const s = state.sort[g] || { key: "first", dir: 1 };
     const col = COLS.find((c) => c.key === s.key) || COLS[COLS.length - 1];
     peers.sort((a, b) => {
@@ -274,7 +281,13 @@
       for (const p of back) rest.splice(Math.min(p.leftAt, rest.length), 0, p);
       peers.splice(0, peers.length, ...rest);
     }
+  }
 
+  // The table of one group, its rows in order (orderRows); `top` shows only
+  // the first INBOUND_LIMIT rows.
+  function peerTable(g, peers, top) {
+    const s = state.sort[g] || { key: "first", dir: 1 };
+    const col = COLS.find((c) => c.key === s.key) || COLS[COLS.length - 1];
     const wrap = document.createElement("div");
     wrap.className = "scroll";
     const table = document.createElement("table");
@@ -665,7 +678,7 @@
     try { id = decodeURIComponent(id); } catch { /* a broken escape: taken as it stands */ }
     const wait = setInterval(() => {
       const el = document.getElementById(id);
-      if (!el || !document.querySelector("#tables tr[data-anchor]")) return;
+      if (!el || !document.querySelector("#tables:not([aria-busy]) > .group-card")) return;
       clearInterval(wait);
       requestAnimationFrame(() => window.scrollTo(0, el.getBoundingClientRect().top + window.scrollY - 8));
     }, 200);
