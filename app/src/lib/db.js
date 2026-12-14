@@ -518,9 +518,8 @@ function guardDeleteTrigger() {
  * to 40 attempts of up to 10 s each. Nothing measures in that time - no
  * process is past open() - so no race is lost to it.
  *
- * The old pages go to the free list, not back to the disk: the file gets
- * smaller at the next VACUUM (maybeVacuum), which the free share left
- * behind here makes sure of.
+ * The old pages go to the free list; a VACUUM right after the rebuild gives
+ * them back to the disk (if it fails, the weekly maybeVacuum does).
  */
 function hasRowidRelayObservation() {
   const row = db.prepare(`SELECT sql FROM sqlite_schema WHERE type = 'table' AND name = 'relay_observation'`).get();
@@ -547,6 +546,18 @@ function rebuildRelayObservation() {
   if (rows == null) return;
   // The copy went through the write-ahead log, which keeps its size on disk
   // until it is truncated: give that back now rather than carry it around.
+  // And the old pages back to the disk at once, while the other processes
+  // still wait in open(): left to the weekly VACUUM, the file stayed a fifth
+  // larger for days, and that VACUUM would lock it while races are measured.
+  // On a copy of a real database (1.45M rows): 116 MB before, 131 MB after
+  // the rebuild, 70 MB after this, in under half a second (14.12.2026).
+  // In WAL mode the vacuumed copy is written to the log first, so the
+  // truncate comes after it.
+  try {
+    db.exec('VACUUM');
+  } catch (err) {
+    logger.warn('VACUUM after the rebuild failed - the weekly one will do it', { error: err.message });
+  }
   try {
     db.pragma('wal_checkpoint(TRUNCATE)');
   } catch (err) {
