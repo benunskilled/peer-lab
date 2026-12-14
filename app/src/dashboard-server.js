@@ -138,10 +138,26 @@ function sendBody(res, status, headers, body) {
   let out = cached ? cached.data : Buffer.from(body);
   const extra = { Vary: 'Accept-Encoding' };
   const takesGzip = acceptsGzip(res.req?.headers['accept-encoding']);
+  let packed = false;
   if (takesGzip && out.length >= GZIP_MIN_BYTES && !/^image\/(png|jpeg|webp)/.test(headers['Content-Type'])) {
     if (cached) out = cached.gz || (cached.gz = zlib.gzipSync(out));
     else out = zlib.gzipSync(out);
     extra['Content-Encoding'] = 'gzip';
+    packed = true;
+  }
+  // A static file carries a tag of its content, so "no-cache" can answer a
+  // reload with 304 and no body: without one, every reload fetched the whole
+  // page again, about 200 kB packed (review 14.12.2026). The packed copy has a
+  // tag of its own, as its bytes differ.
+  if (cached && status === 200) {
+    const etag = `"${cached.etag}${packed ? '-gz' : ''}"`;
+    extra.ETag = etag;
+    const asked = String(res.req?.headers['if-none-match'] || '');
+    if (asked && asked.split(',').some((t) => t.trim().replace(/^W\//, '') === etag)) {
+      res.writeHead(304, { ...headers, ...extra });
+      res.end();
+      return;
+    }
   }
   res.writeHead(status, { ...headers, ...extra, 'Content-Length': out.length });
   res.end(out);
@@ -349,7 +365,8 @@ function staticFile(filePath, done) {
     if (hit && hit.mtimeMs === st.mtimeMs && hit.size === st.size) return done(null, hit);
     fs.readFile(filePath, (readErr, data) => {
       if (readErr) return done(readErr);
-      const entry = { mtimeMs: st.mtimeMs, size: st.size, data, gz: null };
+      const etag = crypto.createHash('sha256').update(data).digest('base64url').slice(0, 22);
+      const entry = { mtimeMs: st.mtimeMs, size: st.size, data, gz: null, etag };
       staticCache.set(filePath, entry);
       done(null, entry);
     });

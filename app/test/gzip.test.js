@@ -86,3 +86,24 @@ test('a page file is packed once and the packed copy reused (R-1012-02)', async 
     zlibMod.gzipSync = real;
   }
 });
+
+// A reload asks "still the same?" and gets 304 without the body (review
+// 14.12.2026): before, no-cache had no tag to ask with, so every reload
+// fetched the whole page again.
+test('a page file answers a matching If-None-Match with 304, per encoding', async () => {
+  const packed = await get('/app.js', { 'Accept-Encoding': 'gzip' });
+  const plain = await get('/app.js');
+  assert.ok(packed.headers.etag && plain.headers.etag);
+  assert.notEqual(packed.headers.etag, plain.headers.etag, 'packed and plain bytes differ, so do their tags');
+  const again = await get('/app.js', { 'Accept-Encoding': 'gzip', 'If-None-Match': packed.headers.etag });
+  assert.equal(again.status, 304);
+  assert.equal(again.body.length, 0);
+  assert.equal(again.headers['cache-control'], 'no-cache');
+  // The plain tag does not fit the packed answer: the full answer comes.
+  const other = await get('/app.js', { 'Accept-Encoding': 'gzip', 'If-None-Match': plain.headers.etag });
+  assert.equal(other.status, 200);
+  assert.ok(other.body.length > 0);
+  // API answers carry no tag.
+  const api = await get('/api/peers/ranking');
+  assert.equal(api.headers.etag, undefined);
+});
