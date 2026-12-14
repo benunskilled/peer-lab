@@ -1768,7 +1768,7 @@ details.card.panel summary::before { margin: 0 2px 0 1px; width: 6px; height: 6p
 @container (max-width: 260px) { .fee-table table { font-size: 12px; } .fee-table th, .fee-table td { padding-left: 8px; } .panel .fee-table th { letter-spacing: 0; } }
 /* At 320 px the box is 220 and the table took 226, the gain column cut off
    (13.12.2026): there the rates and the fees get a little less room. */
-@container (max-width: 230px) { .fee-table table { font-size: 11px; } .fee-table th, .fee-table td { padding-left: 4px; } .fee-table td:nth-child(3) { width: 7ch; } }
+@container (max-width: 230px) { .fee-table table { font-size: 11px; } .fee-table th, .fee-table td { padding-left: 4px; } .fee-table td:nth-child(3) { width: 8ch; } }
 /* The finished test's card on the narrowest phones (R-0312-03: 186 px). */
 @container (max-width: 200px) { .fee-table table { font-size: 10px; } .fee-table th, .fee-table td { padding-left: 3px; } }
 .auto-card p { margin: 6px 0 0; }

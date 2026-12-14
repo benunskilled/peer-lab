@@ -764,10 +764,13 @@
     const h2 = document.createElement("summary");
     race.className = "pool-fold";
     h2.textContent = `Pools \u00b7 relative to the fastest${n ? " \u00b7 " + n : ""}`;
-    race.open = state.poolsOpen != null ? state.poolsOpen : n <= 4;
+    // Counted with the rows held for the last block: a new block drawn
+    // before its race came in had none, opened the fold by itself and kept
+    // it open (review, 14.12.2026).
+    const held = heldRows(b, n);
+    race.open = state.poolsOpen != null ? state.poolsOpen : n + held <= 4;
     race.addEventListener("toggle", () => { state.poolsOpen = race.open; });
     race.appendChild(h2);
-    const held = heldRows(b, n);
     if (!n && !held) {
       const p = document.createElement("p");
       p.className = "note";

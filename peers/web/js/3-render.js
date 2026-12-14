@@ -138,7 +138,9 @@
   for (const ev of ["wheel", "touchstart", "touchmove", "keydown"]) window.addEventListener(ev, reader, { passive: true, capture: true });
   window.addEventListener("pointerdown", () => { pressed = true; reader(); }, { passive: true, capture: true });
   window.addEventListener("pointerup", () => { pressed = false; reader(); }, { passive: true, capture: true });
-  window.addEventListener("pointercancel", () => { pressed = false; }, { passive: true, capture: true });
+  // Let go outside the window, or after dragging the scrollbar, a browser may
+  // send no pointerup (review): any of these ends the press too.
+  for (const ev of ["pointercancel", "mouseup", "blur"]) window.addEventListener(ev, () => { pressed = false; }, { passive: true, capture: true });
   window.addEventListener("scroll", () => {
     const y = window.scrollY;
     if (Date.now() < jumpedUntil) { lastY = y; return; }
