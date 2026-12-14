@@ -94,9 +94,17 @@
       // far down the page, so it shows its top ten - in the order of the
       // current sort - with a toggle for the rest. The others never get long.
       const limited = g === "inbound" && peers.length > INBOUND_LIMIT;
-      card.appendChild(peerTable(g, rows, limited && !state.showAllInbound));
+      orderRows(g, rows);
       rows.forEach((p, i) => shown.set(p.addr, { g, p, i }));
-      if (limited) showAllButton(card, head.summary, g, peers);
+      const build = () => {
+        card.appendChild(peerTable(g, rows, limited && !state.showAllInbound));
+        if (limited) showAllButton(card, head.summary, g, peers);
+      };
+      // A folded group shows its head only: its table, a few hundred rows
+      // for Inbound, is drawn as the group opens (unbuilt, see foldable),
+      // from these same rows, and not on every refresh while nobody sees it.
+      if (card.classList.contains("folded")) unbuilt.set(card, build);
+      else build();
       root.appendChild(card);
     }
     lastShown = shown;
@@ -258,9 +266,8 @@
     return { summary, picksShown };
   }
 
-  // The table of one group, sorted as its header says; `top` shows only the
-  // first INBOUND_LIMIT rows.
-  function peerTable(g, peers, top) {
+  // A group's rows in the order its header says, in place.
+  function orderRows(g, peers) {
     const s = state.sort[g] || { key: "first", dir: 1 };
     const col = COLS.find((c) => c.key === s.key) || COLS[COLS.length - 1];
     peers.sort((a, b) => {
@@ -276,7 +283,13 @@
       for (const p of back) rest.splice(Math.min(p.leftAt, rest.length), 0, p);
       peers.splice(0, peers.length, ...rest);
     }
+  }
 
+  // The table of one group, its rows in order (orderRows); `top` shows only
+  // the first INBOUND_LIMIT rows.
+  function peerTable(g, peers, top) {
+    const s = state.sort[g] || { key: "first", dir: 1 };
+    const col = COLS.find((c) => c.key === s.key) || COLS[COLS.length - 1];
     const wrap = document.createElement("div");
     wrap.className = "scroll";
     const table = document.createElement("table");
@@ -531,33 +544,44 @@
     finishFit(wraps, cards, seconds);
     if (window.scrollY !== y) window.scrollTo(0, y);
   }
+  // Each step below writes to every row, then reads every row, then writes
+  // again, rather than row by row: a read after a write lays the page out
+  // anew, and row by row that was once or twice per row. The rows do not
+  // reach into each other (each its own card, or a fixed-layout table row),
+  // and each row is read in the same state as before, so the outcome is the
+  // same.
   function finishFit(wraps, cards, seconds) {
     // A second reason only where it fits whole, never cut short (09.11.2026):
     // on a card its own line, in the wide list the grey line it sits in.
-    for (const e of seconds) {
+    for (const e of seconds) e.textContent = e.dataset.full;
+    const cut = seconds.filter((e) => {
       const box = e.closest("small") || e;
-      e.textContent = e.dataset.full;
-      if (box.scrollWidth > box.clientWidth + 1) e.textContent = e.dataset.one;
-    }
+      return box.scrollWidth > box.clientWidth + 1;
+    });
+    for (const e of cut) e.textContent = e.dataset.one;
     // A phone puts the kind beside the place. Reserve its actual width,
     // including either or both relay marks, instead of a fixed pill-sized gap.
-    for (const w of wraps) for (const row of w.querySelectorAll("tr[data-anchor]")) {
-      const head = row.querySelector(".kind-head");
-      if (cards && head) row.style.setProperty("--kind-space", Math.ceil(head.getBoundingClientRect().width) + 12 + "px");
+    const rows = wraps.flatMap((w) => [...w.querySelectorAll("tr[data-anchor]")]);
+    const heads = rows.map((row) => row.querySelector(".kind-head"));
+    const space = heads.map((head) => (cards && head ? Math.ceil(head.getBoundingClientRect().width) + 12 + "px" : ""));
+    rows.forEach((row, i) => {
+      if (space[i]) row.style.setProperty("--kind-space", space[i]);
       else row.style.removeProperty("--kind-space");
-      // "82× first" under the pill: the address line beneath gives way only
-      // as far as it would run into it, 8px short of it.
-      // A width it may not pass, not padding: a line as wide as its text
-      // only grew by the padding and still ran into it.
       row.style.removeProperty("--addr-max");
-      const bar = cards && head && head.querySelector(".kind-first");
+    });
+    // "82× first" under the pill: the address line beneath gives way only
+    // as far as it would run into it, 8px short of it.
+    // A width it may not pass, not padding: a line as wide as its text
+    // only grew by the padding and still ran into it.
+    const limit = rows.map((row, i) => {
+      const bar = cards && heads[i] && heads[i].querySelector(".kind-first");
       const addr = bar && row.querySelector("td.k-peer .who-text > small");
-      if (addr) {
-        const box = addr.getBoundingClientRect();
-        const stop = bar.getBoundingClientRect().left - 8;
-        if (Math.min(box.left + addr.scrollWidth, box.right) > stop) row.style.setProperty("--addr-max", Math.floor(stop - box.left) + "px");
-      }
-    }
+      if (!addr) return "";
+      const box = addr.getBoundingClientRect();
+      const stop = bar.getBoundingClientRect().left - 8;
+      return Math.min(box.left + addr.scrollWidth, box.right) > stop ? Math.floor(stop - box.left) + "px" : "";
+    });
+    rows.forEach((row, i) => { if (limit[i]) row.style.setProperty("--addr-max", limit[i]); });
   }
   const overflows = (wraps) => wraps.some((w) => w.clientWidth && w.scrollWidth > w.clientWidth + 1);
   const kindCut = (wraps) => wraps.some((w) =>
@@ -656,7 +680,7 @@
     try { id = decodeURIComponent(id); } catch { /* a broken escape: taken as it stands */ }
     const wait = setInterval(() => {
       const el = document.getElementById(id);
-      if (!el || !document.querySelector("#tables tr[data-anchor]")) return;
+      if (!el || !document.querySelector("#tables:not([aria-busy]) > .group-card")) return;
       clearInterval(wait);
       requestAnimationFrame(() => window.scrollTo(0, el.getBoundingClientRect().top + window.scrollY - 8));
     }, 200);

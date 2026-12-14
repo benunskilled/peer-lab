@@ -104,26 +104,15 @@ func load(path string) fc {
 	return f
 }
 
+// ring projects one ring and rounds it to a tenth of a pixel (path.go writes
+// it).
 func ring(sb *strings.Builder, pts [][]float64) {
-	lastX, lastY := math.NaN(), math.NaN()
-	n := 0
+	tp := make([][2]int64, len(pts))
 	for i, pt := range pts {
 		x, y := px(pt[0], pt[1])
-		x, y = math.Round(x*10)/10, math.Round(y*10)/10
-		if x == lastX && y == lastY {
-			continue
-		}
-		if i == 0 {
-			fmt.Fprintf(sb, "M%g %g", x, y)
-		} else {
-			fmt.Fprintf(sb, "L%g %g", x, y)
-		}
-		lastX, lastY = x, y
-		n++
+		tp[i] = [2]int64{int64(math.Round(x * 10)), int64(math.Round(y * 10))}
 	}
-	if n > 0 {
-		sb.WriteString("Z")
-	}
+	writeRing(sb, tp)
 }
 
 func main() {
