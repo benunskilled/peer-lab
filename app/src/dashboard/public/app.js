@@ -2753,7 +2753,7 @@ function foldSums() {
     : a.state === 'done' ? 'test done'
       : a.final ? `testing · final · block ${a.final.blocks} of ${a.final.of}`
         : `testing · ${a.tested} of ${a.total} done`;
-  document.getElementById('stratum-sum').textContent = !document.getElementById('stratum-toggle').checked ? 'off'
+  document.getElementById('stratum-sum').textContent = !document.getElementById('stratum-toggle').checked ? 'off \u00b7 pool race \u00b7 no miner or pool needed'
     : test || `on · ${pools} ${pools === 1 ? 'pool' : 'pools'}`;
 }
 
