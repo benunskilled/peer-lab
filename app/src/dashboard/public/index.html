@@ -148,26 +148,6 @@
       </div>
     </section>
 
-    <!-- What the marks in the peer list mean, between the map and the list:
-         folded the first time, then it stays as the reader leaves it. -->
-    <section class="card key-card" id="keyCard">
-      <h2 class="key-head" id="keyHead">What's ⚡ 📡 ★ ⊘ 🔒</h2>
-      <ul class="key-list">
-          <!-- Two columns on a wide screen, filled row by row: pairs share a row
-               (13.11.2026) - the two "is it what it says" marks side by side. -->
-          <li><b class="hb">⚡</b> May send you new blocks without being asked (high-bandwidth peer)</li>
-          <li><b class="hb">📡</b> Gets new blocks from you without asking (you are its high-bandwidth peer)</li>
-          <li><b class="star">★</b> Delivered the newest block first</li>
-          <li><b class="addr-txt delivered">green address</b> Has delivered a block first</li>
-          <li><b>35 of 70</b> First/Blocks: delivered the block first 35 times, out of the 70 blocks it was connected for</li>
-          <li><b class="never-mark">⊘</b> Passes no blocks on, e.g. a wallet (never first)</li>
-          <li><span class="kind disg">Disguised</span> Probably not the software it says it is</li>
-          <li><span class="kind lion">LinkingLion</span> On 0xB10C's list of spy nodes</li>
-          <li><b>🔒</b> On a manual peer: once it has connected, it keeps its slot, even while offline (locked)</li>
-          <li><b>Tor exit</b> Location and operator are the exit's, not the peer's</li>
-      </ul>
-    </section>
-
     <div class="tables" id="tables" aria-busy="true"><section class="card group-card skeleton-card"><div class="group-head"><h2>Inbound</h2></div><div class="sk-row"><i></i><i></i></div><div class="sk-row"><i></i><i></i></div><div class="sk-row"><i></i><i></i></div><div class="sk-row"><i></i><i></i></div></section><section class="card group-card skeleton-card"><div class="group-head"><h2>Outbound</h2></div><div class="sk-row"><i></i><i></i></div><div class="sk-row"><i></i><i></i></div><div class="sk-row"><i></i><i></i></div><div class="sk-row"><i></i><i></i></div></section><section class="card group-card skeleton-card"><div class="group-head"><h2>Manual</h2></div><div class="sk-row"><i></i><i></i></div><div class="sk-row"><i></i><i></i></div><div class="sk-row"><i></i><i></i></div><div class="sk-row"><i></i><i></i></div></section></div>
 
     <!--
@@ -406,6 +386,27 @@
         </div>
       </div>
     </details>
+
+    <!-- What the marks in the peer list mean: at the foot of the page since
+         a tap (or the pointer) explains each mark where it stands (14.12.2026),
+         kept for looking up. Folded the first time, then as the reader leaves it. -->
+    <section class="card key-card" id="keyCard">
+      <h2 class="key-head" id="keyHead">What's ⚡ 📡 ★ ⊘ 🔒</h2>
+      <ul class="key-list">
+          <!-- Two columns on a wide screen, filled row by row: pairs share a row
+               (13.11.2026) - the two "is it what it says" marks side by side. -->
+          <li><b class="hb">⚡</b> May send you new blocks without being asked (high-bandwidth peer)</li>
+          <li><b class="hb">📡</b> Gets new blocks from you without asking (you are its high-bandwidth peer)</li>
+          <li><b class="star">★</b> Delivered the newest block first</li>
+          <li><b class="addr-txt delivered">green address</b> Has delivered a block first</li>
+          <li><b>35 of 70</b> First/Blocks: delivered the block first 35 times, out of the 70 blocks it was connected for</li>
+          <li><b class="never-mark">⊘</b> Passes no blocks on, e.g. a wallet (never first)</li>
+          <li><span class="kind disg">Disguised</span> Probably not the software it says it is</li>
+          <li><span class="kind lion">LinkingLion</span> On 0xB10C's list of spy nodes</li>
+          <li><b>🔒</b> On a manual peer: once it has connected, it keeps its slot, even while offline (locked)</li>
+          <li><b>Tor exit</b> Location and operator are the exit's, not the peer's</li>
+      </ul>
+    </section>
 
   </main>
 
