@@ -78,10 +78,12 @@
       if (!rows.length) {
         const p = document.createElement("p");
         p.className = "empty";
-        // No inbound at all is what most nodes see; say what brings them.
+        // No inbound at all is what an Umbrel node has out of the box
+        // (umbrel-bitcoin: Incoming Peer Connections default to none); say
+        // what brings them. Tor and I2P need no port on the router.
         p.textContent = state.place || state.group
           ? "None here."
-          : g === "inbound" ? "No inbound peers - normal for most nodes. For incoming clearnet connections, allow incoming clearnet in your Bitcoin Node app and open port 8333 on your router."
+          : g === "inbound" ? "No inbound peers. Turn on Incoming Peer Connections in your Bitcoin Node app (Peer Settings). Tor and I2P work without opening a port."
           : "No " + LABEL[g].toLowerCase() + " peers.";
         card.appendChild(p);
         root.appendChild(card);
