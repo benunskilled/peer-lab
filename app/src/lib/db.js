@@ -529,20 +529,32 @@ function rebuildRelayObservation() {
   if (!hasRowidRelayObservation()) return;
   logger.info('rebuilding relay_observation without rowid, once - the other processes wait for it');
   const started = Date.now();
-  const rows = db.transaction(() => {
-    if (!hasRowidRelayObservation()) return null;
-    db.exec(`DROP TABLE IF EXISTS relay_observation_new;
-      ${relayObservationTable('relay_observation_new')}`);
-    // In key order, so the new table is written front to back.
-    const n = db.prepare(`INSERT INTO relay_observation_new (race_id, peer_id, eligible, first)
-      SELECT race_id, peer_id, eligible, first FROM relay_observation ORDER BY race_id, peer_id`).run().changes;
-    // Takes the old indexes and triggers with it. No foreign key points at
-    // relay_observation, so the drop checks nothing.
-    db.exec(`DROP TABLE relay_observation;
-      ALTER TABLE relay_observation_new RENAME TO relay_observation;
-      ${RELAY_OBSERVATION_DEPENDENTS}`);
-    return n;
-  }).immediate();
+  let rows;
+  try {
+    rows = db.transaction(() => {
+      if (!hasRowidRelayObservation()) return null;
+      db.exec(`DROP TABLE IF EXISTS relay_observation_new;
+        ${relayObservationTable('relay_observation_new')}`);
+      // In key order, so the new table is written front to back.
+      const n = db.prepare(`INSERT INTO relay_observation_new (race_id, peer_id, eligible, first)
+        SELECT race_id, peer_id, eligible, first FROM relay_observation ORDER BY race_id, peer_id`).run().changes;
+      // Takes the old indexes and triggers with it. No foreign key points at
+      // relay_observation, so the drop checks nothing.
+      db.exec(`DROP TABLE relay_observation;
+        ALTER TABLE relay_observation_new RENAME TO relay_observation;
+        ${RELAY_OBSERVATION_DEPENDENTS}`);
+      return n;
+    }).immediate();
+  } catch (err) {
+    // Busy: open() opens again and the rebuild is tried again. Anything else -
+    // a full disk above all, as the copy goes through the WAL first - rolls
+    // back whole and leaves the table as it was, which every query here still
+    // reads and prunes: carry on with it and try again at the next start,
+    // rather than stop all four processes on every start (review 14.12.2026).
+    if (isBusy(err)) throw err;
+    logger.warn('relay_observation rebuild failed - going on with the old table, trying again next start', { error: err.message });
+    return;
+  }
   if (rows == null) return;
   // The copy went through the write-ahead log, which keeps its size on disk
   // until it is truncated: give that back now rather than carry it around.
@@ -558,8 +570,10 @@ function rebuildRelayObservation() {
   } catch (err) {
     logger.warn('VACUUM after the rebuild failed - the weekly one will do it', { error: err.message });
   }
+  // A checkpoint that a reader holds up does not throw: it says busy.
   try {
-    db.pragma('wal_checkpoint(TRUNCATE)');
+    const cp = db.pragma('wal_checkpoint(TRUNCATE)')[0];
+    if (cp && cp.busy) logger.info('WAL not truncated after the rebuild - a reader held it; the next checkpoint will');
   } catch (err) {
     logger.debug('could not truncate the WAL after the rebuild', { error: err.message });
   }

@@ -2905,9 +2905,13 @@ function showToast(message, kind) {
 // and the pool list's tags already did. Only a small mark or a column head:
 // a tap on a row cell still opens the row, and a button, a link or a switch
 // does what it does. A tag inside a row shows its word and leaves the row.
-// Not the number on a peer's card ("35 of 70"): a tap there opens the peer.
-// Its label "First/Blocks" beside it explains it.
-const TAP_TIP = 'span[title]:not(.pc-first), b[title], i[title], small[title], abbr[title], th[title]';
+// The marks by name, not any element with a title: the peer list gives a
+// cut-off address or place its title on mouseover, which a touch browser
+// sends just before the tap - matched by tag, a tap on a peer's address
+// showed a toast and no longer opened the peer (review 14.12.2026). Not the
+// number on a peer's card ("35 of 70") either; its label "First/Blocks" says it.
+const TAP_TIP = ['.hb', '.star', '.kind', '.kind-first', '.syncing', '.net', '.miss', '.off-tag', '.trophy', '.net-hb', '.pc-sub', 'th']
+  .map((s) => `${s}[title]:not(.fit)`).join(', ');
 const TAP_ACTS = 'button, a, input, select, textarea, label, summary, [data-action]';
 if (window.matchMedia && window.matchMedia('(hover: none)').matches) {
   document.addEventListener('click', (e) => {
