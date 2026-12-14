@@ -619,6 +619,23 @@ func TestTrafficDirections(t *testing.T) {
 	}
 }
 
+// The page reads each direction as [transactions, blocks, addresses, other]
+// (6-detail.js); a direction Core did not report stays out.
+func TestTrafficOnTheWire(t *testing.T) {
+	p := Peer{TrafficSent: &messageTraffic{Transactions: 1, Blocks: 2, Addresses: 3, Other: 4}}
+	b, err := json.Marshal(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(b), `"traffic_sent":[1,2,3,4]`) || strings.Contains(string(b), "traffic_recv") {
+		t.Fatalf("got %s", b)
+	}
+	var back Peer
+	if err := json.Unmarshal(b, &back); err != nil || back.TrafficSent == nil || *back.TrafficSent != *p.TrafficSent || back.TrafficRecv != nil {
+		t.Fatalf("round trip: %v %+v", err, back)
+	}
+}
+
 func TestListenerWithoutMultipathTCP(t *testing.T) {
 	if listenConfig().MultipathTCP() {
 		t.Fatal("the dashboard listener must not accept Multipath TCP")

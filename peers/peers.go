@@ -222,10 +222,26 @@ type Peer struct {
 // messageTraffic groups byte counters, not counts of transactions or blocks.
 // A nil map means the RPC did not supply this direction's counters.
 type messageTraffic struct {
-	Transactions int64 `json:"transactions"`
-	Blocks       int64 `json:"blocks"`
-	Addresses    int64 `json:"addresses"`
-	Other        int64 `json:"other"`
+	Transactions int64
+	Blocks       int64
+	Addresses    int64
+	Other        int64
+}
+
+// On the wire it is [transactions, blocks, addresses, other] (6-detail.js
+// reads it so): the four names, twice for every peer on every poll, were
+// about a seventh of the peer list.
+func (t messageTraffic) MarshalJSON() ([]byte, error) {
+	return json.Marshal([4]int64{t.Transactions, t.Blocks, t.Addresses, t.Other})
+}
+
+func (t *messageTraffic) UnmarshalJSON(b []byte) error {
+	var a [4]int64
+	if err := json.Unmarshal(b, &a); err != nil {
+		return err
+	}
+	*t = messageTraffic{a[0], a[1], a[2], a[3]}
+	return nil
 }
 
 func trafficByMessage(messages map[string]int64) *messageTraffic {

@@ -181,7 +181,8 @@
     headers.appendChild(header);
     breakdown.appendChild(headers);
     const body = pdEl("div", "pd-traffic-group");
-    for (const [key, label] of [["transactions", "Transactions"], ["blocks", "Blocks / headers"], ["addresses", "Addresses"], ["other", "Other messages"]]) {
+    // Each direction comes as [transactions, blocks, addresses, other] (peers.go).
+    ["Transactions", "Blocks / headers", "Addresses", "Other messages"].forEach((label, key) => {
       const row = pdEl("div", "pd-traffic-row");
       row.setAttribute("role", "row");
       const name = pdEl("span", "", label);
@@ -193,7 +194,7 @@
         row.appendChild(value);
       }
       body.appendChild(row);
-    }
+    });
     body.setAttribute("role", "rowgroup");
     breakdown.appendChild(body);
     return breakdown;
