@@ -1358,6 +1358,10 @@ details.card.panel > *:not(summary) { margin-top: 14px; }
 .net-card h2 { margin: 0 0 8px; font-size: 15px; }
 .net-card p { margin: 4px 0 0; color: var(--muted); }
 .net-card .net-hb { border-bottom: 1px dotted currentColor; cursor: help; }
+/* The fee line and, unseen under it, its longest form: it keeps one height. */
+#netFloor:not([hidden]) { display: grid; }
+#netFloor > span { grid-area: 1 / 1; }
+#netFloor > .net-room { visibility: hidden; }
 .panel .traffic-chart { margin-bottom: 10px; }
 .panel .traffic-chart svg { display: block; width: 100%; height: auto; }
 .panel .traffic-chart .sent { fill: url(#traffic-sent); }

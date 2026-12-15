@@ -2503,10 +2503,20 @@ function floorLine(hb, t) {
   // the lower one, which can only count fewer missing.
   const at = t.rates.filter(([rate]) => rate <= floor + 1e-9).pop();
   const missing = at ? t.tx - at[1] : 0;
-  if (missing <= 0) return '';
   const who = hb.length === 1 ? 'That peer takes' : `${hl(num(peers))} of them ${peers === 1 ? 'takes' : 'take'}`;
   const one = peers === 1;
-  return `${who} no transactions under ${hl(`${satVb(floor)} sat/vB`)}: if you find a block, ${one ? 'it' : 'they'} would have to fetch about ${hl(roughly(missing))} transactions from you before ${one ? 'it' : 'they'} can pass it on.`;
+  const head = `${who} no transactions under ${hl(`${satVb(floor)} sat/vB`)}`;
+  // A block that takes the cheap ones along leaves none in the template for a
+  // while: the line stays and says so, instead of going and coming with the
+  // mempool and moving the page under it (Safari 26 has no scroll anchoring).
+  // On a phone the short form wraps to one line less: under the shown text
+  // lies the long one, unseen, with a wide count, so the line keeps the height
+  // of the longer form at every width and for every count up to 9,999.
+  const fetchAbout = (n) => `${head}: if you find a block, ${one ? 'it' : 'they'} would have to fetch about ${hl(roughly(n))} transactions from you before ${one ? 'it' : 'they'} can pass it on.`;
+  const shown = missing <= 0
+    ? `${head}: if you find a block now, ${one ? 'it already has' : 'they already have'} all its transactions.`
+    : fetchAbout(missing);
+  return `<span>${shown}</span><span class="net-room" aria-hidden="true">${fetchAbout(9900)}</span>`;
 }
 function drawNetwork() {
   const card = document.getElementById('netCard');

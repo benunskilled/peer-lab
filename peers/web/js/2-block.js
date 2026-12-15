@@ -116,11 +116,20 @@
     } else if (poolRowSeen && Date.now() - firstSeenAt(b.hash) < POOL_ROW_WAIT_MS) {
       // The race is written seconds after the block: its row waits here
       // rather than appear late and push the whole page down (16.11.2026).
-      row(own0Label || "Your pool", span("miss", "\u2026"));
+      // On a phone "\u2026 behind CKPool Solo France" takes two lines where "\u2026"
+      // takes one: the row keeps the last block's height while it waits
+      // (15.12.2026, 21 px on a 390 px phone), if the width is still the same.
+      const r = row(own0Label || "Your pool", span("miss", "\u2026")).parentElement;
+      if (poolRowSize && poolRowSize.w === box.clientWidth) r.style.minHeight = poolRowSize.h + "px";
+    }
+    if (own || entries.length) {
+      const r = box.lastElementChild;
+      if (r && box.clientWidth) poolRowSize = { w: box.clientWidth, h: r.getBoundingClientRect().height };
     }
     if (own) { poolRowSeen = true; own0Label = "Your pool"; }
     else if (entries.length) { poolRowSeen = true; own0Label = "First job"; }
   }
+  let poolRowSize = null;
   // Whether the blocks before had a pool row, and when each block was first
   // seen here, for the placeholder above. A minute and a half covers the race
   // (eight seconds) and a check with Core; after that no row is a fact.
