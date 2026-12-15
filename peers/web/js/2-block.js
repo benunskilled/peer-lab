@@ -120,16 +120,26 @@
       // takes one: the row keeps the last block's height while it waits
       // (15.12.2026, 21 px on a 390 px phone), if the width is still the same.
       const r = row(own0Label || "Your pool", span("miss", "\u2026")).parentElement;
-      if (poolRowSize && poolRowSize.w === box.clientWidth) r.style.minHeight = poolRowSize.h + "px";
+      if (poolRowSize && poolRowSize.w === window.innerWidth) r.style.minHeight = poolRowSize.h + "px";
     }
+    // Measured once the layout is done, never here: reading a size in the
+    // middle of this rebuild made Safari lay out the half-built card, and at
+    // the foot of the page that cut the scroll position by 169 px for good.
     if (own || entries.length) {
-      const r = box.lastElementChild;
-      if (r && box.clientWidth) poolRowSize = { w: box.clientWidth, h: r.getBoundingClientRect().height };
+      box.lastElementChild.dataset.poolRow = "1";
+      if (!poolRowWatch) {
+        poolRowWatch = new ResizeObserver(() => {
+          const r = box.querySelector(".b-row[data-pool-row]");
+          if (r && r.isConnected) poolRowSize = { w: window.innerWidth, h: r.getBoundingClientRect().height };
+        });
+        poolRowWatch.observe(box);
+      }
     }
     if (own) { poolRowSeen = true; own0Label = "Your pool"; }
     else if (entries.length) { poolRowSeen = true; own0Label = "First job"; }
   }
   let poolRowSize = null;
+  let poolRowWatch = null;
   // Whether the blocks before had a pool row, and when each block was first
   // seen here, for the placeholder above. A minute and a half covers the race
   // (eight seconds) and a check with Core; after that no row is a fact.
@@ -164,7 +174,13 @@
     liveRace = d;
     liveAt = Date.now();
     const b = state.data && state.data.last_block;
-    if (b && !b.stratum && d.hashes.includes(String(b.hash || "").toLowerCase())) renderBlockCard();
+    // Outside render(), which holds the page: here the card's own redraw
+    // must not leave the reader somewhere else.
+    if (b && !b.stratum && d.hashes.includes(String(b.hash || "").toLowerCase())) {
+      const y = window.scrollY;
+      renderBlockCard();
+      if (window.scrollY !== y) window.scrollTo(0, y);
+    }
   });
   function withLiveRace(b) {
     if (!b || b.stratum || !liveRace || Date.now() - liveAt > LIVE_RACE_MS || !liveRace.hashes.includes(String(b.hash || "").toLowerCase())) return b;
@@ -510,6 +526,7 @@
   }
   // How far apart two stops must be for the stretch label between them.
   let measureCtx = null;
+  let measureFamily = "";
   function segNeeds(box, stops) {
     measureCtx = measureCtx || document.createElement("canvas").getContext("2d");
     measureCtx.font = "12px " + getComputedStyle(box).fontFamily;
@@ -565,12 +582,15 @@
 
 
   function renderRoute(box, b, stops, { view, canSwitch }) {
+    // The width before the route is taken down: read on the emptied box, it
+    // laid out a page without the route, and at the foot of the page Safari
+    // cut the scroll position to that shorter page (169 px, 15.12.2026).
+    const W = box.clientWidth - 12;
     box.textContent = "";
     const median = view === "median";
     const n = (b.route_median && b.route_median.blocks) || 0;
     if (canSwitch) routeSwitch(box, view, n);
     const miner = median ? "Miner" : b.pool || (b.pool_tag ? `"${b.pool_tag}"` : "unknown miner");
-    const W = box.clientWidth - 12;
     // The last label is centred on its dot like the others, so the dot keeps
     // room for half of it - at the edge it looked squeezed.
     // The first stop's label is centred on its dot, the miner's starts at
@@ -590,7 +610,10 @@
   const LABEL_GAP = 14;
   function textWidth(box, font, text) {
     measureCtx = measureCtx || document.createElement("canvas").getContext("2d");
-    measureCtx.font = font + " " + getComputedStyle(box).fontFamily;
+    // The family once: asked for on every redraw it laid out the card while
+    // the route was down (see renderRoute).
+    measureFamily = measureFamily || getComputedStyle(box).fontFamily;
+    measureCtx.font = font + " " + measureFamily;
     return measureCtx.measureText(text).width;
   }
   function labelWidth(box, s) {

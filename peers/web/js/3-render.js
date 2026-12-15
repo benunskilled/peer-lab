@@ -457,7 +457,14 @@
     mapFollowsPeers(!d.peers.length || d.peers.some((p) => p.cc));
     renderTables();
     if (window.scrollY !== y) window.scrollTo(0, y);
-    if (!dashboard().folding()) holdAnchor(anchor);
+    if (!dashboard().folding()) {
+      holdAnchor(anchor);
+      // Once more before the frame is painted: what comes after (the rows
+      // that are leaving, the dashboard's own redraw) can lengthen the page
+      // again, and at its foot the hold above was cut to the shorter page
+      // (67 px on an iPhone, 15.12.2026).
+      requestAnimationFrame(() => { if (!dashboard().folding()) holdAnchor(anchor); });
+    }
     placeLeaving();
     restoreReloadY();
     const hash = d.last_block && d.last_block.hash;
