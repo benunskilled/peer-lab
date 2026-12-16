@@ -83,7 +83,6 @@ var kindExamples = map[string]string{
 	"/mini-node:0.1/":              "Wallet",
 	// A word in a comment is not the software (review 16.12.2026).
 	"/Satoshi:29.0.0(no-knots)/":                    "Node (Core)",
-	"/Satoshi:29.0.0(Liverpool)/":                   "Node (Core)",
 	"/Satoshi:29.1.0(vds node)/":                    "Node (Core)",
 	"/Satoshi:29.0.0(gocoin)/":                      "Node (Core)",
 	"/Notoshi/":                                     "Other light client",

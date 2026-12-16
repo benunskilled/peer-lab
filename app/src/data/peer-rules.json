@@ -70,7 +70,7 @@
     },
     {
       "kind": "Pool node",
-      "pattern": "\\(([^)]*[^a-z)])?pool[^)]*\\)|\\([^)]*pool\\.[^)]*\\)",
+      "pattern": "\\([^)]*pool[^)]*\\)",
       "flags": "i",
       "reads": "no-mempool",
       "relays": true
@@ -1127,7 +1127,7 @@
     },
     {
       "kind": "Node (Floresta)",
-      "pattern": "^[^(]*floresta",
+      "pattern": "(^|/)floresta",
       "flags": "i",
       "reads": "whole",
       "relays": true
@@ -1141,7 +1141,7 @@
     },
     {
       "kind": "Node (libbitcoin)",
-      "pattern": "^[^(]*libbitcoin",
+      "pattern": "(^|/)libbitcoin",
       "flags": "i",
       "reads": "whole",
       "relays": true
@@ -1155,7 +1155,7 @@
     },
     {
       "kind": "Node (Gocoin)",
-      "pattern": "^[^(]*gocoin",
+      "pattern": "(^|/)gocoin",
       "flags": "i",
       "reads": "whole",
       "relays": true

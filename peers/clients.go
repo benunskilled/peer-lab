@@ -103,7 +103,7 @@ var clients = []client{
 	{re: regexp.MustCompile(`(?i)ckpool`), kind: "Pool node"},
 	{re: regexp.MustCompile(`(?i)^/ckp2p:`), kind: "Pool node"},
 	{re: regexp.MustCompile(`(?i)^/CKCoinD:`), kind: "Pool node"},
-	{re: regexp.MustCompile(`(?i)\(([^)]*[^a-z)])?pool[^)]*\)|\([^)]*pool\.[^)]*\)`), kind: "Pool node"},
+	{re: regexp.MustCompile(`(?i)\([^)]*pool[^)]*\)`), kind: "Pool node"},
 	{re: regexp.MustCompile(`(?i)^/P2Pool:`), kind: "Pool node"},
 	{re: regexp.MustCompile(`(?i)^/[^:/(]*pool[^:/(]*:`), kind: "Pool node"},
 	{re: regexp.MustCompile(`(?i)^/miningcore-btc-solo:`), kind: "Pool node"},
@@ -1096,9 +1096,10 @@ var clients = []client{
 	{re: regexp.MustCompile(`(?i)SuperBitcoin`), kind: "Other chain"},
 	{re: regexp.MustCompile(`(?i)iriumd`), kind: "Other chain"},
 	// The name, not a comment in brackets: "(vds node)" on a Core node is a
-	// host (review 16.12.2026). Likewise below for pool, Floresta, libbitcoin,
-	// Gocoin and Knots, whose words a comment like "(no-knots)" or
-	// "(Liverpool)" carries too.
+	// host (review 16.12.2026). Likewise below for Floresta, libbitcoin,
+	// Gocoin and Knots, whose words a comment like "(no-knots)" carries too.
+	// A pool in brackets stays as broad as it was: "(AntPool)" or
+	// "(solopool)" name a pool, and RE2 cannot leave out "(Liverpool)" alone.
 	{re: regexp.MustCompile(`(?i)^/?vds[_ ]`), kind: "Other chain"},
 	{re: regexp.MustCompile(`(?i)/Purity:`), kind: "Other chain"},
 	{re: regexp.MustCompile(`(?i)^/Satoshi-BTF\(`), kind: "Other chain"},
@@ -1252,12 +1253,12 @@ var clients = []client{
 	{re: regexp.MustCompile(`(?i)/bitcoin-net:`), kind: "Other light client"},
 	// A small Utreexo node. Named so it is not lost in "Other", and counted as
 	// relaying like any node - the dashboard has no rule for it either.
-	{re: regexp.MustCompile(`(?i)^[^(]*floresta`), kind: "Node (Floresta)"},
+	{re: regexp.MustCompile(`(?i)(^|/)floresta`), kind: "Node (Floresta)"},
 	// Other full-node software, named rather than left in "Other".
 	{re: regexp.MustCompile(`(?i)btcd:`), kind: "Node (btcd)"},
-	{re: regexp.MustCompile(`(?i)^[^(]*libbitcoin`), kind: "Node (libbitcoin)"},
+	{re: regexp.MustCompile(`(?i)(^|/)libbitcoin`), kind: "Node (libbitcoin)"},
 	{re: regexp.MustCompile(`(?i)/bcoin:`), kind: "Node (bcoin)"},
-	{re: regexp.MustCompile(`(?i)^[^(]*gocoin`), kind: "Node (Gocoin)"},
+	{re: regexp.MustCompile(`(?i)(^|/)gocoin`), kind: "Node (Gocoin)"},
 	// Full nodes written from scratch, each sending its own name (checked in
 	// its source): the hashhog fleet of ten languages (github.com/hashhog),
 	// reardencode/rbitcoin, AmazingAng/rbtc, bitcoinecho/bitcoin-echo,
