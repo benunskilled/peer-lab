@@ -1462,15 +1462,6 @@
    "source": "https://minepoolis.com/site/mining/BTC"
   },
   {
-   "name": "LEPool",
-   "host": "mine.legendecho.net",
-   "port": 3333,
-   "country": "DE",
-   "region": "Baden-Wurttemberg",
-   "kind": "shared",
-   "source": "https://legendecho.net/"
-  },
-  {
    "name": "OwnBlock EU",
    "host": "btc.eu.ownblock.io",
    "port": 6262,
@@ -1582,15 +1573,6 @@
    "region": "California",
    "kind": "shared",
    "source": "https://lax.parasite.wtf/"
-  },
-  {
-   "name": "Hashora",
-   "host": "hashora.cc",
-   "port": 3333,
-   "country": "GB",
-   "region": "England",
-   "kind": "solo",
-   "source": "https://hashora.cc/"
   },
   {
    "name": "OurPool",
