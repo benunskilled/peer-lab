@@ -13,12 +13,23 @@ const config = require('../config');
 // in dependency order, so a crash mid-prune never leaves an orphaned or
 // FK-violating row behind. Returns how many rows of each kind were
 // removed, purely for logging.
+// The time the relay retention counts back from. Not just the clock: one that
+// jumped far ahead (a dead RTC, a bad NTP answer) would make every block old
+// at once, and the line below only moves forward - the per-peer rows of the
+// last 90 days would be gone for good (review 16.12.2026). The newest block a
+// day on bounds it; a node that saw no block for a while keeps a little more.
+const DAY_MS = 24 * 60 * 60 * 1000;
+function pruneNow() {
+  const newest = db.instance.prepare('SELECT MAX(detected_at) AS t FROM relay_race').get().t;
+  return newest == null ? Date.now() : Math.min(Date.now(), newest + DAY_MS);
+}
+
 function pruneOldData({
   feelerPeerRetentionDays = config.feelerPeerRetentionDays,
   stratumHistoryRetentionDays = config.stratumHistoryRetentionDays,
 } = {}) {
-  const feelerCutoff = Date.now() - feelerPeerRetentionDays * 24 * 60 * 60 * 1000;
-  const stratumCutoff = Date.now() - stratumHistoryRetentionDays * 24 * 60 * 60 * 1000;
+  const feelerCutoff = Date.now() - feelerPeerRetentionDays * DAY_MS;
+  const stratumCutoff = Date.now() - stratumHistoryRetentionDays * DAY_MS;
 
   const tx = db.instance.transaction(() => {
     db.instance
@@ -99,7 +110,7 @@ let MAX_ROWS_PER_STEP = 20000;
 function _setMaxRowsPerStep(n) { MAX_ROWS_PER_STEP = n; }
 
 function pruneNeverFirstPeers({ days = config.neverFirstPeerRetentionDays, maxSteps = 40 } = {}) {
-  const cutoff = Date.now() - days * 24 * 60 * 60 * 1000;
+  const cutoff = Date.now() - days * DAY_MS;
   const pick = db.instance.prepare(
     // Its rows as they are, not its lifetime count: after the relay retention
     // that is far above them (review).
@@ -176,7 +187,7 @@ function pruneNeverFirstPeers({ days = config.neverFirstPeerRetentionDays, maxSt
  * a day rather than in one long lock.
  */
 function pruneOldRelayRows({ days = config.relayObservationRetentionDays, maxSteps = 100 } = {}) {
-  const cutoff = Date.now() - days * 24 * 60 * 60 * 1000;
+  const cutoff = pruneNow() - days * DAY_MS;
   const line = db.instance.prepare(`SELECT MIN(id) AS id FROM relay_race WHERE detected_at >= ?`).get(cutoff).id
     ?? ((db.instance.prepare('SELECT MAX(id) AS id FROM relay_race').get().id ?? 0) + 1);
   const keptFrom = () => Number((db.instance.prepare(`SELECT value FROM meta WHERE key = 'relay_kept_from_race'`).get() || {}).value || 0);

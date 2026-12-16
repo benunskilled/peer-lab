@@ -72,3 +72,17 @@ test('a reset of the peer data forgets the line', () => {
   assert.equal(db.instance.prepare(`SELECT 1 FROM meta WHERE key = 'relay_kept_from_race'`).get(), undefined);
   assert.match(db.instance.prepare(`SELECT sql FROM sqlite_schema WHERE name = 'trg_relay_observation_delete'`).get().sql, /relay_kept_from_race/);
 });
+
+// A clock far ahead made every block old at once: the per-peer rows of the
+// last 90 days went, for good (review 16.12.2026).
+test('a clock that jumped a year ahead deletes nothing new', (t) => {
+  const { ids } = seed();
+  queries.pruneOldRelayRows({ days: 90 });
+  const before = rowsOf(ids[4]).length;
+  const realNow = Date.now;
+  t.after(() => { Date.now = realNow; });
+  Date.now = () => realNow() + 365 * DAY;
+  queries.pruneOldRelayRows({ days: 90 });
+  assert.equal(rowsOf(ids[4]).length, before, 'today\'s block keeps every row');
+  assert.equal(rowsOf(ids[3]).length, 2, 'and yesterday\'s');
+});
