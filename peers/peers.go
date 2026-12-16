@@ -400,6 +400,34 @@ func convert(raw []rawPeer) []Peer { return convertAt(raw, time.Now()) }
 
 // convertAt is convert on a given clock, the one the source runs on.
 func convertAt(raw []rawPeer, now time.Time) []Peer {
+	// User agents repeat (many peers send the same one): each is run through
+	// the ~300 rules once per list, not up to five times per peer - on a Pi
+	// that was most of the time a list took (review 16.12.2026).
+	type agentKind struct {
+		kind   string
+		relays bool
+	}
+	kinds := map[string]agentKind{}
+	rules := map[string]aboutRule{}
+	ruled := map[string]bool{}
+	kindOfAgent := func(subver string) (string, bool) {
+		k, ok := kinds[subver]
+		if !ok {
+			k.kind, k.relays = classify(subver)
+			kinds[subver] = k
+		}
+		return k.kind, k.relays
+	}
+	ruleOfAgent := func(subver string) (aboutRule, bool) {
+		if _, ok := rules[subver]; !ok {
+			rules[subver], ruled[subver] = ruleOf(subver)
+		}
+		return rules[subver], ruled[subver]
+	}
+	aboutOfAgent := func(subver string) string {
+		r, _ := ruleOfAgent(subver)
+		return r.text
+	}
 	out := make([]Peer, 0, len(raw))
 	// What the whole list says, for checks that need more than one peer:
 	// the highest header any peer shares (this node's tip, as far as its
@@ -419,10 +447,10 @@ func convertAt(raw []rawPeer, now time.Time) []Peer {
 		if g == "" {
 			continue
 		}
-		kind, relays := classify(r.Subver)
+		kind, relays := kindOfAgent(r.Subver)
 		p := Peer{
 			Addr: r.Addr, Network: r.Network, Group: g, Type: r.ConnectionType,
-			Subver: r.Subver, Kind: kind, About: aboutOf(r.Subver), NoRelay: !relays,
+			Subver: r.Subver, Kind: kind, About: aboutOfAgent(r.Subver), NoRelay: !relays,
 			ConnTime: r.ConnTime, Transport: r.Transport, HBTo: r.HBTo, HBFrom: r.HBFrom,
 			BytesSent: r.BytesSent, BytesRecv: r.BytesRecv,
 			TrafficSent: trafficByMessage(r.BytesSentPerMsg), TrafficRecv: trafficByMessage(r.BytesRecvPerMsg),
@@ -451,7 +479,7 @@ func convertAt(raw []rawPeer, now time.Time) []Peer {
 			p.Name, p.Label = research.who, "Probably a university"
 			if r.Subver != "" && !emptyName.MatchString(r.Subver) {
 				claim := claimOf(r.Subver)
-				if a := aboutOf(r.Subver); a != "" {
+				if a := aboutOfAgent(r.Subver); a != "" {
 					claim, _, _ = strings.Cut(a, ",")
 				}
 				p.About = "Claims: " + claim + "\n" + p.About
@@ -574,7 +602,7 @@ func convertAt(raw []rawPeer, now time.Time) []Peer {
 		// other one, so a disguise - LinkingLion's too - stands on what the
 		// peer did, not on one rule or one list of addresses alone.
 		if p.Kind == fakeWalletKind {
-			p.About = withAlso(p.About, disguiseEvidence(r, kind, aboutOf(r.Subver), anyWtxid, now))
+			p.About = withAlso(p.About, disguiseEvidence(r, kind, aboutOfAgent(r.Subver), anyWtxid, now))
 			p.Tell, p.Why = tellAndWhy(p.About, p.LinkingLion)
 		} else if p.Kind == "Other" || p.Kind == noAgentKind {
 			p.Tell = behaviourTell(p.About)
@@ -585,7 +613,7 @@ func convertAt(raw []rawPeer, now time.Time) []Peer {
 			switch {
 			case byAddr && (p.Kind == "Pool node" || strings.HasPrefix(p.Kind, "Node")):
 				what, short := "own Bitcoin node", "Own Bitcoin node"
-				if strings.HasPrefix(aboutOf(r.Subver), "ckp2p") {
+				if strings.HasPrefix(aboutOfAgent(r.Subver), "ckp2p") {
 					// Whose relay, in the row itself: the pool's name otherwise
 					// shows only in the filter (06.11.2026).
 					what, short = "block relay (ckp2p)", n.pool+" block relay"
@@ -676,7 +704,7 @@ func convertAt(raw []rawPeer, now time.Time) []Peer {
 		if p.About != labelled {
 			p.Label = ""
 		}
-		if rule, ok := ruleOf(r.Subver); ok && p.About == rule.text {
+		if rule, ok := ruleOfAgent(r.Subver); ok && p.About == rule.text {
 			p.Label = rule.label
 			if p.Name == "" {
 				p.Name = rule.name
