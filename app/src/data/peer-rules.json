@@ -70,7 +70,7 @@
     },
     {
       "kind": "Pool node",
-      "pattern": "\\([^)]*pool[^)]*\\)",
+      "pattern": "\\(([^)]*[^a-z)])?pool[^)]*\\)|\\([^)]*pool\\.[^)]*\\)",
       "flags": "i",
       "reads": "no-mempool",
       "relays": true
@@ -686,7 +686,7 @@
     },
     {
       "kind": "Other chain",
-      "pattern": "vds[_ ]",
+      "pattern": "^/?vds[_ ]",
       "flags": "i",
       "reads": "whole",
       "relays": false
@@ -735,7 +735,7 @@
     },
     {
       "kind": "Research scanner",
-      "pattern": "uni-",
+      "pattern": "uni-[a-z]+\\.(de|edu|ac)",
       "flags": "i",
       "reads": "bare",
       "relays": false
@@ -1127,7 +1127,7 @@
     },
     {
       "kind": "Node (Floresta)",
-      "pattern": "floresta",
+      "pattern": "^[^(]*floresta",
       "flags": "i",
       "reads": "whole",
       "relays": true
@@ -1141,7 +1141,7 @@
     },
     {
       "kind": "Node (libbitcoin)",
-      "pattern": "libbitcoin",
+      "pattern": "^[^(]*libbitcoin",
       "flags": "i",
       "reads": "whole",
       "relays": true
@@ -1155,7 +1155,7 @@
     },
     {
       "kind": "Node (Gocoin)",
-      "pattern": "gocoin",
+      "pattern": "^[^(]*gocoin",
       "flags": "i",
       "reads": "whole",
       "relays": true
@@ -1176,7 +1176,7 @@
     },
     {
       "kind": "Node (Knots)",
-      "pattern": "Knots",
+      "pattern": "/Knots[^/:]*:",
       "flags": "i",
       "reads": "whole",
       "relays": true

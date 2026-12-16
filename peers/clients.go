@@ -103,7 +103,7 @@ var clients = []client{
 	{re: regexp.MustCompile(`(?i)ckpool`), kind: "Pool node"},
 	{re: regexp.MustCompile(`(?i)^/ckp2p:`), kind: "Pool node"},
 	{re: regexp.MustCompile(`(?i)^/CKCoinD:`), kind: "Pool node"},
-	{re: regexp.MustCompile(`(?i)\([^)]*pool[^)]*\)`), kind: "Pool node"},
+	{re: regexp.MustCompile(`(?i)\(([^)]*[^a-z)])?pool[^)]*\)|\([^)]*pool\.[^)]*\)`), kind: "Pool node"},
 	{re: regexp.MustCompile(`(?i)^/P2Pool:`), kind: "Pool node"},
 	{re: regexp.MustCompile(`(?i)^/[^:/(]*pool[^:/(]*:`), kind: "Pool node"},
 	{re: regexp.MustCompile(`(?i)^/miningcore-btc-solo:`), kind: "Pool node"},
@@ -1062,7 +1062,7 @@ var clients = []client{
 	// 2024) prints "Satoshi-BTF(BitcoinFinance)-Main-DCR:0.15.1" as its node's
 	// version; no code of it is public, hence "Probably".
 	{re: regexp.MustCompile(`^/Satoshi-BTF\(BitcoinFinance\)`), text: "Probably Bitcoin Finance (BTF), a fork of Bitcoin with a chain of its own", label: "Probably BTF fork"},
-	{re: regexp.MustCompile(`(?i)vds[_ ]`), text: "Named like VDS, an altcoin with a chain of its own", label: "Named like VDS"},
+	{re: regexp.MustCompile(`(?i)^/?vds[_ ]`), text: "Named like VDS, an altcoin with a chain of its own", label: "Named like VDS"},
 	// CLIENT_NAME("Bitcoin Interest") and CLIENT_NAME("Bitcoin Clashic ABCD")
 	// (src/clientversion.cpp in BitcoinInterestOfficial/BitcoinInterest and
 	// Bitcoin-Clashic/bitcoin-clashic).
@@ -1095,7 +1095,11 @@ var clients = []client{
 	{re: regexp.MustCompile(`(?i)\(EB[0-9]`), kind: "Other chain"},
 	{re: regexp.MustCompile(`(?i)SuperBitcoin`), kind: "Other chain"},
 	{re: regexp.MustCompile(`(?i)iriumd`), kind: "Other chain"},
-	{re: regexp.MustCompile(`(?i)vds[_ ]`), kind: "Other chain"},
+	// The name, not a comment in brackets: "(vds node)" on a Core node is a
+	// host (review 16.12.2026). Likewise below for pool, Floresta, libbitcoin,
+	// Gocoin and Knots, whose words a comment like "(no-knots)" or
+	// "(Liverpool)" carries too.
+	{re: regexp.MustCompile(`(?i)^/?vds[_ ]`), kind: "Other chain"},
 	{re: regexp.MustCompile(`(?i)/Purity:`), kind: "Other chain"},
 	{re: regexp.MustCompile(`(?i)^/Satoshi-BTF\(`), kind: "Other chain"},
 	// Network scanners, in two flavours: the ones run as a service and the
@@ -1121,7 +1125,7 @@ var clients = []client{
 	{re: regexp.MustCompile(`(?i)dsn\.tm`), kind: "Research scanner"},
 	{re: regexp.MustCompile(`(?i)dsn\.kastel`), kind: "Research scanner"},
 	{re: regexp.MustCompile(`(?i)\.ac\.`), kind: "Research scanner"},
-	{re: regexp.MustCompile(`(?i)uni-`), kind: "Research scanner"},
+	{re: regexp.MustCompile(`(?i)uni-[a-z]+\.(de|edu|ac)`), kind: "Research scanner"},
 	{re: regexp.MustCompile(`(?i)^/rske-research:`), kind: "Research scanner"},
 	{re: regexp.MustCompile(`(?i)^/acsrg-research:`), kind: "Research scanner"},
 	{re: regexp.MustCompile(`(?i)^/dataforge-observer:`), kind: "Research scanner"},
@@ -1248,12 +1252,12 @@ var clients = []client{
 	{re: regexp.MustCompile(`(?i)/bitcoin-net:`), kind: "Other light client"},
 	// A small Utreexo node. Named so it is not lost in "Other", and counted as
 	// relaying like any node - the dashboard has no rule for it either.
-	{re: regexp.MustCompile(`(?i)floresta`), kind: "Node (Floresta)"},
+	{re: regexp.MustCompile(`(?i)^[^(]*floresta`), kind: "Node (Floresta)"},
 	// Other full-node software, named rather than left in "Other".
 	{re: regexp.MustCompile(`(?i)btcd:`), kind: "Node (btcd)"},
-	{re: regexp.MustCompile(`(?i)libbitcoin`), kind: "Node (libbitcoin)"},
+	{re: regexp.MustCompile(`(?i)^[^(]*libbitcoin`), kind: "Node (libbitcoin)"},
 	{re: regexp.MustCompile(`(?i)/bcoin:`), kind: "Node (bcoin)"},
-	{re: regexp.MustCompile(`(?i)gocoin`), kind: "Node (Gocoin)"},
+	{re: regexp.MustCompile(`(?i)^[^(]*gocoin`), kind: "Node (Gocoin)"},
 	// Full nodes written from scratch, each sending its own name (checked in
 	// its source): the hashhog fleet of ten languages (github.com/hashhog),
 	// reardencode/rbitcoin, AmazingAng/rbtc, bitcoinecho/bitcoin-echo,
@@ -1274,6 +1278,6 @@ var clients = []client{
 	// crawler first.
 	{re: regexp.MustCompile(`(?i)^/(CamlCoin|rustoshi|LunarBlock|Haskoin|beamchain|blockbrew|clearbit|nimrod|hotbuns|bitcoin-hybrid|ouroboros|mako|rbitcoin|rbtc|BitcoinEcho|BitcoinMachineCode|kernel-node|bitcoinkernel-node|tbcd|mantle|bitcoin-rs|satd|bitcoinpr|btclib|Bitcoin Commons|bitcoin-spec-node|Forseti|SwiftBitcoin|BitcoinWolfe|Subcoin|rust_bitcoin_node|bitcoin-ruby|Prometheus|bridge|exnode|therealbitcoin\.org|Natasha):`), kind: "Node (other)"},
 	{re: regexp.MustCompile(`(?i)/utreexod:`), kind: "Node (other)"},
-	{re: regexp.MustCompile(`(?i)Knots`), kind: "Node (Knots)"},
+	{re: regexp.MustCompile(`(?i)/Knots[^/:]*:`), kind: "Node (Knots)"},
 	{re: regexp.MustCompile(`^/Satoshi:`), kind: "Node (Core)"},
 }
