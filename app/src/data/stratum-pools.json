@@ -75,7 +75,7 @@
    "country": "DE",
    "region": "Hesse",
    "kind": "solo",
-   "source": "https://stratum.bitaxe.de/en/",
+   "source": "https://pool.bitaxe.de/en/",
    "sv2": "https://pool.bitaxe.de/faq/"
   },
   {
@@ -209,7 +209,7 @@
    "country": "DE",
    "region": "Saxony",
    "kind": "solo",
-   "source": null,
+   "source": "https://pool.satoshiradio.nl/",
    "since": "1.0.0"
   },
   {
@@ -359,7 +359,7 @@
    "country": "GB",
    "region": "England",
    "kind": "solo",
-   "source": null,
+   "source": "https://academy.braiins.com/en/braiins-pool/solo-mining/",
    "since": "1.0.0"
   },
   {
@@ -960,7 +960,7 @@
    "port": 3333,
    "country": "FR",
    "region": "Hauts-de-France",
-   "kind": "shared",
+   "kind": "solo",
    "source": "https://solopool.fr/faq.html"
   },
   {
@@ -1109,7 +1109,7 @@
    "port": 3333,
    "country": "DE",
    "region": "Hesse",
-   "kind": "shared",
+   "kind": "solo",
    "source": "https://solo100.org/"
   },
   {
