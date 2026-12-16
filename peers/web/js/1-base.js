@@ -170,7 +170,9 @@
     let next = 10;
     inFlight = true;
     try {
-      const r = await fetch(BASE + "api/peers" + (wantBlock ? "?block=" + wantBlock : ""), { cache: "no-store" });
+      // A connection that died (a phone changing networks, a laptop waking)
+      // would otherwise hold inFlight and stop every refresh (review 16.12.2026).
+      const r = await fetch(BASE + "api/peers" + (wantBlock ? "?block=" + wantBlock : ""), { cache: "no-store", signal: AbortSignal.timeout(30000) });
       if (!r.ok) throw new Error("HTTP " + r.status);
       state.data = await r.json();
       // The dashboard keeps a removed peer out until this list lets go of it

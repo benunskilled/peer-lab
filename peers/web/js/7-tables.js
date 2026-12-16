@@ -662,7 +662,13 @@
     fitWidth = window.innerWidth;
     clearTimeout(fitTimer); fitTimer = setTimeout(fitTables, 100);
   });
-  document.addEventListener("toggle", fitTables, true);
+  // Only a fold of the tables, or one around them, can change what fits: the
+  // dashboard's own folds (Pools, Details) were measuring all tables again
+  // after every refresh (review 16.12.2026).
+  document.addEventListener("toggle", (e) => {
+    const tables = document.getElementById("tables");
+    if (tables && e.target instanceof Element && (e.target.contains(tables) || tables.contains(e.target))) fitTables();
+  }, true);
 
 
   // ---------- start ----------

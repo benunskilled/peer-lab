@@ -800,8 +800,14 @@
     // before its race came in had none, opened the fold by itself and kept
     // it open (review, 14.12.2026).
     const held = heldRows(b, n);
-    race.open = state.poolsOpen != null ? state.poolsOpen : n + held <= 4;
-    race.addEventListener("toggle", () => { state.poolsOpen = race.open; });
+    const byDefault = n + held <= 4;
+    race.open = state.poolsOpen != null ? state.poolsOpen : byDefault;
+    // A toggle event fires for the code's own setting too, after this: only
+    // the reader's choice is kept. Taken as the default, a first block with
+    // four pools or fewer kept the fold open for good (review 16.12.2026).
+    race.addEventListener("toggle", () => {
+      if (state.poolsOpen != null || race.open !== byDefault) state.poolsOpen = race.open;
+    });
     race.appendChild(h2);
     if (!n && !held) {
       const p = document.createElement("p");

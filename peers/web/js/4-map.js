@@ -396,6 +396,9 @@
   // purpose: after clicking "5 Pool node" the next question is where those
   // five are, and the map answers it without a second click.
   function applyFilters() {
+    // Esc or a swipe back right after a reload: the filters are back from
+    // sessionStorage, the first peer list is not here yet (review 16.12.2026).
+    if (!state.data) return;
     layers();
     renderPlaceFilter();
     renderUnplaced();
