@@ -183,7 +183,7 @@ test('the relay retention prunes the rebuilt table in steps, by key', () => {
   const stats = allStats(h);
   maintenance._setMaxRowsPerStep(7);
   try {
-    assert.equal(queries.pruneOldRelayRows({ days: 90 }), old, 'every non-First row of a block past 90 days');
+    assert.equal(queries.pruneOldRelayRows({ days: 90, keepBlocks: 0 }), old, 'every non-First row of a block past 90 days');
   } finally {
     maintenance._setMaxRowsPerStep(20000);
   }

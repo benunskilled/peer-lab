@@ -594,7 +594,12 @@ async function handleHashBlock({ blockHash, detectedAtMs, t0 }) {
     || (lastHashblockAt != null && detectedAtMs - lastHashblockAt < 5000);
   lastHashblockAt = detectedAtMs;
   let countIt;
-  const counted = new Promise((resolve) => { countIt = resolve; });
+  // Settled on every way out below; should something throw before, it gives
+  // up on its own rather than hold the template's wait for good.
+  const counted = new Promise((resolve) => {
+    countIt = resolve;
+    setTimeout(() => resolve(false), 60000).unref();
+  });
   const template = !inCatchUp && templateWanted() ? readTemplate(blockHash, counted) : Promise.resolve(null);
   let peers;
   let chain;
