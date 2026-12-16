@@ -1064,3 +1064,16 @@ test('the latest block is the one that came last, whatever order it was written 
   assert.equal(queries.latestBlock().blockHeight, 990003);
   db.instance.prepare('DELETE FROM relay_race WHERE block_height IN (990002, 990003)').run();
 });
+
+// After a VACUUM the log was as large as the database and stayed so until all
+// four processes closed (review 16.12.2026): the limit and the truncate after it.
+test('the write-ahead log is cut back after a VACUUM', () => {
+  assert.equal(db.instance.pragma('journal_size_limit', { simple: true }), 16 * 1024 * 1024);
+  const ins = db.instance.prepare('INSERT INTO meta (key, value) VALUES (?, ?)');
+  db.instance.transaction(() => { for (let i = 0; i < 4000; i++) ins.run('vacuum_fill_' + i, 'x'.repeat(500)); })();
+  db.instance.prepare("DELETE FROM meta WHERE key LIKE 'vacuum_fill_%'").run();
+  db.instance.prepare("DELETE FROM meta WHERE key = 'last_vacuum_at'").run();
+  assert.equal(db.maybeVacuum(), true);
+  const wal = fs.statSync(process.env.SQLITE_PATH + '-wal').size;
+  assert.ok(wal < 64 * 1024, `WAL ${wal} bytes after the VACUUM`);
+});

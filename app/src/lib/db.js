@@ -439,6 +439,12 @@ function openOnce(cacheKiB) {
   db.pragma('journal_mode = WAL');
   db.pragma('synchronous = NORMAL');
   db.pragma('foreign_keys = ON');
+  // A checkpoint copies the log back into the file but leaves the -wal file
+  // at its largest size. After a VACUUM - which goes through the log whole -
+  // that was a second copy of the database on disk until all four processes
+  // closed (review 16.12.2026). With a limit, the next checkpoint that can
+  // reset the log cuts it down to this size.
+  db.pragma(`journal_size_limit = ${16 * 1024 * 1024}`);
   // Each process has its own page cache, up to 16 MB by better-sqlite3's
   // default. One that reads little gets less (R-0612-02): the pages it does
   // miss still come from the system's file cache.
@@ -525,8 +531,25 @@ function hasRowidRelayObservation() {
   const row = db.prepare(`SELECT sql FROM sqlite_schema WHERE type = 'table' AND name = 'relay_observation'`).get();
   return !!row && !/\)\s*WITHOUT\s+ROWID\s*$/i.test(row.sql);
 }
+// The copy goes through the log and the VACUUM after it writes the file
+// once more: about three times the database's size, free, or the rebuild
+// fails late - and on every start again (review 16.12.2026).
+function roomForRebuild() {
+  try {
+    const { bavail, bsize } = fs.statfsSync(path.dirname(config.sqlitePath));
+    const size = fs.statSync(config.sqlitePath).size;
+    return { ok: bavail * bsize >= 3 * size, free: bavail * bsize, size };
+  } catch {
+    return { ok: true };
+  }
+}
 function rebuildRelayObservation() {
   if (!hasRowidRelayObservation()) return;
+  const room = roomForRebuild();
+  if (!room.ok) {
+    logger.warn('not enough free disk for the relay_observation rebuild - going on with the old table', { free: room.free, size: room.size });
+    return;
+  }
   logger.info('rebuilding relay_observation without rowid, once - the other processes wait for it');
   const started = Date.now();
   let rows;
@@ -573,7 +596,7 @@ function rebuildRelayObservation() {
   // A checkpoint that a reader holds up does not throw: it says busy.
   try {
     const cp = db.pragma('wal_checkpoint(TRUNCATE)')[0];
-    if (cp && cp.busy) logger.info('WAL not truncated after the rebuild - a reader held it; the next checkpoint will');
+    if (cp && cp.busy) logger.info('WAL not truncated after the rebuild - a reader held it; a later checkpoint cuts it to the size limit');
   } catch (err) {
     logger.debug('could not truncate the WAL after the rebuild', { error: err.message });
   }
@@ -754,6 +777,13 @@ function maybeVacuum() {
   }
   logger.info('running VACUUM', { freePages, totalPages });
   db.exec('VACUUM');
+  // The vacuumed copy went through the log: give that space back now. A
+  // reader may hold it up; journal_size_limit then cuts it later.
+  try {
+    db.pragma('wal_checkpoint(TRUNCATE)');
+  } catch (err) {
+    logger.debug('could not truncate the WAL after VACUUM', { error: err.message });
+  }
   db.prepare(`INSERT INTO meta (key, value) VALUES ('last_vacuum_at', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`)
     .run(String(Date.now()));
   return true;

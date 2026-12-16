@@ -122,7 +122,9 @@ function upsertSessions(peers, nowMs = Date.now()) {
     for (const s of openSessions) {
       const peer = peerByAddress.get(s.address);
       if (!peer) {
-        closeStmt.run(nowMs, s.id);
+        // nowMs can be the time of a copy up to a minute old (peers-service.js),
+        // older than a session a fresher read opened: never end one before it began.
+        closeStmt.run(Math.max(s.started_at, nowMs), s.id);
       } else if (!isSameSession(s, peer)) {
         // Reconnected since the last poll. Close the old session at the
         // connection time of the new one rather than "now", so the gap lands

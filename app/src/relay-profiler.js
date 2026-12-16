@@ -271,8 +271,14 @@ async function attributePool(raceId, blockHash) {
       source = tag ? 'coinbase' : 'none';
     }
   } catch (err) {
-    logger.warn('could not read the coinbase (non-critical)', { blockHash, error: err.message });
-    return;
+    // A pruned node no longer has the block: that will not change, so it is
+    // recorded as unattributable rather than asked about at every start
+    // (review 16.12.2026). Anything else - Core restarting - is tried again.
+    if (!/prun/i.test(err.message || '')) {
+      logger.warn('could not read the coinbase (non-critical)', { blockHash, error: err.message });
+      return;
+    }
+    logger.debug('block pruned - recorded as unattributed', { blockHash });
   }
   try {
     db.instance
@@ -322,12 +328,15 @@ async function catchUpAttribution() {
  * block in four the race could not trust, and the pool's own job says when
  * the work was ready anyway. Older rows still carry that time (template_ms).
  */
-function readTemplate(blockHash = null) {
+function readTemplate(blockHash = null, counted = Promise.resolve(true)) {
   // Each transaction's fee and weight, read as the reply goes past: what a
   // higher blockmintxfee would have left in it (lib/template-fees.js).
   const scan = templateFees.scanner();
   // No job from this Umbrel's pools on this block: nothing asked, nothing stored.
-  return poolsHaveJob(blockHash).then((ok) => (!ok ? null : rpc
+  // And only for a block that is counted: one dropped as part of a catch-up
+  // or because getpeerinfo failed would have cost Core a whole template when
+  // it is busiest, for nothing (review 16.12.2026).
+  return Promise.all([poolsHaveJob(blockHash), counted]).then(([ok, go]) => (!ok || !go ? null : rpc
     // Signet's own rule too: Core refuses a signet template without it.
     .timeCall('getblocktemplate', [{ rules: config.bitcoin.network === 'signet' ? ['segwit', 'signet'] : ['segwit'] }], { timeoutMs: 30000, count: '"txid"', onChunk: scan.feed })
     // How many transactions went into it: a pool spends time on every one, so
@@ -584,7 +593,9 @@ async function handleHashBlock({ blockHash, detectedAtMs, t0 }) {
   const inCatchUp = (lastCatchUpAt != null && detectedAtMs - lastCatchUpAt < CATCHUP_TAIL_MS)
     || (lastHashblockAt != null && detectedAtMs - lastHashblockAt < 5000);
   lastHashblockAt = detectedAtMs;
-  const template = !inCatchUp && templateWanted() ? readTemplate(blockHash) : Promise.resolve(null);
+  let countIt;
+  const counted = new Promise((resolve) => { countIt = resolve; });
+  const template = !inCatchUp && templateWanted() ? readTemplate(blockHash, counted) : Promise.resolve(null);
   let peers;
   let chain;
   let header;
@@ -606,6 +617,7 @@ async function handleHashBlock({ blockHash, detectedAtMs, t0 }) {
       blockHash,
       error: err.message,
     });
+    countIt(false);
     return;
   }
   const recon = reconstructionOf(peers, header, detectedAtMs);
@@ -629,8 +641,10 @@ async function handleHashBlock({ blockHash, detectedAtMs, t0 }) {
       headers: chain && chain.headers,
       initialBlockDownload: !!(chain && chain.initialblockdownload),
     });
+    countIt(false);
     return;
   }
+  countIt(true);
 
   let raceId;
   try {
