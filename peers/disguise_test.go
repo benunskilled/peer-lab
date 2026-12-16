@@ -365,24 +365,24 @@ func TestGivesOwnAddress(t *testing.T) {
 		addr, local string
 		want        bool
 	}{
-		{"35.242.187.91:40000", "35.242.187.91:8333", true},
-		{"35.242.187.91:40000", "203.0.113.7:8333", false},
-		{"35.242.187.91:40000", "127.0.0.1:8333", false},
+		{"198.51.100.77:40000", "198.51.100.77:8333", true},
+		{"198.51.100.77:40000", "203.0.113.7:8333", false},
+		{"198.51.100.77:40000", "127.0.0.1:8333", false},
 		{"10.21.21.10:40000", "10.21.21.10:8333", false},
-		{"35.242.187.91:40000", "", false},
+		{"198.51.100.77:40000", "", false},
 	} {
 		if got := givesOwnAddress(rawPeer{Addr: c.addr, AddrLocal: c.local, Inbound: true}); got != c.want {
 			t.Errorf("%s / %s: got %v", c.addr, c.local, got)
 		}
 	}
 	// A wallet offering blocks is Disguised already; the address comes on top.
-	p := convert([]rawPeer{{Addr: "35.242.187.91:40000", AddrLocal: "35.242.187.91:8333", ConnectionType: "inbound", Inbound: true,
+	p := convert([]rawPeer{{Addr: "198.51.100.77:40000", AddrLocal: "198.51.100.77:8333", ConnectionType: "inbound", Inbound: true,
 		Subver: "/bitcoinj:0.14.5/Bitcoin Wallet:5.33/", Version: 70015, ServicesNames: []string{"NETWORK"}}})[0]
 	if p.Kind != fakeWalletKind || !strings.Contains(p.About, "Also: "+ownAddressAbout) || p.Tell != "wallet offering blocks \u00b7 gives its own address as ours" {
 		t.Fatalf("got %q %q %q", p.Kind, p.About, p.Tell)
 	}
 	// Alone it decides nothing.
-	if p := convert([]rawPeer{{Addr: "35.242.187.91:40000", AddrLocal: "35.242.187.91:8333", ConnectionType: "inbound", Inbound: true,
+	if p := convert([]rawPeer{{Addr: "198.51.100.77:40000", AddrLocal: "198.51.100.77:8333", ConnectionType: "inbound", Inbound: true,
 		Subver: "/Satoshi:31.1.0/", Version: 70016, ServicesNames: []string{"NETWORK", "WITNESS", "NETWORK_LIMITED", "P2P_V2"}}})[0]; p.Kind == fakeWalletKind {
 		t.Fatalf("own address alone made it %q", p.Kind)
 	}
