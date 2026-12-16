@@ -65,3 +65,5 @@ Collected 25.11.2026 from the pools' own pages (and two ChatGPT searches whose r
 13.12.2026: CKPool's EU name eusolo.ckpool.org now leads to its new server in France (frsolo); the German one is desolo. Both are on the list as servers of their own and the EU name is taken off, so no server is raced twice. 207 on the list.
 
 15.12.2026: Hashora and LEPool taken out. Hashora sent no job on any of its 10 blocks in a node's run on 13.–14.12., refused a connection on every port tried from the node on 15.12., and its website does not answer. LEPool's stratum ports refuse a connection and its website does not answer. 205 on the list.
+
+16.12.2026: Trustpool's source is now its Telegram channel (post of 20.02.2026, ports 3333, 443 and 25); the PDF is gone. Since ViaBTC ended its cooperation on 15.12., Trustpool's jobs come from SECPOOL: the same block template as SECPOOL's servers, sent from servers of its own. It stays on the list. 205 on the list.
