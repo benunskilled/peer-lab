@@ -328,6 +328,13 @@
       "relays": false
     },
     {
+      "kind": "Wallet",
+      "pattern": "^/mini-node:",
+      "flags": "i",
+      "reads": "bare",
+      "relays": false
+    },
+    {
       "kind": "Other light client",
       "pattern": "^/Notoshi/$",
       "flags": "i",
@@ -1483,6 +1490,7 @@
     "/mempool.space:1.0/": "Indexer",
     "/mempool/": "Indexer",
     "/metrika:1.0/": "Crawler",
+    "/mini-node:0.1/": "Wallet",
     "/miningcore-btc-solo:1.1.1/": "Pool node",
     "/mrm-census:0.2/": "Crawler",
     "/multiseed:0.1/": "Other",

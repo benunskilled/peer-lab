@@ -479,6 +479,8 @@ var clients = []client{
 	{re: regexp.MustCompile(`(?i)^/BitcoinSPV:`), kind: "Wallet", text: "BitcoinSPV, a light wallet library for iPhone and Mac", label: "BitcoinSPV library"},
 	// Source: vtorrent/vtorrent-ng vtorrent-btc/src/p2p.rs L58 @218a809 (checked 2026-12-11)
 	{re: regexp.MustCompile(`(?i)^/vtorrent-btc:`), kind: "Wallet", text: "vTorrent NG's built-in light wallet, which asks nodes for bloom-filtered blocks", label: "vTorrent NG wallet"},
+	// Source: Strange500/min-btc-node primitives/src/messages.rs L49 @a4adc26 (checked 2026-12-16)
+	{re: regexp.MustCompile(`(?i)^/mini-node:`), kind: "Wallet", text: "min-btc-node, a terminal wallet that follows Bitcoin addresses by scanning compact block filters", label: "min-btc-node wallet"},
 	// Source: richardkiss/pycoinnet pycoinnet/helpers/standards.py L64 @7c354cb (checked 2026-11-24)
 	{re: regexp.MustCompile(`(?i)^/Notoshi/$`), kind: "Other light client", text: "pycoinnet, Richard Kiss's Python library for the Bitcoin protocol", label: "pycoinnet library"},
 	// Source: sarchar/pyspv pyspv/__init__.py L29-32 @33395ae (checked 2026-11-24)

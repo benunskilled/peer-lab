@@ -110,6 +110,7 @@ var aboutExamples = []struct{ ua, kind string }{
 	{"Wallet v0.1", "Wallet"},
 	{"/BitcoinSPV:0.7/", "Wallet"},
 	{"/vtorrent-btc:0.1.0/", "Wallet"},
+	{"/mini-node:0.1/", "Wallet"},
 	{"/Notoshi/", "Other light client"},
 	{"/pyspv:0.0.1-alpha1/", "Other light client"},
 	{"/chainhorn:0.04/", "Other light client"},
