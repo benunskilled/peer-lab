@@ -55,7 +55,16 @@ function makeWriteSource({ host, gateway = readGateway(), lookup = (h) => dns.lo
   let cache = null; // { at, addresses: Set } - the 1.x proxy's addresses, empty when the name is unknown
   let lastError = null;
 
-  async function resolve() {
+  // Requests that arrive together share one lookup: each starting its own
+  // tied up the thread pool that also reads the page's files (review
+  // 17.12.2026).
+  let pending = null;
+  function resolve() {
+    if (!pending) pending = lookupNow().finally(() => { pending = null; });
+    return pending;
+  }
+
+  async function lookupNow() {
     try {
       const list = await lookup(host);
       lastError = null;

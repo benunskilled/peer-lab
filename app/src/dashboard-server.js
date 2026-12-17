@@ -376,7 +376,8 @@ function staticFile(filePath, done) {
 function serveStatic(res, pathname) {
   const rel = pathname === '/' ? '/index.html' : pathname;
   const filePath = path.normalize(path.join(PUBLIC_DIR, rel));
-  if (!filePath.startsWith(PUBLIC_DIR)) {
+  // With the separator: a sibling folder named like "public-old" is not inside.
+  if (!filePath.startsWith(PUBLIC_DIR + path.sep)) {
     res.writeHead(403, SECURITY_HEADERS).end();
     return;
   }
