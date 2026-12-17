@@ -543,8 +543,20 @@ function roomForRebuild() {
     return { ok: true };
   }
 }
+// A rebuild that failed for a reason other than busy is not tried again for
+// a day: each of the four processes would copy the whole table again on every
+// start (review 17.12.2026).
+const REBUILD_RETRY_MS = 24 * 60 * 60 * 1000;
+function rebuildFailedRecently() {
+  const row = db.prepare(`SELECT value FROM meta WHERE key = 'relay_obs_rebuild_failed_at'`).get();
+  return !!row && Date.now() - Number(row.value) < REBUILD_RETRY_MS;
+}
 function rebuildRelayObservation() {
   if (!hasRowidRelayObservation()) return;
+  if (rebuildFailedRecently()) {
+    logger.debug('relay_observation rebuild failed within the last day - going on with the old table');
+    return;
+  }
   const room = roomForRebuild();
   if (!room.ok) {
     logger.warn('not enough free disk for the relay_observation rebuild - going on with the old table', { free: room.free, size: room.size });
@@ -575,14 +587,23 @@ function rebuildRelayObservation() {
     // reads and prunes: carry on with it and try again at the next start,
     // rather than stop all four processes on every start (review 14.12.2026).
     if (isBusy(err)) throw err;
-    logger.warn('relay_observation rebuild failed - going on with the old table, trying again next start', { error: err.message });
+    logger.warn('relay_observation rebuild failed - going on with the old table, trying again in a day', { error: err.message });
+    try {
+      db.prepare(`INSERT INTO meta (key, value) VALUES ('relay_obs_rebuild_failed_at', ?)
+        ON CONFLICT(key) DO UPDATE SET value = excluded.value`).run(String(Date.now()));
+    } catch (markErr) {
+      // A full disk may refuse this too: then the next start tries again.
+      logger.debug('could not note the failed rebuild', { error: markErr.message });
+    }
     return;
   }
   if (rows == null) return;
   // The copy went through the write-ahead log, which keeps its size on disk
   // until it is truncated: give that back now rather than carry it around.
-  // And the old pages back to the disk at once, while the other processes
-  // still wait in open(): left to the weekly VACUUM, the file stayed a fifth
+  // And the old pages back to the disk at once, at start-up: the other
+  // processes may already be past open() and writing, and then wait on it
+  // (busy_timeout, and recordWithRetry for a race). Left to the weekly
+  // VACUUM, the file stayed a fifth
   // larger for days, and that VACUUM would lock it while races are measured.
   // On a copy of a real database (1.45M rows): 116 MB before, 131 MB after
   // the rebuild, 70 MB after this, in under half a second (14.12.2026).
