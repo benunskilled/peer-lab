@@ -27,7 +27,7 @@ NiceHash's address from the extra list below, which mempool does not know.
 Neither is only the big pools: solo CKPool, Bitsolo and a handful of
 individuals who once found a block are in there too.
 
-Current copy (24 November 2026): 207 coinbase tags and 220 payout addresses
+Current copy (16 December 2026): 208 coinbase tags and 220 payout addresses
 from mempool, 17 tags and 26 addresses in the fallback. Checked against
 ten consecutive blocks on one real node in September 2026: ten of ten
 attributed — Foundry three times, F2Pool three times, ViaBTC, Braiins, MARA,
@@ -66,7 +66,7 @@ tag wins, so "/pool.mutatrum.com/" beats "ckpool" in the same text.
 
 Where each tag comes from:
 
-- AtlasPool, Satoshi Radio, SoloHash, SoloMining.de, 2Miners, mutatrum,
+- AtlasPool, Satoshi Radio, SoloHash, SoloMining.de, mutatrum,
   Blitzpool, MintSolo: the text in a mining job each pool
   handed out to a stratum subscribe, October 2026.
 - SoloLuck, "/sololuck.io/": the pool's own entry in an open pull request to

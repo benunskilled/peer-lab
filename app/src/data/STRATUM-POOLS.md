@@ -67,3 +67,5 @@ Collected 25.11.2026 from the pools' own pages (and two ChatGPT searches whose r
 15.12.2026: Hashora and LEPool taken out. Hashora sent no job on any of its 10 blocks in a node's run on 13.–14.12., refused a connection on every port tried from the node on 15.12., and its website does not answer. LEPool's stratum ports refuse a connection and its website does not answer. 205 on the list.
 
 16.12.2026: Trustpool's source is now its Telegram channel (post of 20.02.2026, ports 3333, 443 and 25); the PDF is gone. Since ViaBTC ended its cooperation on 15.12., Trustpool's jobs come from SECPOOL: the same block template as SECPOOL's servers, sent from servers of its own. It stays on the list. 205 on the list.
+
+16.12.2026: Solo100 and SoloPool.fr are solo: both call themselves solo pools on their own pages. Bitaxe Pool's source is now pool.bitaxe.de, as the old page's certificate is broken; Satoshi Radio and Braiins Solo get the pages that show their address. 205 on the list.

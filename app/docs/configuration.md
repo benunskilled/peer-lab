@@ -22,6 +22,7 @@ Apply shared settings consistently to the services that use them, then recreate 
 | `BITCOIN_ZMQ_HOST` / `APP_BITCOIN_NODE_IP` | ZMQ host, when it differs from the RPC host | RPC host |
 | `BITCOIN_ZMQ_HASHBLOCK_PORT` / `APP_BITCOIN_ZMQ_HASHBLOCK_PORT` | ZMQ `pubhashblock` port | `28334` |
 | `BITCOIN_ZMQ_HASHBLOCK_URL` | Full ZMQ URL, overriding host and port together | - |
+| `BITCOIN_IPC_ENABLED` / `APP_BITCOIN_IPC_ENABLED` | Whether the Bitcoin Node app has IPC on (Bassin then hears of new blocks over IPC) | `false` |
 
 `BITCOIN_ZMQ_HASHBLOCK_URL` takes precedence over the ZMQ host and port settings. Without it, the ZMQ host is selected from `BITCOIN_ZMQ_HOST`, then `APP_BITCOIN_NODE_IP`, then the resolved RPC host.
 
@@ -80,6 +81,7 @@ A connection that goes quiet for much longer than the pool usually takes between
 |---|---|---|
 | `FEELER_PEER_RETENTION_DAYS` | Retention for inactive, non-manual peers with no recorded relay observations, in days | `14` |
 | `NEVER_FIRST_PEER_RETENTION_DAYS` | Retention for inbound peers that were seen at blocks but never delivered one first, in days | `30` |
+| `RELAY_OBSERVATION_RETENTION_DAYS` | How long the per-peer rows of a block are kept; every block and its first peer stay | `90` |
 | `TRAFFIC_FLUSH_MS` | How often gathered traffic is written to the database, in milliseconds | `3600000` |
 
 Peers that delivered a block first, outbound peers that were connected for at least one block, and manual peers keep their delivery and session history. Inactive peers that never appeared in a block observation go after 14 days; inbound peers that appeared at blocks but never delivered one first go, with their observations, after 30 days. No other peer's record changes when they go.
