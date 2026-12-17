@@ -112,6 +112,9 @@ body {
   white-space: nowrap; line-height: 1.35;
 }
 .rt-lab.first { transform: none; text-align: left; }
+/* A job that came with Core (IPC): Core's label ends at its dot, the job's starts at its own. */
+.rt-lab.end { transform: translateX(-100%); margin-left: 6px; text-align: right; }
+.rt-lab.start { transform: none; margin-left: -6px; text-align: left; }
 .rt-lab b { display: block; max-width: 200px; overflow: hidden; text-overflow: ellipsis; font-size: 14px; font-weight: 600; color: var(--text); }
 .rt-lab .t { display: block; font-size: 13px; color: var(--text); font-variant-numeric: tabular-nums; }
 .rt-lab small {

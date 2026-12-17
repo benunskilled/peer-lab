@@ -486,7 +486,27 @@
     // stretch from Core to the job keeps the template's size.
     if (own) stops.push({ kind: "own", t: own.latency_ms, name: own.label, sub: ["your job"], ...(b.template_tx != null ? { tplTx: b.template_tx } : {}) });
     for (const st of stops) if (typeof st.sub === "string") st.sub = [st.sub];
-    return byTime(stops);
+    return byTime(ownAfterCore(stops));
+  }
+
+  // A pool that hears of the block inside Core (IPC) can have its job before
+  // Core's signal reaches Peer Lab. Its job cannot come before Core has the
+  // block, so it is drawn right after Core, with no time of its own for the
+  // stretch (17.12.2026: Bassin stood before Core, and the template's size
+  // went with the stretch it lost).
+  function ownAfterCore(stops) {
+    const core = stops.find((st) => st.kind === "core"), own = stops.find((st) => st.kind === "own");
+    if (core && own && own.t < core.t) { own.ahead = core.t - own.t; own.t = core.t; delete own.gap; }
+    return stops;
+  }
+  const IPC_WHY = "Your pool hears of the block inside Bitcoin Core (IPC), so its job is ready the moment Core has the block.";
+  // On the wide route a job that came with Core sits right beside it, with
+  // no stretch between the two: the dots nearly touch, Core's label ends at
+  // its dot and the job's starts at its own (17.12.2026).
+  const JOINED = 22;
+  const joinedOwn = (stops) => stops.find((st) => st.kind === "own" && st.ahead != null) || null;
+  function joinedLines(s) {
+    return ["your job · IPC", ...(s.tplTx != null ? [Math.round(s.tplTx).toLocaleString("en-US") + " tx"] : [])];
   }
 
   function byTime(stops) {
@@ -508,7 +528,7 @@
     const gaps = m.gaps || {};
     stops.push({ kind: "core", t: m.core.ms, name: "Core", sub: ["your node"], title: n(m.core), ...(gaps.core ? { gap: gaps.core.ms } : {}) });
     if (m.own) stops.push({ kind: "own", t: m.own.ms, name: m.own_label || "Your pool", sub: ["your job"], title: n(m.own), ...(m.tx ? { tplTx: m.tx.ms } : {}), ...(gaps.own ? { gap: gaps.own.ms } : {}) });
-    return byTime(stops);
+    return byTime(ownAfterCore(stops));
   }
 
   // To scale, but never so close that two labels touch: a stop that would
@@ -598,11 +618,26 @@
     // close peer pushed its address into the miner's name (22.11.2026).
     const half = labelWidth(box, stops[0]) / 2;
     const minerW = Math.min(200, textWidth(box, "600 14px", miner));
-    const left = Math.max(ROUTE_STUB, 6 + minerW + LABEL_GAP + half), right = W - 60;
+    const left = Math.max(ROUTE_STUB, 6 + minerW + LABEL_GAP + half);
 
-    const need = segNeeds(box, stops);
-    if (need.slice(1).reduce((x, y) => x + y, 0) > right - left) routeDown(box, stops, miner, median);
-    else routeAcross(box, stops, miner, placeStops(stops, left, right, need), half);
+    // A joined job is placed with Core: the rest of the row is laid out
+    // without it, Core keeps room on its right for the job's label, and
+    // Core's own label, which ends at its dot, keeps clear of the stop before.
+    const joined = joinedOwn(stops);
+    const placed = joined ? stops.filter((st) => st !== joined) : stops;
+    const right = joined ? W - JOINED - joinedWidth(box, joined) - 24 : W - 60;
+    const need = segNeeds(box, placed);
+    if (joined && placed.length > 1) {
+      const k = placed.length - 1;
+      need[k] = Math.max(need[k], labelWidth(box, placed[k - 1]) / 2 + labelWidth(box, placed[k]) + LABEL_GAP);
+    }
+    if (need.slice(1).reduce((x, y) => x + y, 0) > right - left) { routeDown(box, stops, miner, median); return; }
+    const xs = placeStops(placed, left, right, need);
+    if (joined) xs.push(xs[xs.length - 1] + JOINED);
+    routeAcross(box, stops, miner, xs, half);
+  }
+  function joinedWidth(box, s) {
+    return Math.max(textWidth(box, "600 14px", s.name), ...joinedLines(s).map((line) => textWidth(box, "12px", line)));
   }
 
   // How wide a stop's label is on the wide route, as the CSS draws it: the
@@ -679,7 +714,14 @@
       li("stop win", [[win.name, "name"], ["first job"]]);
       li("gap lead", [[firstJobWords(win, stops)]]);
     } else li("gap lead", []);
+    // A job that came with Core follows it with no stretch between, and its
+    // line says how, as on the wide route.
+    const joined = joinedOwn(line);
     line.forEach((s, i) => {
+      if (s === joined) {
+        li("stop own", [[s.name, "name"], [joinedLines(s).join(" · ")]], [IPC_WHY, s.title].filter(Boolean).join("\n"));
+        return;
+      }
       if (i > 0) {
         const prev = line[i - 1];
         // The first job's stretch to the peer says only its time here:
@@ -737,14 +779,17 @@
     const minerLab = el("rt-lab pool first", 0, [fit(txt("b", miner), miner), txt("small", "mined it")]);
     minerLab.style.maxWidth = (xs[0] - half - LABEL_GAP - 6) + "px";
 
+    const joined = joinedOwn(stops);
     stops.forEach((s, i) => {
       el("rt-dot " + s.kind + (s.group ? " " + s.group : ""), xs[i]);
-      const name = fit(txt("b", s.name), s.name, s.title);
-      const lab = el("rt-lab " + s.kind + (s.plain ? " plain" : ""), xs[i],
+      const title = s === joined ? [IPC_WHY, s.title].filter(Boolean).join("\n") : s.title;
+      const name = fit(txt("b", s.name), s.name, title);
+      const side = joined ? (s === joined ? " start" : s.kind === "core" ? " end" : "") : "";
+      const lab = el("rt-lab " + s.kind + (s.plain ? " plain" : "") + side, xs[i],
         // A line cut short (a long operator name) shows in full on hover,
         // with what the label says anyway (29.11.2026).
-        [name, ...s.sub.map((line) => fit(txt("small", line), line, s.title)), ...(s.kind === "win" ? [txt("small", firstJobWords(s, stops))] : [])]);
-      if (s.title) lab.title = s.title;
+        [name, ...(s === joined ? joinedLines(s) : s.sub).map((line) => fit(txt("small", line), line, title)), ...(s.kind === "win" ? [txt("small", firstJobWords(s, stops))] : [])]);
+      if (title) lab.title = title;
     });
 
     // Stretches run between the stations the block actually passes -
@@ -764,7 +809,7 @@
     const journey = stops.filter((st) => st.kind !== "win");
     const win = stops.find((st) => st.kind === "win");
     if (win && journey.length && win.t <= journey[0].t) seg(win, journey[0]);
-    for (let i = 1; i < journey.length; i++) seg(journey[i - 1], journey[i]);
+    for (let i = 1; i < journey.length; i++) if (journey[i] !== joined) seg(journey[i - 1], journey[i]);
   }
 
   // A new block's race fills in over a second or two, pool by pool: drawn at
