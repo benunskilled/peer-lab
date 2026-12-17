@@ -23,6 +23,13 @@ async function browserSmoke(base, peers) {
       page.on('pageerror', (e) => errors.push(`${width}px: ${e.message}`));
       await page.goto(base + '/');
       // In the page, not on screen: every card starts folded on a first visit (3c8b4de).
+      await page.waitForSelector('#tables .group-card', { state: 'attached', timeout: 20000 });
+      // A folded group's table is drawn as it opens (77e3526): open one and
+      // its rows are there.
+      if (!(await page.$('#tables tr[data-anchor]'))) {
+        await page.focus('#tables .group-card.folded .fold-btn');
+        await page.keyboard.press('Enter');
+      }
       await page.waitForSelector('#tables tr[data-anchor]', { state: 'attached', timeout: 20000 });
       const groups = { inbound: 0, outbound: 0, manual: 0 };
       for (const p of peers.peers) groups[p.group] += 1;
