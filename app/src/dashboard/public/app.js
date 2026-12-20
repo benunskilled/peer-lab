@@ -1596,13 +1596,13 @@ function feeAdviceBody(a) {
       ${feeNumbersHtml(a, `<p class="hint">It leaves out about ${hl(n(a.tx - a.bestTx))} cheap transactions (under ${hl(`${satVb(a.best)} sat/vB`)}).</p>
       <p class="hint">Set it in the Bitcoin Node app: Settings → Optimization → blockmintxfee enter ${hl(satVb(a.best))}. Saving restarts Bitcoin Core.</p>`)}`;
   }
-  if (a.state === 'keep') return `<p><b>Minimum fee for ${name} (blockmintxfee):</b> a higher one would not help now. ${{ small: 'It would save too little time to be worth restarting Bitcoin Core.', noise: 'The time it seems to save could just be chance.' }[a.why] || 'The time it saves is worth less than the fees it leaves out.'}</p>
+  if (a.state === 'keep') return `<p><b>blockmintxfee for ${name}: best setting.</b> A higher one would not help now. ${{ small: 'It would save too little time to be worth restarting Bitcoin Core.', noise: 'The time it seems to save could just be chance.' }[a.why] || 'The time it saves is worth less than the fees it leaves out.'}</p>
     <p class="hint">From the last ${hl(n(a.blocks))} blocks.</p>
     ${feeNumbersHtml(a)}`;
   if (a.state === 'empty') return `<p class="hint">No blockmintxfee advice for ${name}: it sends a job without transactions first, so your miner starts on the new block right away. Leaving out cheap transactions would not win time here.</p>`;
   if (a.state === 'sizes') return `<p class="hint">No blockmintxfee advice for ${name} yet: the templates of the last ${hl(n(a.blocks))} blocks were all about the same size, so it cannot tell yet what fewer transactions would save.</p>`;
   // A block every ten minutes or so: what is left, roughly.
-  return `<p class="hint">blockmintxfee advice for ${name}: collecting data, ${hl(n(a.blocks))} of ${n(a.need)} blocks (about ${hl(fmtLong(Math.max(1, a.need - a.blocks) * 600000))} left).</p>`;
+  return `<p class="hint">blockmintxfee for ${name}: collecting data, ${hl(n(a.blocks))} of ${n(a.need)} blocks (about ${hl(fmtLong(Math.max(1, a.need - a.blocks) * 600000))} left).</p>`;
 }
 
 // The pool the finished test's card shows the advice for: under the table it
