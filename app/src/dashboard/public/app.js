@@ -2324,22 +2324,26 @@ function renderPools(pools) {
   const part = new Map(run ? run.pools.filter((r) => r.id != null).map((r) => [r.id, r]) : []);
   const order = (p) => (localPool(p.host) ? 0 : part.has(p.id) ? 1 : 2);
   const rows = run ? [...pools].sort((a, b) => order(a) - order(b) || (part.get(a.id)?.vsOwnMs ?? Infinity) - (part.get(b.id)?.vsOwnMs ?? Infinity)) : pools;
-  // Past the first five, a pool that is not local waits behind "Show all":
-  // drawn all the same, so the switches and the count beside the title hold.
-  const more = (p, i) => i >= POOL_ROWS_LIMIT && !localPool(p.host);
+  // Five rows show: the local pools, and the best of the rest fill up the five.
+  // The rest waits behind "Show all", drawn all the same, so the switches and
+  // the count beside the title hold. A fixed five keeps the card from growing
+  // when a pool passes a local one (it showed six then, 17.12.2026).
+  const locals = rows.filter((p) => localPool(p.host)).length;
+  const shown = new Set(rows.filter((p) => !localPool(p.host)).slice(0, Math.max(0, POOL_ROWS_LIMIT - locals)));
+  const more = (p) => !localPool(p.host) && !shown.has(p);
   const hiddenRows = rows.filter(more).length;
   document.getElementById('pool-table').closest('.table-wrap').classList.toggle('pools-all', showAllPools);
   const toggle = document.getElementById('pool-table-toggle');
   toggle.hidden = !hiddenRows;
   toggle.textContent = showAllPools ? `Show top ${POOL_ROWS_LIMIT} only` : `Show all ${rows.length}`;
-  putHtml(tbody, rows.map((p, i) => {
+  putHtml(tbody, rows.map((p) => {
     const r = part.get(p.id);
     // On trial: its test blocks, in a column of their own (Blocks); a local
     // pool races through the whole run: all its blocks so far, and the one
     // everything is measured against is 0 ms "vs yours" (29.11.2026).
     const trial = r && r.status === 'probe';
     return `
-    <tr data-key="pool:${p.id}"${run ? '' : ' tabindex="0"'} class="${run ? '' : 'can-act'}${p.enabled ? '' : ' pool-off'}${more(p, i) ? ' pool-more' : ''}">
+    <tr data-key="pool:${p.id}"${run ? '' : ' tabindex="0"'} class="${run ? '' : 'can-act'}${p.enabled ? '' : ' pool-off'}${more(p) ? ' pool-more' : ''}">
       <td><b${localPool(p.host) ? ' class="local-pool"' : ''}>${escapeHtml(p.label)}</b>${localPool(p.host) ? ' <span class="off-tag local-tag">local</span>' : ''}${PATH_TAGS[p.path] || ''}${p.emptyFirst ? EMPTY_TAG : ''}${p.wonLastRace ? ' <span class="trophy" title="Won the most recent race">🏆</span>' : ''}${p.enabled ? '' : ' <span class="off-tag">Off</span>'}${p.wonLastRace ? '' : ' <span class="trophy held" aria-hidden="true">🏆</span>'}</td>
       <td class="client">${escapeHtml(`${p.host}:${p.port}`)}</td>
       <td class="auto-col">${localPool(p.host) ? (run && run.own && run.own.id === p.id ? signedMs(0) : NONE) : signedMs(r?.vsOwnMs)}</td>
