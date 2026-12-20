@@ -113,7 +113,9 @@
       }
     } else if (entries.length) {
       row("First job", span("", entries[0].label));
-    } else if (poolRowSeen && Date.now() - firstSeenAt(b.hash) < POOL_ROW_WAIT_MS) {
+    } else if (poolRowSeen && Date.now() - firstSeenAt(b.hash) < POOL_ROW_WAIT_MS && !(dashboard() && dashboard().raceOn && dashboard().raceOn() === false)) {
+      // With the race off the row would wait in vain and then go, and the card
+      // shrank under the reader 90 s after each block (20.12.2026).
       // The race is written seconds after the block: its row waits here
       // rather than appear late and push the whole page down (16.11.2026).
       // On a phone "\u2026 behind CKPool Solo France" takes two lines where "\u2026"

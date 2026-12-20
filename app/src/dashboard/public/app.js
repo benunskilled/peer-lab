@@ -718,6 +718,9 @@ window.peerLab = {
     return `${free} of ${MAX_MANUAL_PEERS} slots free` + (kept ? ` \u00b7 ${kept === manual.length ? 'all locked' : `${kept} locked`}` : '');
   },
   foldable,
+  // Whether the Stratum Race is on (null: not known yet). Off, the block card
+  // does not hold a row for a race that will not come.
+  raceOn: () => stratumOn,
   // The peer list's counts of connected peers per group, for the tiles.
   // The whole peer list, for the card at the top (drawNetwork).
   network: (peers) => { netPeers = peers; drawNetwork(); },
@@ -1466,7 +1469,9 @@ function drawRotationLog(log) {
  * the server's answer cannot flip it back under the user's finger - the same
  * problem the pool table solves with deferRender.
  */
+let stratumOn = null; // null until the first status says
 function applyStratumEnabled(enabled) {
+  stratumOn = Boolean(enabled);
   const toggle = document.getElementById('stratum-toggle');
   if (!toggle) return;
   // Disabling the box while its own answer is out drops its focus (WebKit,
