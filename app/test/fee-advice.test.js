@@ -258,3 +258,12 @@ test('review 13.12.2026: lags that have nothing to do with size give no advice',
   const real = blocks({ perTx: 0.1, cheapFees: 20 }).map((r) => ({ ...r, lag: r.lag + rnd() * 100 }));
   assert.equal(fa.advise(real).state, 'ok');
 });
+
+// The page shows "From the last N blocks." only under the full window: its
+// number must be the one the advice looks at (21.12.2026).
+test('the page knows the window the advice looks at', () => {
+  const src = require('fs').readFileSync(require('path').join(__dirname, '../src/dashboard/public/app.js'), 'utf8');
+  const m = /const FEE_WINDOW = (\d+);/.exec(src);
+  assert.ok(m, 'FEE_WINDOW in app.js');
+  assert.equal(Number(m[1]), require('../src/lib/fee-advice').WINDOW);
+});

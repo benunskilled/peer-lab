@@ -1581,9 +1581,15 @@ function feeAdviceHtml(a) {
   const at = body.indexOf('<details class="fee-numbers"');
   return at < 0 ? body + lower : body.slice(0, at) + lower + body.slice(at);
 }
+// The latest blocks the advice looks at (lib/fee-advice.js WINDOW). Fewer:
+// it is still young, or the pool missed some - then the count stands under
+// the heading, the same in every state (21.12.2026: it stood once there, once
+// in a sentence). At the full window it says nothing new, and only the fold has it.
+const FEE_WINDOW = 200;
 function feeAdviceBody(a) {
   const name = escapeHtml(a.label);
   const n = (x) => Number(x).toLocaleString('en-US');
+  const young = a.blocks < FEE_WINDOW ? `<p class="hint">From the last ${hl(n(a.blocks))} blocks.</p>` : '';
   if (a.state === 'ok') {
     // Outside only the trade, cost against gain, in round numbers - they are
     // estimates; the exact ones and every word behind them in the fold, the
@@ -1593,16 +1599,17 @@ function feeAdviceBody(a) {
     // the estimate, the one number that holds either way (R-0312-01).
     const breakEven = a.secondSats > 0 && a.lostSats / a.secondSats >= 0.001 ? (a.lostSats / a.secondSats) * 1000 : null;
     return `<p><b>blockmintxfee for ${name}: ${satVb(a.best)} sat/vB is worth a try</b></p>
+      ${young}
       <div class="fee-tiles">
         <div class="fee-tile fee-cost"><span class="fee-tile-label">Cost</span><span class="fee-tile-value">~${round(a.lostSats)} sat</span><span class="fee-tile-sub">fees per block</span></div>
         <div class="fee-tile fee-gain"><span class="fee-tile-label">Sooner</span><span class="fee-tile-value">~${round(a.savedMs)} ms</span><span class="fee-tile-sub">worth ~${round(a.worthSats)} sat</span></div>
       </div>
-      <p class="hint">${breakEven ? `Pays off if ${name} really gets new work at least ${hl(`~${round(breakEven)} ms`)} sooner. ` : ''}The ${hl(`~${round(a.savedMs)} ms`)} is worked out from what was measured over the last ${hl(n(a.blocks))} blocks, not tried yet. Your call.</p>
+      <p class="hint">${breakEven ? `Pays off if ${name} really gets new work at least ${hl(`~${round(breakEven)} ms`)} sooner. ` : ''}The ${hl(`~${round(a.savedMs)} ms`)} is worked out from what was measured, not tried yet. Your call.</p>
       ${feeNumbersHtml(a, `<p class="hint">It leaves out about ${hl(n(a.tx - a.bestTx))} cheap transactions (under ${hl(`${satVb(a.best)} sat/vB`)}).</p>
       <p class="hint">Set it in the Bitcoin Node app: Settings → Optimization → blockmintxfee enter ${hl(satVb(a.best))}. Saving restarts Bitcoin Core.</p>`)}`;
   }
   if (a.state === 'keep') return `<p><b>blockmintxfee for ${name}: you already have the best setting</b></p>
-    <p class="hint">From the last ${hl(n(a.blocks))} blocks.</p>
+    ${young}
     ${feeNumbersHtml(a)}`;
   if (a.state === 'empty') return `<p class="hint">No blockmintxfee advice for ${name}: it sends a job without transactions first, so your miner starts on the new block right away. Leaving out cheap transactions would not win time here.</p>`;
   if (a.state === 'sizes') return `<p class="hint">No blockmintxfee advice for ${name} yet: the templates of the last ${hl(n(a.blocks))} blocks were all about the same size, so it cannot tell yet what fewer transactions would save.</p>`;
