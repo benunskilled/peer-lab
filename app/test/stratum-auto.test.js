@@ -872,3 +872,32 @@ test('R-1012-03: the page\'s top five are the button\'s, not finalists with too 
   const racing = db.instance.prepare('SELECT host FROM stratum_pool WHERE chosen = 1 AND enabled = 1 AND host != ?').all('gobrrr').map((r) => r.host);
   assert.deepEqual(racing.sort(), [...shown].sort(), 'the button takes the pools the page shows');
 });
+
+// Two local pools (21.12.2026): the faster one is the yardstick, and the other
+// gets its "vs yours" and Wins instead of dashes.
+test('two local pools: the fastest over the last blocks is "yours", the other is held against it', () => {
+  reset();
+  const slow = addPool('GoBrrr', 'gobrrr-pool_ckpool_1', 3333);
+  const fast = addPool('Bassin', 'bassin_ckpool_1', 3333);
+  // Before the run: Bassin 250 ms sooner on every block.
+  let i = blocks(1, auto.SCREEN_BLOCKS, (id) => (id === fast ? 0 : 250));
+  auto.start(i * 10 * MIN, () => 0.5);
+  assert.equal(auto.readState().ownId, fast, 'the faster local pool, though GoBrrr was switched on first');
+  i = blocks(i + 1, 3, (id) => (id === fast ? 0 : id === slow ? 250 : 400));
+  const s = auto.status();
+  assert.equal(s.own.id, fast);
+  assert.ok(s.locals[slow], 'the other local pool has its numbers');
+  assert.equal(Math.round(s.locals[slow].vsOwnMs), 250);
+  assert.equal(s.locals[slow].firsts, 0);
+  assert.ok(!(fast in s.locals), 'the yardstick is not listed against itself');
+});
+
+test('two local pools, one with too few blocks: the first switched on stays the yardstick', () => {
+  reset();
+  const first = addPool('GoBrrr', 'gobrrr-pool_ckpool_1', 3333);
+  addPool('Bassin', 'bassin_ckpool_1', 3333);
+  // Bassin only just added: no blocks of its own yet.
+  let i = blocks(1, auto.SCREEN_BLOCKS, (id) => (id === first ? 250 : undefined));
+  auto.start(i * 10 * MIN, () => 0.5);
+  assert.equal(auto.readState().ownId, first);
+});

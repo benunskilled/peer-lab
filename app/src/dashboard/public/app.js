@@ -2353,8 +2353,8 @@ function renderPools(pools) {
     <tr data-key="pool:${p.id}"${run ? '' : ' tabindex="0"'} class="${run ? '' : 'can-act'}${p.enabled ? '' : ' pool-off'}${more(p) ? ' pool-more' : ''}">
       <td><b${localPool(p.host) ? ' class="local-pool"' : ''}>${escapeHtml(p.label)}</b>${localPool(p.host) ? ' <span class="off-tag local-tag">local</span>' : ''}${PATH_TAGS[p.path] || ''}${p.emptyFirst ? EMPTY_TAG : ''}${p.wonLastRace ? ' <span class="trophy" title="Won the most recent race">🏆</span>' : ''}${p.enabled ? '' : ' <span class="off-tag">Off</span>'}${p.wonLastRace ? '' : ' <span class="trophy held" aria-hidden="true">🏆</span>'}</td>
       <td class="client">${escapeHtml(`${p.host}:${p.port}`)}</td>
-      <td class="auto-col">${localPool(p.host) ? (run && run.own && run.own.id === p.id ? signedMs(0) : NONE) : signedMs(r?.vsOwnMs)}</td>
-      <td class="pool-wins"><b>${!run ? num(p.wins) : trial ? num(r.firsts ?? 0) : run.own && run.own.id === p.id ? num(run.ownFirsts ?? 0) : NONE}</b></td>
+      <td class="auto-col">${localPool(p.host) ? (run && run.own && run.own.id === p.id ? signedMs(0) : run && run.locals && run.locals[p.id] ? signedMs(run.locals[p.id].vsOwnMs) : NONE) : signedMs(r?.vsOwnMs)}</td>
+      <td class="pool-wins"><b>${!run ? num(p.wins) : trial ? num(r.firsts ?? 0) : run.own && run.own.id === p.id ? num(run.ownFirsts ?? 0) : run.locals && run.locals[p.id] ? num(run.locals[p.id].firsts ?? 0) : NONE}</b></td>
       <td class="pool-winpct">${fmtPct(p.winPct)}</td>
       <td class="auto-blocks">${trial ? `${num(r.blocks || 0)} of ${num(run.screenBlocks)}` : run && localPool(p.host) ? (run.runBlocks == null ? NONE : num(run.runBlocks)) : NONE}</td>
       <td class="pool-last">${fmtMs(p.lastMs)}</td>

@@ -352,6 +352,27 @@ function ownScore(ownId, races) {
 
 const byScore = (a, b) => (a.scoreMs ?? Infinity) - (b.scoreMs ?? Infinity);
 
+// Which local pool "vs yours" is measured against: with two or more, the
+// fastest over the last blocks, if it has SCREEN_BLOCKS of them - the run
+// asks whether any pool beats the best one here (21.12.2026: GoBrrr over ZMQ
+// was the yardstick beside Bassin over IPC, and every pool looked faster).
+// Fixed at the start: each pool's number is saved against it. Otherwise the
+// first one switched on, as before.
+function yardstick(own) {
+  const first = own.find((r) => r.enabled)?.id ?? own[0]?.id ?? null;
+  if (own.length < 2) return first;
+  const races = coreRaces({ last: HISTORY_RACES });
+  let best = null;
+  for (const r of own) {
+    if (!r.enabled) continue;
+    const times = races.map((race) => afterCore(race, r.id)).filter((t) => t !== undefined);
+    if (times.length < SCREEN_BLOCKS) continue;
+    const mean = times.reduce((a, b) => a + b, 0) / times.length;
+    if (!best || mean < best.mean) best = { id: r.id, mean };
+  }
+  return best ? best.id : first;
+}
+
 /**
  * Who the run would start with: the local pools, the listed pools racing
  * now that already have their 10 blocks, and the queue.
@@ -368,7 +389,7 @@ function emptyOn(poolId, races) {
 function plan(kind = 'all') {
   const rows = chosenRows();
   const own = rows.filter((r) => isLocalHost(r.host));
-  const ownId = own.find((r) => r.enabled)?.id ?? own[0]?.id ?? null;
+  const ownId = yardstick(own);
   const publicRows = rows.filter((r) => !isLocalHost(r.host));
   // Only pools that race now: a paused one is not known to work (R-2811-04).
   // A pool added by hand that is not on the list is not part of a run.
@@ -944,6 +965,10 @@ function statusNow() {
     runBlocks: races.length,
     // And on how many of them the local pool was first: its Wins in the run.
     ownFirsts: own ? firstsOn(own.id, races) : null,
+    // The other local pools, through the whole run like the yardstick: their
+    // "vs yours" and Wins on its blocks (21.12.2026: they showed dashes).
+    locals: own ? Object.fromEntries(chosenRows().filter((r) => isLocalHost(r.host) && r.id !== own.id)
+      .map((r) => [r.id, { vsOwnMs: vsOwnOn(r.id, own.id, races).vsOwnMs, firsts: firstsOn(r.id, races) }])) : {},
     // The pools on trial now, and the blocks counted so far - every finished
     // pool as its 10 plus those the trial pools have - so the bar grows with
     // each block, not only when a group of pools finishes.
