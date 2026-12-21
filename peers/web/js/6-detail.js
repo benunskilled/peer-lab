@@ -94,7 +94,10 @@
     // A reason of its own (blocks-only connection, blocksonly=1) still stands.
     const plainNoTx = !p.no_tx_why || p.no_tx_why === NO_TX_WHY;
     if (p.no_tx_relay && !(p.no_tx_said && plainNoTx)) flags.push(["no tx", p.no_tx_why || NO_TX_WHY]);
-    if (p.chain_unknown && !p.sync_mb) flags.push(["no headers", NO_HEADERS_WHY]);
+    // Which chain a peer follows matters only for one that could deliver a
+    // block: under "never first" (a wallet, a crawler) it was the same fact
+    // twice, and read like a second problem (21.12.2026).
+    if (p.chain_unknown && !p.sync_mb && !neverFirst(p)) flags.push(["no headers", NO_HEADERS_WHY]);
     if (isPruned(p)) flags.push(["pruned", PRUNED_WHY, "", true]);
     // The fee rate below which it wants no transactions announced. A peer that
     // takes none at all sends the highest there is: "no tx" says that already.
