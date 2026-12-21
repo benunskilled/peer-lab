@@ -111,6 +111,20 @@
       "relays": false
     },
     {
+      "kind": "Crawler",
+      "pattern": "^/rbitcoin\\.space-observer:",
+      "flags": "",
+      "reads": "bare",
+      "relays": false
+    },
+    {
+      "kind": "Crawler",
+      "pattern": "^/rbitcoin\\.space:",
+      "flags": "",
+      "reads": "bare",
+      "relays": false
+    },
+    {
       "kind": "Node (Knots)",
       "pattern": "^/GrayersDad:",
       "flags": "i",
@@ -1162,7 +1176,7 @@
     },
     {
       "kind": "Node (other)",
-      "pattern": "^/(CamlCoin|rustoshi|LunarBlock|Haskoin|beamchain|blockbrew|clearbit|nimrod|hotbuns|bitcoin-hybrid|ouroboros|mako|rbitcoin|rbtc|BitcoinEcho|BitcoinMachineCode|kernel-node|bitcoinkernel-node|tbcd|mantle|bitcoin-rs|satd|bitcoinpr|btclib|Bitcoin Commons|bitcoin-spec-node|Forseti|SwiftBitcoin|BitcoinWolfe|Subcoin|rust_bitcoin_node|bitcoin-ruby|Prometheus|bridge|exnode|therealbitcoin\\.org|Natasha):",
+      "pattern": "^/(CamlCoin|rustoshi|LunarBlock|Haskoin|beamchain|blockbrew|clearbit|nimrod|hotbuns|bitcoin-hybrid|ouroboros|mako|rbitcoin|rbtc|BitcoinEcho|BitcoinMachineCode|kernel-node|bitcoinkernel-node|tbcd|mantle|bitcoin-rs|satd|bitcoinpr|btclib|Bitcoin Commons|BLVM|bitcoin-spec-node|Forseti|SwiftBitcoin|BitcoinWolfe|Subcoin|rust_bitcoin_node|bitcoin-ruby|Prometheus|bridge|exnode|therealbitcoin\\.org|Natasha):",
       "flags": "i",
       "reads": "whole",
       "relays": true
@@ -1225,6 +1239,7 @@
     "/BCH Unlimited:2.0.0.1(EB32; AD12)/": "Other chain",
     "/BCHUnlimited:1.0/": "Other chain",
     "/BCHUnlimited:1.10.0/": "Other chain",
+    "/BLVM:0.3.22(Bitcoin Commons)/": "Node (other)",
     "/BTC-Nodes:1.0/Probe/": "Crawler",
     "/BTC-Nodes:2026-07-14/Sonar/": "Crawler",
     "/BTC-Nodes:2026-09-24/Sonar/": "Crawler",
@@ -1523,6 +1538,8 @@
     "/pynode:0.1.0/": "Node (other)",
     "/pyspv:0.0.1-alpha1/": "Other light client",
     "/python-bitcoinlib:0.12.2/": "Other",
+    "/rbitcoin.space-observer:0.6.0/": "Crawler",
+    "/rbitcoin.space:0.6.0/": "Crawler",
     "/rbitcoin:0.1.0/": "Node (other)",
     "/rbtc:0.1.0/": "Node (other)",
     "/rust-bitcoin:0.18/bluematt-tokio-client:0.1/": "Crawler",

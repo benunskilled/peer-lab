@@ -126,6 +126,13 @@ var clients = []client{
 	// commit 230796b of 26.07.2026, checked 23.11.2026).
 	// Source: toomanymao/mrm-node-census crawler.py L40 @230796b (checked 2026-11-24)
 	{re: regexp.MustCompile(`^/mrm-census:`), text: "mrm-node-census, a small crawler that maps reachable nodes, onion ones too", label: "mrm-node-census crawler"},
+	// rbitcoin.space, a block explorer, counts reachable nodes four times a
+	// day and names itself "so its operator can tell who called"; the same
+	// crawl ships as an example to run by hand, with "-observer" in its name.
+	// Source: smolcars/rbitcoin-space crates/observer/examples/crawl.rs L55 @ee227dc (checked 2026-12-20)
+	{re: regexp.MustCompile(`^/rbitcoin\.space-observer:`), kind: "Crawler", text: "rbitcoin.space's node count run by hand: a crawler that counts reachable Bitcoin nodes", label: "rbitcoin.space crawl tool"},
+	// Source: smolcars/rbitcoin-space crates/server/src/nodes/network.rs L67 @ee227dc (checked 2026-12-20)
+	{re: regexp.MustCompile(`^/rbitcoin\.space:`), kind: "Crawler", text: "rbitcoin.space, a block explorer, counting reachable Bitcoin nodes", label: "rbitcoin.space crawler"},
 	{re: regexp.MustCompile(`(?i)seeder|dnsseed`), text: "Named like a DNS seeder, which collects addresses of reachable nodes for new nodes to start from", label: "Named like a DNS seeder"},
 	// BTC Nodes (btcnodes.io), Rodrigo Martínez's successor to Bitnodes
 	// (bitcointalk.org topic 5582226). Its public crawler config still says
@@ -641,6 +648,9 @@ var clients = []client{
 	// "/Floresta:<version>/" (bin/florestad/build.rs in getfloresta/Floresta).
 	// Source: getfloresta/Floresta bin/florestad/build.rs L22 @64238a2 (checked 2026-11-24)
 	{re: regexp.MustCompile(`(?i)floresta`), text: "Floresta, a lightweight Utreexo node", label: "Floresta Utreexo node"},
+	// "/BLVM:<version>(Bitcoin Commons)/" (user_agent() in blvm-node).
+	// Source: BTCDecoded/blvm-node src/network/protocol.rs L67 @15bbed0 (checked 2026-12-20)
+	{re: regexp.MustCompile(`^/BLVM:`), text: "BLVM, a Bitcoin node in Rust from the Bitcoin Commons project", label: "BLVM node"},
 	// format!("/electrs:{}/", ELECTRS_VERSION) (src/p2p.rs in romanz/electrs,
 	// up to v0.10.10; later versions have no P2P code).
 	// Source: romanz/electrs src/p2p.rs L339 @v0.10.8 (checked 2026-11-24)
@@ -1265,7 +1275,7 @@ var clients = []client{
 	// BobClawblaw/bitcoinmachinecode, kernel-node/kernel-node, tbcd, the
 	// Hemi network's Bitcoin daemon (hemilabs/heminetwork),
 	// illuminodes/mantle, gosuda/bitcoin-rs, epochbtc/satd and
-	// yuvicc/bitcoinkernel-node. hashhog's ouroboros now says
+	// yuvicc/bitcoinkernel-node, and BTCDecoded/blvm-node (BLVM). hashhog's ouroboros now says
 	// "/ouroboros:0.1.0/" (src/ouroboros/peer.py), and chjj/mako, a full node in
 	// C, "/mako:0.0.0/" (include/mako/net.h); BTC-Prometheus, a fork of Core,
 	// UA_NAME("Prometheus") in src/clientversion.cpp (CryptoIceMLH/
@@ -1277,7 +1287,7 @@ var clients = []client{
 	// 24.11.2026: Comb Downloader NG, which serves headers and blocks on. BTC-Nodes' other
 	// names, "/BTC-Nodes:<date>/Sonar/" and ".../Probe/", are caught as a
 	// crawler first.
-	{re: regexp.MustCompile(`(?i)^/(CamlCoin|rustoshi|LunarBlock|Haskoin|beamchain|blockbrew|clearbit|nimrod|hotbuns|bitcoin-hybrid|ouroboros|mako|rbitcoin|rbtc|BitcoinEcho|BitcoinMachineCode|kernel-node|bitcoinkernel-node|tbcd|mantle|bitcoin-rs|satd|bitcoinpr|btclib|Bitcoin Commons|bitcoin-spec-node|Forseti|SwiftBitcoin|BitcoinWolfe|Subcoin|rust_bitcoin_node|bitcoin-ruby|Prometheus|bridge|exnode|therealbitcoin\.org|Natasha):`), kind: "Node (other)"},
+	{re: regexp.MustCompile(`(?i)^/(CamlCoin|rustoshi|LunarBlock|Haskoin|beamchain|blockbrew|clearbit|nimrod|hotbuns|bitcoin-hybrid|ouroboros|mako|rbitcoin|rbtc|BitcoinEcho|BitcoinMachineCode|kernel-node|bitcoinkernel-node|tbcd|mantle|bitcoin-rs|satd|bitcoinpr|btclib|Bitcoin Commons|BLVM|bitcoin-spec-node|Forseti|SwiftBitcoin|BitcoinWolfe|Subcoin|rust_bitcoin_node|bitcoin-ruby|Prometheus|bridge|exnode|therealbitcoin\.org|Natasha):`), kind: "Node (other)"},
 	{re: regexp.MustCompile(`(?i)/utreexod:`), kind: "Node (other)"},
 	{re: regexp.MustCompile(`(?i)/Knots[^/:]*:`), kind: "Node (Knots)"},
 	{re: regexp.MustCompile(`^/Satoshi:`), kind: "Node (Core)"},
