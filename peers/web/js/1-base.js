@@ -63,7 +63,6 @@
     label: null,          // beside it, for nodes: the operator's own label, "(FutureBit-Apollo-Node)"
     allSubs: false,       // every chip one level down, not one line of them
     openRows: new Set(),  // rows the reader has opened by a tap or click: "group address"
-    sort: {},             // per group: { key, dir }
     view: { k: 1, x: 0, y: 0 },
     paused: false,
     lastHash: null,       // newest block hash seen, to pulse the map when it changes

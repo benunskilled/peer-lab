@@ -266,13 +266,14 @@
     return { summary, picksShown };
   }
 
-  // A group's rows in the order its header says, in place.
+  // A group's rows by blocks delivered first, in place: one order for every
+  // table. A header to sort by was there for each column - Operator, Place,
+  // Client - and only added to a full page (21.12.2026).
   function orderRows(g, peers) {
-    const s = state.sort[g] || { key: "first", dir: 1 };
-    const col = COLS.find((c) => c.key === s.key) || COLS[COLS.length - 1];
+    const col = COLS.find((c) => c.key === "first");
     peers.sort((a, b) => {
       const x = col.val(a), y = col.val(b);
-      return (x < y ? -1 : x > y ? 1 : 0) * s.dir;
+      return x < y ? -1 : x > y ? 1 : 0;
     });
     // A leaving row keeps its place, not where the sort would put it now:
     // among equals it fell to the end of the group. So does a row with an
@@ -288,8 +289,6 @@
   // The table of one group, its rows in order (orderRows); `top` shows only
   // the first INBOUND_LIMIT rows.
   function peerTable(g, peers, top) {
-    const s = state.sort[g] || { key: "first", dir: 1 };
-    const col = COLS.find((c) => c.key === s.key) || COLS[COLS.length - 1];
     const wrap = document.createElement("div");
     wrap.className = "scroll";
     const table = document.createElement("table");
@@ -300,19 +299,10 @@
       const th = document.createElement("th");
       th.scope = "col";
       th.className = "k-" + c.key + (c.cls ? " " + c.cls : "");
-      // As the column reads, not as its value sorts: First/Blocks sorts by the
-      // negated count and Connected by its start time, so either way round
-      // the order a reader sees is the other one (21.11.2026).
-      if (c.key === col.key) th.setAttribute("aria-sort", (s.dir > 0) !== Boolean(c.shownReversed) ? "ascending" : "descending");
-      const b = document.createElement("button");
-      b.textContent = c.label;
-      b.dataset.focusKey = "sort " + g + " " + c.key;
-      b.addEventListener("click", () => steady(b, () => {
-        state.sort[g] = { key: c.key, dir: c.key === col.key ? -s.dir : 1 };
-        renderTables();
-      }));
-      if (c.title) b.title = c.title;
-      th.appendChild(b);
+      // The most blocks first, as a reader sees the column.
+      if (c.key === "first") th.setAttribute("aria-sort", "descending");
+      th.textContent = c.label;
+      if (c.title) th.title = c.title;
       hr.appendChild(th);
     }
     thead.appendChild(hr);
