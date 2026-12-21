@@ -103,7 +103,9 @@
     // takes none at all sends the highest there is: "no tx" says that already.
     // Not on a block-relay-only link: no transactions go over it at all, so
     // a fee floor for them says nothing (21.11.2026).
-    if (p.min_fee != null && p.min_fee < 1000 && p.type !== "block-relay-only")
+    // Nor on a peer that wants no transactions at all: "0 sat/vB" under "no tx"
+    // read as a contradiction (21.12.2026, 7 peers).
+    if (p.min_fee != null && p.min_fee < 1000 && p.type !== "block-relay-only" && !p.no_tx_relay)
       flags.push([(p.min_fee < 10 ? String(Number(p.min_fee.toFixed(3))) : Math.round(p.min_fee)) + " sat/vB", "Min fee: cheaper transactions are not sent to it", "", true]);
     if (p.app) flags.push(["Umbrel app", p.app, "", true]);
     for (const [word, why, cls] of flags) {
