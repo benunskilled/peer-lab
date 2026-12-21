@@ -2676,7 +2676,9 @@ document.getElementById('rotation-log-toggle').addEventListener('click', (e) => 
 // the filters in its head.
 // Selecting text folds nothing, and neither does a tap on something a redraw
 // has just taken off the page.
-const OWN_TAP = 'a, button, input, select, textarea, label, summary, details, .fold-title, [role="button"], tbody, svg, .map-wrap, .unplaced, .head-extra';
+// A table's head too: its headers were sort buttons, and as plain text a tap
+// on one folded the card away (21.12.2026).
+const OWN_TAP = 'a, button, input, select, textarea, label, summary, details, .fold-title, [role="button"], thead, tbody, svg, .map-wrap, .unplaced, .head-extra';
 // A card's title folds it, through a real button inside the heading: the
 // heading stays a heading to a screen reader, and the button is reached with
 // Tab and pressed with Enter or Space like any other. Returns the button, for
