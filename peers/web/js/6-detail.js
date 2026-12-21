@@ -41,7 +41,7 @@
     if (!r || !(r.txPolls >= TX_MIN_CHECKS) || !(r.txNewPolls > 0)) return null;
     const pct = (100 * r.txNewPolls) / r.txPolls;
     const share = pct < 1 ? "under 1 %" : Math.round(pct) + " %";
-    return `Brought new transactions: first with one in ${share} of the checks in this session, the last ${ago(Math.max(0, Date.now() / 1000 - p.last_tx))} ago.`;
+    return `Brought new transactions in ${share} of the checks in this session, the last ${ago(Math.max(0, Date.now() / 1000 - p.last_tx))} ago.`;
   }
 
   // A peer's open detail: what it is, its connection, what it announced, and
