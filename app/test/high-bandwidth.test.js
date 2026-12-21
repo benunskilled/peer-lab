@@ -131,6 +131,6 @@ test('the ranking carries the live session\'s transaction checks', () => {
   const rows = Object.fromEntries(queries.peerRanking().map((r) => [r.address, r]));
   assert.equal(rows[A].txPolls, 2);
   assert.equal(rows[A].txNewPolls, 1);
-  assert.equal(rows[B].txNewPolls, 0);
+  assert.equal(rows[B].txNewPolls, null);
   txSupply.reset();
 });

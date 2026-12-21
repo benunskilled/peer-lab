@@ -425,7 +425,9 @@ const sseClients = new Set();
 const PAGE_FIELDS = ['address', 'where', 'client', 'status', 'live', 'trusted', 'kept',
   'first', 'eligible', 'sessionsCount', 'offlineSinceMs', 'hb', 'hbFrom',
   'localUmbrelPeer', 'sourceObscured', 'privateNetwork', 'offersNothing', 'otherChain', 'cannotRelay', 'misspelt',
-  'kind', 'noRelay', 'lion', 'fork', 'ipFirst', 'ipEligible'];
+  'kind', 'noRelay', 'lion', 'fork', 'ipFirst', 'ipEligible',
+  // Who brings transactions, for the peer detail's line (21.12.2026).
+  'txPolls', 'txNewPolls'];
 function forThePage(row) {
   const out = {};
   for (const k of PAGE_FIELDS) {

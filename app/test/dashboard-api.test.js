@@ -240,6 +240,22 @@ test('the ranking hands the page only what it reads, and no flag that is off', a
   assert.ok(!('trusted' in row) && !('kept' in row), 'flags that are off are left out');
 });
 
+// The peer detail's line on who brings transactions reads these through the
+// page's answer (21.12.2026: left out of PAGE_FIELDS, the line never showed).
+test('the ranking hands the page the live session\'s transaction checks', async () => {
+  const now = Date.now();
+  const id = db.instance.prepare('INSERT INTO peer (address, first_seen_at) VALUES (?, ?)').run('198.51.100.22:8333', now).lastInsertRowid;
+  db.instance.prepare(
+    `INSERT INTO peer_session (peer_id, direction, connection_type, network, subver, started_at, services, tx_polls, tx_new_polls)
+     VALUES (?, 'outbound', 'outbound-full-relay', 'ipv4', '/Satoshi:31.0.0/', ?, 'NETWORK', 40, 12)`).run(id, now);
+  const { body } = await api('/api/peers/ranking');
+  const row = body.find((p) => p.address === '198.51.100.22:8333');
+  assert.equal(row.txPolls, 40);
+  assert.equal(row.txNewPolls, 12);
+  const quiet = body.find((p) => p.address === '198.51.100.21:8333');
+  assert.ok(!('txPolls' in quiet) && !('txNewPolls' in quiet), 'none is left out');
+});
+
 test('a peer offering no services is flagged, whatever it calls itself', async () => {
   // The table marks it "never first" like a wallet: it has no blocks to pass on.
   // Same rule as the peer list. An empty services list is the peer saying so;
