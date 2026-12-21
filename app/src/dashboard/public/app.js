@@ -1904,9 +1904,11 @@ function setPoolCountry(cc) {
 const PATH_TAGS = Object.fromEntries([
   ['ipc', 'IPC', 'Core tells it about a new block directly and hands it the template over IPC.'],
   ['zmq', 'ZMQ', 'Hears about a new block from Core over ZMQ, then asks for the template (getblocktemplate).'],
+  // Bassin's log says ZMQ while the IPC switch is on (lib/bassin-log.js, 21.12.2026).
+  ['zmq-missed', 'ZMQ', 'IPC is on in Bitcoin Node, but Bassin started without it: it hears about new blocks over ZMQ. Restart Bassin to switch it to IPC.'],
   ['poll-0.5', 'polls 0.5 s', 'Asks Core every 0.5 s whether there is a new block, so it can start up to 0.5 s late.'],
   ['poll-1', 'polls 1 s', 'Asks Core every second whether there is a new block, so it can start up to 1 s late.'],
-].map(([k, text, why]) => [k, ` <span class="off-tag" title="${why}">${text}</span>`]));
+].map(([k, text, why]) => [k, ` <span class="off-tag" title="${why}" data-why="${why}">${text}</span>`]));
 
 // A pool on this Umbrel or this network: a container name (no dot, as the
 // pool apps are reached), a private address or a .local name. Orange with a
@@ -2636,6 +2638,16 @@ function reportRefreshHealth(errors) {
   banner.hidden = false;
   banner.textContent = `The dashboard has not been able to refresh for ${consecutiveFailedRefreshes} rounds (${errors[0].message}). The numbers below are stale.`;
 }
+
+// A phone shows no title: a tap on the IPC/ZMQ tag says it, and opens no row
+// (captured before the row's own tap, 21.12.2026).
+document.getElementById('pool-table').addEventListener('click', (e) => {
+  const t = e.target.closest('.off-tag[data-why]');
+  if (!t) return;
+  e.preventDefault();
+  e.stopPropagation();
+  showToast(t.dataset.why, 'info');
+}, true);
 
 document.getElementById('pool-table-toggle').addEventListener('click', (e) => {
   const opening = !showAllPools;

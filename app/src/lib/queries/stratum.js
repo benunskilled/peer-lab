@@ -6,7 +6,9 @@
  */
 
 const db = require('../db');
-const { blockPath } = require('../local-pools');
+const { blockPath, umbrelPool } = require('../local-pools');
+const bassinLog = require('../bassin-log');
+const raceToggle = require('../stratum-race-toggle');
 const { isLocalHost } = require('../stratum-auto');
 
 // Range presets for the Stratum Race panel are block-count based ("last N
@@ -43,10 +45,11 @@ function stratumRanking(range = '10') {
                      -- The IPC switch as the relay profiler noted it (Bassin's tag).
                      (SELECT value FROM meta WHERE key = 'bitcoin_ipc') AS ipc`)
     .get();
-  const key = `${head.races}:${head.race}:${head.obs}:${head.ipc}:${JSON.stringify(pools)}`;
+  const bassin = bassinSeen(pools);
+  const key = `${head.races}:${head.race}:${head.obs}:${head.ipc}:${bassin}:${JSON.stringify(pools)}`;
   const hit = rankingCache.get(range);
   if (hit && hit.key === key) return hit.value;
-  const value = computeRanking(range, pools);
+  const value = computeRanking(range, pools, bassin);
   // A handful of ranges is all the page asks for; any number can be typed
   // into the URL, so the cache does not grow with them.
   if (rankingCache.size >= 8) rankingCache.clear();
@@ -65,7 +68,19 @@ function ipcOn() {
   }
 }
 
-function computeRanking(range, pools) {
+// What Bassin's own log says (lib/bassin-log.js), asked only while Bassin is
+// in the race and the race is on.
+function bassinSeen(pools) {
+  if (!pools.some((p) => (umbrelPool(p, isLocalHost) || {}).key === 'bassin')) return null;
+  try {
+    if (!raceToggle.isEnabled()) return null;
+  } catch {
+    return null;
+  }
+  return bassinLog.current();
+}
+
+function computeRanking(range, pools, bassin = null) {
   const ipc = ipcOn();
   const raceIds = raceIdsForRange(range);
 
@@ -116,7 +131,7 @@ function computeRanking(range, pools) {
       enabled: Boolean(pool.enabled),
       isDefault: Boolean(pool.is_default),
       // How this Umbrel's pool app hears of a new block; null for others.
-      path: blockPath(pool, isLocalHost, ipc),
+      path: blockPath(pool, isLocalHost, ipc, bassin),
       seen: s ? s.seen : 0,
       misses: s ? s.misses : 0,
       wins: s ? s.wins : 0,
