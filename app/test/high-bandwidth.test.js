@@ -115,3 +115,22 @@ test('a Core that does not report hb_from leaves it unknown, and the ranking say
   assert.equal(Object.fromEntries(queries.peerRanking().map((r) => [r.address, r]))[A].hbFrom, false);
 });
 
+
+// Who brings transactions (21.12.2026): the live session's checks and those
+// with a new one reach the ranking, for the peer detail's line.
+test('the ranking carries the live session\'s transaction checks', () => {
+  const txSupply = require('../src/lib/tx-supply');
+  txSupply.reset();
+  upsertSessions([corePeer(A, { id: 1 }), corePeer(B, { id: 2 })]);
+  const t0 = Date.now();
+  const at = (i, lt) => [{ ...corePeer(A, { id: 1 }), last_transaction: lt }, { ...corePeer(B, { id: 2 }), last_transaction: 0 }].map((p) => ({ ...p, _i: i }));
+  txSupply.note(at(0, 100), t0);
+  txSupply.note(at(1, 200), t0 + 15000);
+  txSupply.note(at(2, 200), t0 + 30000);
+  txSupply.flush();
+  const rows = Object.fromEntries(queries.peerRanking().map((r) => [r.address, r]));
+  assert.equal(rows[A].txPolls, 2);
+  assert.equal(rows[A].txNewPolls, 1);
+  assert.equal(rows[B].txNewPolls, 0);
+  txSupply.reset();
+});

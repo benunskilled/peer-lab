@@ -50,6 +50,11 @@ type rawPeer struct {
 	// Bytes sent per message type. Read only to tell whether a peer that
 	// asked for data was given transactions or blocks (see otherAbout).
 	BytesSentPerMsg map[string]int64 `json:"bytessent_per_msg"`
+	// When this peer last sent a transaction that went into the mempool as
+	// new (Core sets it only then, net_processing.cpp in 32.1), unix
+	// seconds, 0 for never in this connection. For the detail's line on who
+	// brings transactions (21.12.2026).
+	LastTransaction int64 `json:"last_transaction"`
 	// The address this peer sees us under. Read only to place this node on
 	// the map (see homeOf); never passed on.
 	AddrLocal string `json:"addrlocal"`
@@ -200,6 +205,8 @@ type Peer struct {
 	// decimal: only when it sent a feefilter. Core rounds what it sends on
 	// purpose, so more digits would be noise.
 	MinFee *float64 `json:"min_fee,omitempty"`
+	// Core's last_transaction, for the detail: omitted when it never brought one.
+	LastTx int64 `json:"last_tx,omitempty"`
 	// What the peer announced, for the detail that opens on a tap.
 	Services []string `json:"services,omitempty"`
 	Version  int      `json:"version,omitempty"` // protocol version of its version message
@@ -649,6 +656,7 @@ func convertAt(raw []rawPeer, now time.Time) []Peer {
 			v := math.Round(*r.MinFeeFilter*1e5*10) / 10
 			p.MinFee = &v
 		}
+		p.LastTx = r.LastTransaction
 		p.SyncMB = syncingFrom(r.Inbound, r.BytesSentPerMsg, r.SyncedBlocks, tip, r.ConnTime, now)
 		p.NoRelay = p.NoRelay || p.Fork != ""
 		if r.Inbound {

@@ -673,3 +673,21 @@ func TestScriptParts(t *testing.T) {
 		t.Errorf("/app.js served as %q", ct)
 	}
 }
+
+// Core's last_transaction reaches the detail as last_tx, and only when the
+// peer brought one in this connection (21.12.2026).
+func TestLastTransaction(t *testing.T) {
+	var rs []rawPeer
+	if err := json.Unmarshal([]byte(`[{"addr":"203.0.113.9:8333","connection_type":"inbound","inbound":true,"subver":"/Satoshi:31.1.0/","last_transaction":1797877000},
+		{"addr":"203.0.113.10:8333","connection_type":"inbound","inbound":true,"subver":"/Satoshi:31.1.0/","last_transaction":0}]`), &rs); err != nil {
+		t.Fatal(err)
+	}
+	ps := convert(rs)
+	if ps[0].LastTx != 1797877000 {
+		t.Errorf("last_tx %d, want Core's", ps[0].LastTx)
+	}
+	b, _ := json.Marshal(ps[1])
+	if strings.Contains(string(b), "last_tx") {
+		t.Errorf("a peer that never brought one carries no last_tx: %s", b)
+	}
+}

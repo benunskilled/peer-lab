@@ -158,6 +158,10 @@ function peerRankingSql() {
          os.last_ping_ms AS liveLastPingMs,
          os.hb_to AS liveHb,
          os.hb_from AS liveHbFrom,
+         -- Who brings transactions (tx-supply.js): the live session's checks
+         -- and those in which this peer had a new one, written every 5 min.
+         os.tx_polls AS liveTxPolls,
+         os.tx_new_polls AS liveTxNewPolls,
          -- Correlated rather than a derived table: as a GROUP BY over the
          -- whole of peer_session it was computed for every peer that table
          -- has ever held, then thrown away by the join.

@@ -29,6 +29,21 @@
     return s;
   };
 
+  // Who brings new transactions (21.12.2026): only when this peer did in this
+  // connection, never a ranking - Core asks its outbound peers first, so
+  // outbound would always look better. The share of checks (every 15 s) in
+  // which Core's last_transaction moved comes from the dashboard's record,
+  // written every five minutes; the last one live from Core. Nothing before
+  // five minutes of checks: too few to say "how often".
+  const TX_MIN_CHECKS = 20;
+  function txLine(p) {
+    const r = p.last_tx && dashboard() && dashboard().peer ? dashboard().peer(p.addr) : null;
+    if (!r || !(r.txPolls >= TX_MIN_CHECKS) || !(r.txNewPolls > 0)) return null;
+    const pct = (100 * r.txNewPolls) / r.txPolls;
+    const share = pct < 1 ? "under 1 %" : Math.round(pct) + " %";
+    return `Brought new transactions: first with one in ${share} of the checks in this session, the last ${ago(Math.max(0, Date.now() / 1000 - p.last_tx))} ago.`;
+  }
+
   // A peer's open detail: what it is, its connection, what it announced, and
   // the buttons for it.
   function peerDetail(p) {
@@ -65,6 +80,8 @@
       }
     }
     if (p.seen) what.appendChild(pdEl("p", "pd-about", "In this session: " + p.seen));
+    const tx = txLine(p);
+    if (tx) what.appendChild(pdEl("p", "pd-about", tx));
     if (p.pool_proof) what.appendChild(pdEl("p", "pd-about", p.pool_proof));
     const flags = [];
     // Each fact once: "never first" already says the peer offers no services or
