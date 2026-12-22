@@ -94,17 +94,23 @@ function computeRanking(range, pools, bassin = null) {
 
   const stats = db.instance
     .prepare(
+      // Only races with somebody to race: first of one says nothing, and counted
+      // as a win at 0 ms it made a pool that had raced alone for weeks look the
+      // fastest (22.12.2026). A pool that missed was in the race. The "empty"
+      // tag is about the pool's own job, so it looks at every race.
       `SELECT
          pool_id AS poolId,
-         COUNT(*) AS seen,
-         SUM(CASE WHEN latency_ms IS NULL THEN 1 ELSE 0 END) AS misses,
-         SUM(CASE WHEN rank = 1 THEN 1 ELSE 0 END) AS wins,
-         AVG(latency_ms) AS avgMs,
+         SUM(vs) AS seen,
+         SUM(vs AND latency_ms IS NULL) AS misses,
+         SUM(vs AND rank IS 1) AS wins,
+         AVG(CASE WHEN vs THEN latency_ms END) AS avgMs,
          -- Its first job was coinbase-only on most blocks it answered (04.12.2026).
          SUM(CASE WHEN with_txs = 0 AND latency_ms IS NOT NULL THEN 1 ELSE 0 END) * 2
            > SUM(CASE WHEN with_txs IS NOT NULL AND latency_ms IS NOT NULL THEN 1 ELSE 0 END) AS emptyFirst
-       FROM stratum_observation
-       WHERE 1 = 1 ${raceFilterSql}
+       FROM (SELECT o.*, EXISTS (SELECT 1 FROM stratum_observation x
+                                  WHERE x.race_id = o.race_id AND x.pool_id <> o.pool_id) AS vs
+               FROM stratum_observation o
+              WHERE 1 = 1 ${raceFilterSql})
        GROUP BY pool_id`,
     )
     .all(...raceFilterParams);
@@ -115,9 +121,10 @@ function computeRanking(range, pools, bassin = null) {
   // beside the average over the range - 04.11.2026, in place of median and
   // P90, which nobody read).
   const lastRace = db.instance.prepare(`SELECT id FROM stratum_race ORDER BY created_at DESC, id DESC LIMIT 1`).get();
-  const lastRows = lastRace
+  const lastAll = lastRace
     ? db.instance.prepare(`SELECT pool_id AS poolId, latency_ms AS latencyMs, rank FROM stratum_observation WHERE race_id = ?`).all(lastRace.id)
     : [];
+  const lastRows = lastAll.length > 1 ? lastAll : []; // alone: no winner, no gap
   const lastByPool = new Map(lastRows.map((r) => [r.poolId, r]));
   const lastWinnerPoolId = lastRows.find((r) => r.rank === 1)?.poolId ?? null;
 

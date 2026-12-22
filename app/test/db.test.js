@@ -85,6 +85,44 @@ test('latestBlock returns the newest race and its first-peer(s)', () => {
   assert.deepEqual(result.firstPeers.map((p) => p.address), ['198.51.100.2:8333']);
 });
 
+// Somebody to race: a pool alone in a race neither wins nor loses. Out of the
+// table itself (chosen 0), it still counts as having been there.
+function rival(raceId, latency = 900) {
+  db.instance.prepare(`INSERT OR IGNORE INTO stratum_pool (label, host, port, enabled, is_default, chosen, created_at) VALUES ('Rival', 'rival.example', 3333, 0, 0, 0, 0)`).run();
+  const id = db.instance.prepare(`SELECT id FROM stratum_pool WHERE host = 'rival.example'`).get().id;
+  db.instance.prepare('INSERT INTO stratum_observation (race_id, pool_id, latency_ms, rank) VALUES (?, ?, ?, 2)').run(raceId, id, latency);
+}
+
+test('a pool alone in its races has no wins, no average and no trophy from them', () => {
+  const add = (host) => db.instance.prepare(`INSERT INTO stratum_pool (label, host, port, enabled, is_default, created_at) VALUES (?, ?, 3333, 1, 0, 0)`).run(host, host).lastInsertRowid;
+  const own = add('own.example');
+  const other = add('other.example');
+  const race = (hash) => db.instance.prepare('INSERT INTO stratum_race (prevhash, created_at) VALUES (?, ?)').run(hash, Date.now()).lastInsertRowid;
+  const obs = db.instance.prepare('INSERT INTO stratum_observation (race_id, pool_id, latency_ms, rank, with_txs) VALUES (?, ?, ?, ?, 0)');
+  const row = () => {
+    const r = queries.stratumRanking('all').find((p) => p.id === own);
+    return [r.seen, r.misses, r.wins, r.winPct, r.avgMs, r.lastMs, r.wonLastRace, r.emptyFirst];
+  };
+  const races = [race('alone-1'), race('alone-2')];
+  for (const id of races) obs.run(id, own, 0, 1);
+  // The "empty" tag is about its own job: it stands alone too.
+  assert.deepEqual(row(), [0, 0, 0, null, null, null, false, true]);
+  races.push(race('together'));
+  obs.run(races[2], other, 0, 1);
+  obs.run(races[2], own, 300, 2);
+  assert.deepEqual(row(), [1, 0, 0, 0, 300, 300, false, true]);
+  // The other one sent nothing: it was in the race, and lost it.
+  races.push(race('other-missed'));
+  obs.run(races[3], own, 0, 1);
+  obs.run(races[3], other, null, null);
+  assert.deepEqual(row(), [2, 0, 1, 50, 150, 0, true, true]);
+  for (const id of races) {
+    db.instance.prepare('DELETE FROM stratum_observation WHERE race_id = ?').run(id);
+    db.instance.prepare('DELETE FROM stratum_race WHERE id = ?').run(id);
+  }
+  db.instance.prepare('DELETE FROM stratum_pool WHERE id IN (?, ?)').run(own, other);
+});
+
 test('stratum ranking computes win% and treats NULL latency as a miss', () => {
   const pool = db.instance.prepare('SELECT * FROM stratum_pool LIMIT 1').get();
 
@@ -95,9 +133,11 @@ test('stratum ranking computes win% and treats NULL latency as a miss', () => {
 
   let raceId = insertRace.run('prevhash-a', Date.now()).lastInsertRowid;
   insertObs.run(raceId, pool.id, 0, 1); // won this race
+  rival(raceId);
 
   raceId = insertRace.run('prevhash-b', Date.now()).lastInsertRowid;
   insertObs.run(raceId, pool.id, null, null); // missed this race
+  rival(raceId);
 
   const ranking = queries.stratumRanking();
   const row = ranking.find((p) => p.id === pool.id);
@@ -307,15 +347,19 @@ test('stratum ranking sorts pools by win% first, avg latency as the tiebreaker',
   // each) but at very different latency - the tiebreaker.
   let raceId = insertRace.run('sort-test-race-1', Date.now()).lastInsertRowid;
   insertObs.run(raceId, poolSlow, 500, 1);
+  rival(raceId);
   raceId = insertRace.run('sort-test-race-2', Date.now()).lastInsertRowid;
   insertObs.run(raceId, poolFast, 50, 1);
+  rival(raceId);
 
   // poolLowWin wins one race and misses another - lower win% than either of
   // the above despite being present, so it should rank below both.
   raceId = insertRace.run('sort-test-race-3', Date.now()).lastInsertRowid;
   insertObs.run(raceId, poolLowWin, 200, 1);
+  rival(raceId);
   raceId = insertRace.run('sort-test-race-4', Date.now()).lastInsertRowid;
   insertObs.run(raceId, poolLowWin, null, null);
+  rival(raceId);
 
   const ranking = queries.stratumRanking('all');
   const idxSlow = ranking.findIndex((p) => p.id === poolSlow);
