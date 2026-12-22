@@ -1892,6 +1892,20 @@ details.card.panel summary::before { margin: 0 2px 0 1px; width: 6px; height: 6p
 #stratum-race.auto-on #pool-table .pool-winpct { display: none; }
 #stratum-race.auto-on .table-wrap.cards #pool-table .auto-blocks { display: block; }
 
+/* During a run the pools change by themselves, and with widths taken from the
+   content every new name moved all the columns, by up to 120 px (22.12.2026).
+   Fixed ones instead, room for the longest name on the list with its tag and
+   trophy; what is left over is shared out evenly. Their sum is the table's
+   floor, so fitTables still sees when it does not fit. */
+#stratum-race.auto-on .table-wrap:not(.cards) #pool-table { table-layout: fixed; }
+#stratum-race.auto-on .table-wrap:not(.cards) #pool-table th { width: 60px; }
+#stratum-race.auto-on .table-wrap:not(.cards) #pool-table th:nth-child(1) { width: 332px; }
+#stratum-race.auto-on .table-wrap:not(.cards) #pool-table th:nth-child(2) { width: 262px; }
+#stratum-race.auto-on .table-wrap:not(.cards) #pool-table :is(th.auto-col, th.auto-blocks, th:nth-child(8)) { width: 84px; }
+#stratum-race.auto-on .table-wrap:not(.cards) #pool-table th.pool-last { width: 102px; }
+/* An own pool's name has no such limit: it breaks inside its column. */
+#stratum-race.auto-on .table-wrap:not(.cards) #pool-table td:nth-child(-n+2) { white-space: normal; overflow-wrap: anywhere; }
+
 /* A line cut with "…" on a touch screen: open in full at a tap (app.js). */
 .unclip { white-space: normal !important; overflow: visible !important; text-overflow: clip !important;
   overflow-wrap: anywhere; height: auto !important; max-height: none !important; }
