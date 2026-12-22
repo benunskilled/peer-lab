@@ -702,7 +702,7 @@ var clients = []client{
 	// Source: openbitcoincom/node-crawler crawl.mjs L32 @384b00c (checked 2026-11-24)
 	{re: regexp.MustCompile(`^/OpenBitcoin-crawler:`), text: "OpenBitcoin's crawler, a survey of reachable nodes for openbitcoin.com", label: "OpenBitcoin crawler"},
 	// Source: MetacoSA/NBitcoin NBitcoin/Protocol/Payloads/VersionPayload.cs L69 @2d0fe93 (checked 2026-11-24)
-	{re: regexp.MustCompile(`(?i)NBitcoin`), text: "NBitcoin, a .NET Bitcoin library (behind BTCPay Server, among others)", label: "NBitcoin .NET library"},
+	{re: regexp.MustCompile(`(?i)NBitcoin`), text: "NBitcoin, a .NET Bitcoin library", label: "NBitcoin .NET library"},
 	// "/bitcore:<version>/" is bitcore-p2p's default, the version its own
 	// (lib/messages/commands/version.js in bitpay/bitcore-p2p), so any program on it says so: BitPay's node and
 	// index server, or bitcore-spv's light client (throughnothing/bitcore-spv).
