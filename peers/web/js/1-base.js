@@ -244,6 +244,9 @@
       tickTimer = 0;
     } else {
       startTicker();
+      // Coming back is input: away for half an hour, the page stood there
+      // paused with its old list (review 22.12.2026).
+      if (!state.paused) state.lastInput = Date.now();
       refresh();
     }
   });

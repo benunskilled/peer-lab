@@ -31,6 +31,7 @@
     // so does the button that redrew it (a sort, "Show all").
     const focused = document.activeElement && document.activeElement.dataset && document.activeElement.dataset.anchor;
     const focusKey = document.activeElement && document.activeElement.dataset && document.activeElement.dataset.focusKey;
+    const headFocus = document.activeElement && document.activeElement.matches(":focus-visible") ? headKey(document.activeElement) : "";
     // A panel left open for a peer that is gone must not pop open when its address comes back.
     const live = new Set(state.data.peers.map((p) => p.group + " " + p.addr));
     // An offline manual peer is a row too, and stays open like any other.
@@ -120,7 +121,7 @@
     for (const row of root.querySelectorAll(".one-line")) fitOneLine(row);
     fitTables();
     stickOn();
-    restoreFocus(root, focused, focusKey);
+    restoreFocus(root, focused, focusKey, headFocus);
   }
 
   // "Brought by" in a block's details leads here: the peer's row, open, in
@@ -427,8 +428,19 @@
     }
   }
 
-  function restoreFocus(root, focused, focusKey) {
-    if (focused) {
+  // A card's title and its chips are drawn anew each time: known again by
+  // their card and their words, without the count (keyboard focus only).
+  const headKey = (el) => {
+    const card = el && el.closest && el.closest(".group-card");
+    if (!card || !el.matches("h2, h2 *, .kind-pick")) return "";
+    const words = [...el.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent.trim()).join(" ");
+    return `${card.id} ${el.tagName} ${words}`;
+  };
+  function restoreFocus(root, focused, focusKey, head) {
+    if (head) {
+      const back = [...root.querySelectorAll(".group-card h2, .group-card h2 *, .group-card .kind-pick")].find((el) => !el.hidden && headKey(el) === head);
+      if (back) back.focus({ preventScroll: true });
+    } else if (focused) {
       const back = root.querySelector(`tr[data-anchor="${CSS.escape(focused)}"]`);
       if (back) back.focus({ preventScroll: true });
     } else if (focusKey) {

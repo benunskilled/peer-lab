@@ -51,7 +51,9 @@ async function api(path, options) {
     ...(signal ? { signal } : {}),
     headers: { 'Content-Type': 'application/json', ...(options && options.headers) },
   });
-  const data = await res.json().catch(() => ({}));
+  // An answer cut off halfway is no answer: read as {} it showed Slot Fill
+  // off and "No pools yet" (review 22.12.2026).
+  const data = await res.json().catch((err) => { if (read && res.ok) throw err; return {}; });
   if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
   return data;
 }
@@ -268,10 +270,12 @@ document.addEventListener('mouseover', (e) => {
 
 async function refreshStatus() {
   const askedAt = Date.now();
+  const epochAtRequest = stratumEpoch;
   const s = await api('/api/status');
   if (s.maxManualPeers) MAX_MANUAL_PEERS = s.maxManualPeers;
   if (s.peerPollIntervalMs) GONE_RECHECK_MS = s.peerPollIntervalMs + 2000;
-  applyStratumEnabled(Boolean(s.stratumRaceEnabled));
+  // Asked before a tap on the switch: its answer would turn it back.
+  if (epochAtRequest === stratumEpoch) applyStratumEnabled(Boolean(s.stratumRaceEnabled));
   // Folded, the Storage card says how big the database is.
   if (s.dbBytes != null) document.getElementById('storage-total').textContent = fmtBytes(s.dbBytes);
 
@@ -650,7 +654,13 @@ function trialRunning() {
   if (s && s.enabled && s.status && s.status.state === 'trial') return true;
   return (lastPeerRanking || []).some((p) => p.status === 'TESTING');
 }
-async function refreshPeers() {
+let rankingRunning = null; // the request under way
+function refreshPeers() {
+  const asked = loadRanking().finally(() => { if (rankingRunning === asked) rankingRunning = null; });
+  rankingRunning = asked;
+  return asked;
+}
+async function loadRanking() {
   const seq = ++peerRequestSeq;
   rankingAtMs = Date.now();
   const peers = await api('/api/peers/ranking');
@@ -684,7 +694,12 @@ async function refreshPeers() {
 let rankingByAddress = new Map();
 // The list waits for this answer (detail.ranking) and is drawn once, with it.
 window.addEventListener('peerlab:list', (ev) => {
-  if (Date.now() - rankingAtMs < RANKING_EVERY_MS) return;
+  if (Date.now() - rankingAtMs < RANKING_EVERY_MS) {
+    // The page's first list waits for the ranking already asked for, or it
+    // is drawn without First/Blocks and in another order.
+    if (!lastPeerRanking && rankingRunning && ev.detail) ev.detail.ranking = rankingRunning.catch(() => {});
+    return;
+  }
   const asked = refreshPeers().catch(() => {});
   if (ev.detail) ev.detail.ranking = asked;
 });
@@ -726,6 +741,7 @@ window.peerLab = {
     && (!p.live || (present && !present.has(p.address)))),
   // "0 of 8 slots free · all kept", for the head of the manual list.
   manualSummary: () => {
+    if (!lastPeerRanking) return ''; // not known yet: "8 of 8 slots free" was wrong
     const manual = (lastPeerRanking || []).filter((p) => p.trusted && !justGone.has(p.address));
     const kept = manual.filter((p) => p.kept).length;
     const free = Math.max(0, MAX_MANUAL_PEERS - manualSlotsUsed());
@@ -858,6 +874,8 @@ for (const type of ['touchend', 'touchcancel']) {
 window.addEventListener('scroll', () => { scrolledAt = Date.now(); settle(); }, { passive: true });
 
 let selectedSince = 0;
+let focusedEl = null;
+let focusedSince = 0;
 function interactionInProgress(selector) {
   if (actionsInFlight > 0 || folding > 0 || pressing() || moving()) return true;
   // Text being selected in this table - an address to copy - is not redrawn
@@ -874,8 +892,13 @@ function interactionInProgress(selector) {
   } else selectedSince = 0;
   // Keyboard focus only. A mouse click leaves the focus on the button in
   // Chrome, and the tables then stayed frozen until a click elsewhere.
+  // Half a minute at most, as in the peer list: a focus left standing froze
+  // the table (review 22.12.2026). A text being typed is never thrown away.
   const active = document.activeElement;
-  return Boolean(active && active.closest && active.closest(selector) && active.matches(':focus-visible'));
+  if (!(active && active.closest && active.closest(selector) && active.matches(':focus-visible'))) return false;
+  if (active.matches('textarea, select, input:not([type="checkbox"]):not([type="radio"])')) return true;
+  if (active !== focusedEl) { focusedEl = active; focusedSince = Date.now(); }
+  return Date.now() - focusedSince < 30000;
 }
 
 function deferRender(key, selector, render) {
@@ -1484,6 +1507,7 @@ function drawRotationLog(log) {
  * problem the pool table solves with deferRender.
  */
 let stratumOn = null; // null until the first status says
+let stratumEpoch = 0; // counts the taps on it, as rotationToggleEpoch does
 function applyStratumEnabled(enabled) {
   stratumOn = Boolean(enabled);
   const toggle = document.getElementById('stratum-toggle');
@@ -2268,6 +2292,7 @@ document.getElementById('auto-kind').addEventListener('click', (e) => {
 
 async function setAuto(on, use = false) {
   const box = document.getElementById('auto-toggle');
+  if (box.disabled) return; // a second tap while the first is under way
   box.disabled = true;
   try {
     // Which run's five: a tab left open on an earlier run is refused (R-1012-03).
@@ -2295,6 +2320,7 @@ async function setAuto(on, use = false) {
 async function setRace(box) {
   const enabled = box.checked;
   box.disabled = true;
+  stratumEpoch += 1;
   try {
     const result = await api('/api/stratum/toggle', { method: 'POST', body: JSON.stringify({ enabled }) });
     // What the server stored: the box keeps focus after a click, so the
@@ -2315,6 +2341,7 @@ async function setRace(box) {
     if (box.isConnected) box.checked = !enabled;
     showToast(`Could not change Stratum Race: ${err.message}`, 'error');
   } finally {
+    stratumEpoch += 1;
     box.disabled = false;
   }
 }
@@ -2685,6 +2712,7 @@ let lastTrafficDays = null;
 function drawTrafficChart() {
   const el = document.getElementById('traffic-chart');
   if (!el) return;
+  trafficWidth = el.clientWidth; // folded it is 0, so opening draws it again
   putHtml(el, lastTrafficDays && lastTrafficDays.days.length && el.clientWidth
     ? trafficChartSvg(lastTrafficDays.days, el.clientWidth, lastTrafficDays.slots) : '');
 }
@@ -3290,6 +3318,7 @@ document.body.addEventListener('change', async (e) => {
     actionsInFlight += 1;
     try {
       await api(`/api/pools/${chk.dataset.id}`, { method: 'PATCH', body: JSON.stringify({ enabled }) });
+      deferredRenders.delete('pools'); // drawn from before the tap
       showToast(enabled ? 'Pool enabled.' : 'Pool disabled.', 'success');
       refreshPools();
     } catch (err) {
