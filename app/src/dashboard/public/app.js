@@ -2095,6 +2095,8 @@ function renderAuto(s) {
   const ask = document.getElementById('auto-ask');
   // Started from another tab meanwhile: the question is old (R-2911-01).
   if (s.state === 'running' && !ask.hidden) ask.hidden = true;
+  // Finished or stopped elsewhere meanwhile: nothing left to stop.
+  if (s.state !== 'running') document.getElementById('auto-stop-ask').hidden = true;
   if (box && document.activeElement !== box && !box.disabled && ask.hidden) box.checked = on;
   const card = document.getElementById('auto-card');
   card.hidden = !on;
@@ -2247,12 +2249,13 @@ async function setAuto(on, use = false) {
     const added = r && r.added;
     const usedText = !added ? 'No pool was added: none had enough answers, or the race is full.'
       : added === 1 ? 'The fastest races from now on.' : `The ${added} fastest race from now on.`;
-    showToast(on ? 'Testing the pools. The first ones connect within half a minute.' : use ? usedText : 'Ended. The pools racing now stay.', 'success');
+    showToast(on ? 'Testing the pools. The first ones connect within half a minute.' : use ? usedText : 'Stopped. Your pools from before the test are back.', 'success');
   } catch (err) {
     showToast(`Could not change Find your fastest pool: ${err.message}`, 'error');
   } finally {
     box.disabled = false;
     document.getElementById('auto-ask').hidden = true;
+    document.getElementById('auto-stop-ask').hidden = true;
     const s = await api('/api/pools/auto').catch(() => null);
     if (s) { box.checked = s.state !== 'off'; renderAuto(s); }
     refreshPools();
@@ -2269,8 +2272,19 @@ function cancelAsk() {
 document.getElementById('auto-toggle').addEventListener('change', (e) => {
   if (e.target.checked) askAuto();
   else if (!document.getElementById('auto-ask').hidden) cancelAsk();
-  else setAuto(false);
+  else if (autoStatus && autoStatus.state === 'done') setAuto(false);
+  else {
+    // A running test is asked about first: one stray tap on a phone threw a
+    // day of testing away (22.12.2026). It still runs, so the switch stays on;
+    // a second tap closes the question.
+    e.target.checked = true;
+    const ask = document.getElementById('auto-stop-ask');
+    ask.hidden = !ask.hidden;
+    if (!ask.hidden) ask.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  }
 });
+document.getElementById('auto-stop-yes').addEventListener('click', () => setAuto(false));
+document.getElementById('auto-stop-no').addEventListener('click', () => { document.getElementById('auto-stop-ask').hidden = true; });
 document.getElementById('auto-yes').addEventListener('click', () => setAuto(true));
 document.getElementById('auto-no').addEventListener('click', cancelAsk);
 // At the click, not on 'toggle': that comes later, maybe on a card already
