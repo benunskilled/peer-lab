@@ -298,6 +298,11 @@ test('a pool that sends one job and drops us is dialled ever more rarely (review
     for (let i = 0; i < 100 && drops.length < 4; i++) await new Promise((r) => setTimeout(r, 20));
     assert.deepEqual(drops.map((d) => d.jobs), [1, 1, 1, 1]);
     assert.deepEqual(drops.map((d) => d.nextTryMs), [2000, 3000, 4500, 6750]);
+    // Back after a long silence that had grown the wait to its cap: soon again.
+    conn.reconnectDelayMs = 30 * 60_000;
+    conn._connect();
+    for (let i = 0; i < 100 && drops.length < 5; i++) await new Promise((r) => setTimeout(r, 20));
+    assert.equal(drops[4].nextTryMs, 30_000);
   } finally {
     conn.stop();
     server.close();

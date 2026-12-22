@@ -1652,7 +1652,8 @@ test('the internet away for hours costs no manual peer its slot, one gone by its
   setPeers([coreOut()]);
   await peerRotation.tick();
   const peer = seedOfflineTrustedPeer({ eligible: 10, first: 0, offlineHours: 0 });
-  setPeers([]);
+  // A second node at home stays connected throughout.
+  setPeers([manualSession('192.168.0.2:8333', { network: 'not_publicly_routable' })]);
   for (let i = 0; i < 30; i += 1) {
     t.mock.timers.tick(10 * MIN);
     assert.equal((await peerRotation.tick()).retired, 0, `away for ${(i + 1) * 10} minutes`);

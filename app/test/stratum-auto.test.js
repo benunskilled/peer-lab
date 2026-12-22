@@ -871,6 +871,15 @@ test('settle(): a choice given back does not bring the retired EU CKPool back (r
   assert.deepEqual(racing().map((p) => p.host), ['frsolo.ckpool.org']);
 });
 
+test('stop(): nor does stopping a run begun before the server was retired', () => {
+  reset();
+  const eu = addPool('CKPool Solo EU', 'eusolo.ckpool.org', 3333, 0, 0);
+  db.instance.prepare("INSERT INTO meta (key, value) VALUES ('stratum_auto', ?)").run(JSON.stringify({ state: 'running', startedAt: 0, ownId: null, kind: 'all', places: 2,
+    before: [{ id: eu, chosen: 1, enabled: 1 }] }));
+  auto.stop();
+  assert.deepEqual(racing().map((p) => p.host), ['frsolo.ckpool.org']);
+});
+
 test('R-0912-01: "Use the top 5" with none that qualifies keeps the choice', () => {
   reset();
   const own = addPool('GoBrrr', 'gobrrr', 3333);

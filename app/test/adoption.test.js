@@ -441,3 +441,27 @@ test('IPv4 written as IPv6 is the same peer', () => {
   assert.equal(addressKey('[::ffff:198.51.100.7]:8333'), addressKey('198.51.100.7'));
   assert.notEqual(addressKey('[2001:db8::c633:6407]:8333'), addressKey('198.51.100.7'));
 });
+
+test('a mark for an entry Core never had does not take out the same address added later', async (t) => {
+  noMarks();
+  const address = '198.51.100.64:8333';
+  const core = new Set();
+  let error = 'RPC addnode: invalid JSON response (HTTP 503): Unexpected token';
+  mock.method(rpc, 'getPeerInfo', async () => []);
+  mock.method(rpc, 'getAddedNodeInfo', async () => [...core].map((addednode) => ({ addednode })));
+  mock.method(rpc, 'addNode', async (a, c) => { if (c === 'add') throw new Error(error); core.delete(a); });
+  await addTrustedPeer(address, null, { neverDisconnect: true });
+  assert.deepEqual(marks(), [], 'turned away: not taken');
+  error = 'RPC addnode: timed out after 10000ms';
+  await addTrustedPeer(address, null, { neverDisconnect: true });
+  assert.deepEqual(marks(), [address]);
+  await adoptExternalManualPeers();
+  assert.deepEqual(marks(), [address], 'a busy Core may still add it');
+  const real = Date.now;
+  t.mock.method(Date, 'now', () => real() + 6 * 60 * 1000);
+  await adoptExternalManualPeers();
+  assert.deepEqual(marks(), []);
+  core.add(address);
+  assert.equal((await adoptExternalManualPeers()).adopted, 1, 'somebody else added it since');
+  assert.ok(core.has(address));
+});

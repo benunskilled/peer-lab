@@ -289,7 +289,9 @@ async function pass({ quick = false } = {}) {
   // manual peer, each held against for a week (review 22.12.2026). Nobody is
   // retired for it and the time is not offline time; the rest of the pass
   // runs, so a node that dials nobody itself can still fill.
-  const isolated = !peers.some((p) => !p.inbound && p.connection_type !== 'inbound');
+  const isolated = !peers.some((p) => !p.inbound && p.connection_type !== 'inbound'
+    // A second node at home stays connected without the internet.
+    && p.network !== 'not_publicly_routable');
   // Core was down since the last pass, or the clock stepped: the trials
   // start over and nobody is retired this pass (clock.js).
   const gap = clock.passed(Date.now(), { isolated });

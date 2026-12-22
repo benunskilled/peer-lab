@@ -285,6 +285,16 @@ async function adoptExternalManualPeers() {
   const pending = pendingRemovals();
   const done = []; // removals finished here, and only these leave the list
   let pendingChanged = false;
+  // A mark Core's list has no entry for is settled: kept for its day, it would
+  // take out the same address added outside the app later on (review
+  // 22.12.2026). Not in the first minutes: a busy Core may still add it.
+  const listed = new Set(addedNodes.map((n) => keyOf(n.addednode || '')));
+  for (const [key, at] of Object.entries(pending)) {
+    if (now - at < PENDING_SETTLED_MS || listed.has(key)) continue;
+    delete pending[key];
+    done.push(key);
+    pendingChanged = true;
+  }
   for (const { addednode } of addedNodes) {
     if (!addednode || known.has(keyOf(addednode))) continue;
     // One we removed ourselves while Core did not listen: remove it again,
@@ -704,6 +714,7 @@ function countTrusted() {
 // day; the sync retries the remove instead of adopting.
 const PENDING_REMOVAL_KEY = 'pending_addnode_removal';
 const PENDING_REMOVAL_MS = 24 * 60 * 60 * 1000;
+const PENDING_SETTLED_MS = 5 * 60 * 1000;
 
 function pendingRemovals() {
   try {
@@ -780,9 +791,11 @@ function notePending(address) {
   }).immediate();
 }
 
-// Core's own errors carry their code (rpc.js); without one, and unless nobody
+// Core's own errors carry their code (rpc.js), and it turns a call away with
+// 401, 403 or 503 before taking it. Without any of these, and unless nobody
 // was listening, the call may still have been taken.
-const unanswered = (err) => !/\(code -?\d+\)/.test((err && err.message) || '') && (err && err.code) !== 'ECONNREFUSED';
+const NOT_TAKEN = /\(code -?\d+\)|HTTP (401|403|503)|ECONNREFUSED|ENOTFOUND|EAI_AGAIN/;
+const unanswered = (err) => !NOT_TAKEN.test(`${(err && err.message) || ''} ${(err && err.code) || ''}`);
 
 const notAdded = (err) => /not been added|not added/i.test((err && err.message) || '');
 

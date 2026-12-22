@@ -639,6 +639,7 @@ function finish(s, now, races) {
   // Not kept: from here on the choice is the owner's to change.
   const { before, ...rest } = s;
   writeState({ ...rest, state: 'done', finishedAt: now, ownMs: ownScore(s.ownId, races), ownFirstMs: behindFirstOn(s.ownId, races) });
+  db.moveEuCkpool(); // as in settle()
 }
 
 /**
@@ -699,6 +700,7 @@ function stop({ use = false, run = null, noEmpty = false } = {}) {
     // when it ended, and the owner may have changed it since.
     if (s.state === 'running') restoreBefore(s);
     db.instance.prepare('DELETE FROM meta WHERE key = ?').run(META_KEY);
+    db.moveEuCkpool(); // as in settle()
     return added;
   }).immediate();
 }
