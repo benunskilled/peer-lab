@@ -33,6 +33,7 @@ function snapshot(peers, atMs) {
   for (const p of peers || []) {
     if (p.id == null) continue;
     byId.set(p.id, {
+      conntime: p.conntime ?? null,
       getblocktxn: sent(p, 'getblocktxn'),
       blocktxn: recv(p, 'blocktxn'),
       cmpctblock: recv(p, 'cmpctblock'),
@@ -50,6 +51,9 @@ function deltas(before, peers) {
   for (const p of peers || []) {
     if (p.id == null) continue;
     let base = before.byId.get(p.id);
+    // Core counts its ids from zero again after a restart: the same id with
+    // another start is another connection (review 22.12.2026).
+    if (base && base.conntime != null && p.conntime != null && base.conntime !== p.conntime) base = null;
     if (!base) {
       if (p.conntime == null || p.conntime * 1000 < before.atMs) continue;
       base = { getblocktxn: 0, blocktxn: 0, cmpctblock: 0, block: 0 };

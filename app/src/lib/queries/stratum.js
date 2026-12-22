@@ -107,8 +107,7 @@ function computeRanking(range, pools, bassin = null) {
          -- Its first job was coinbase-only on most blocks it answered (04.12.2026).
          SUM(CASE WHEN with_txs = 0 AND latency_ms IS NOT NULL THEN 1 ELSE 0 END) * 2
            > SUM(CASE WHEN with_txs IS NOT NULL AND latency_ms IS NOT NULL THEN 1 ELSE 0 END) AS emptyFirst
-       FROM (SELECT o.*, EXISTS (SELECT 1 FROM stratum_observation x
-                                  WHERE x.race_id = o.race_id AND x.pool_id <> o.pool_id) AS vs
+       FROM (SELECT o.*, COUNT(*) OVER (PARTITION BY o.race_id) > 1 AS vs
                FROM stratum_observation o
               WHERE 1 = 1 ${raceFilterSql})
        GROUP BY pool_id`,

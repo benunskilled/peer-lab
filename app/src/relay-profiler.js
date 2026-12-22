@@ -153,12 +153,14 @@ function firstPeerWasHb(peers, detectedAtMs) {
   return row && row.hbTo != null ? row.hbTo : null;
 }
 
-function recordRace({ blockHash, detectedAtMs, peers, height = null }) {
+function recordRace({ blockHash, detectedAtMs, peers, height = null, hb }) {
   const database = db.instance;
   // The first peer's ping and high-bandwidth state from the same peers the
   // credit is decided among: not one whose stamp was the block before's.
   const fresh = peers.filter((p) => !creditedBefore(p));
-  const firstHb = firstPeerWasHb(fresh, detectedAtMs);
+  // `hb`: read by the caller before a first attempt that may be repeated - by
+  // the next one a poll has stored Core's new choice (review 22.12.2026).
+  const firstHb = hb !== undefined ? hb : firstPeerWasHb(fresh, detectedAtMs);
 
   const insertRace = database.prepare(
     `INSERT OR IGNORE INTO relay_race (block_hash, block_height, detected_at, first_count, nearest_delta_ms, first_ping_ms, first_hb, peers_n)
@@ -584,6 +586,7 @@ async function takeStartSnapshot(atMs = Date.now()) {
   }
 }
 
+const PEERINFO_RETRY_MS = 1000;
 async function handleHashBlock({ blockHash, detectedAtMs, t0 }) {
   // Not while catching up: a full block template for every old block is load
   // on Core exactly when it is busiest, and measures nothing. The first block
@@ -613,7 +616,14 @@ async function handleHashBlock({ blockHash, detectedAtMs, t0 }) {
       return null;
     };
     [peers, chain, header] = await Promise.all([
-      rpc.getPeerInfo(),
+      // Asked once more when Core was too busy to answer: the block would be
+      // missing for good, and last_block still says who brought it a second
+      // later (review 22.12.2026).
+      rpc.getPeerInfo().catch(async (err) => {
+        logger.warn('getpeerinfo failed right after ZMQ hashblock - asking once more', { error: err.message });
+        await new Promise((r) => setTimeout(r, PEERINFO_RETRY_MS));
+        return rpc.getPeerInfo();
+      }),
       rpc.getBlockchainInfo().catch(quiet('getblockchaininfo')),
       rpc.getBlockHeader(blockHash).catch(quiet('getblockheader')),
     ]);
@@ -653,8 +663,9 @@ async function handleHashBlock({ blockHash, detectedAtMs, t0 }) {
 
   let raceId;
   try {
+    const hb = firstPeerWasHb(peers.filter((p) => !creditedBefore(p)), detectedAtMs);
     raceId = await recordWithRetry(
-      () => recordRace({ blockHash, detectedAtMs, peers, height: header && Number.isInteger(header.height) ? header.height : null }),
+      () => recordRace({ blockHash, detectedAtMs, peers, hb, height: header && Number.isInteger(header.height) ? header.height : null }),
       blockHash,
     );
   } catch (err) {

@@ -285,6 +285,25 @@ test('a deeply nested error in the reply to our login is passed on as short text
   assert.ok(got.error.length <= 200);
 });
 
+test('a pool that sends one job and drops us is dialled ever more rarely (review 22.12.2026)', async () => {
+  const net = require('net');
+  const job = JSON.stringify({ id: null, method: 'mining.notify', params: ['1', 'a'.repeat(64), '', '', [], '', '', '', true] });
+  const server = net.createServer((s) => { s.on('error', () => {}); s.end(`${job}\n`); });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const conn = new StratumPoolConnection({ host: '127.0.0.1', port: server.address().port, label: 'dropper' });
+  const drops = [];
+  conn.on('disconnect', (d) => { drops.push(d); setImmediate(() => { clearTimeout(conn._reconnectTimer); if (drops.length < 4) conn._connect(); }); });
+  try {
+    conn.start();
+    for (let i = 0; i < 100 && drops.length < 4; i++) await new Promise((r) => setTimeout(r, 20));
+    assert.deepEqual(drops.map((d) => d.jobs), [1, 1, 1, 1]);
+    assert.deepEqual(drops.map((d) => d.nextTryMs), [2000, 3000, 4500, 6750]);
+  } finally {
+    conn.stop();
+    server.close();
+  }
+});
+
 test('a connection closed for bringing no job waits longer each time, not dialled again at once', async () => {
   const net = require('net');
   const server = net.createServer(() => {}); // accepts, never answers

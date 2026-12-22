@@ -56,6 +56,10 @@ function addPool(label, host, port, isDefault = 0, enabled = 1) {
     .run(label, host, port, enabled, isDefault).lastInsertRowid);
 }
 
+// Other public pools, not on the list, so that a race before the run is as
+// full as one of its groups.
+const company = (n) => Array.from({ length: n }, (_, i) => addPool(`Other ${i}`, `other${i}.example.org`, 3333));
+
 let raceNo = 0;
 // One block at `at`: `ms(poolId)` gives each racing pool's time behind the
 // first, null for a miss, undefined for no row at all (not connected). Core
@@ -229,7 +233,8 @@ test('pools racing before the run with 10 blocks count as tested; a paused one a
   const a = addPool(list[1].name, list[1].host, list[1].port, 1);
   const twin = addPool(list[1].name, list[1].host.toUpperCase(), list[1].port, 1);
   const paused = addPool(list[2].name, list[2].host, list[2].port, 1, 0);
-  for (let k = 20; k >= 1; k -= 1) block(-k * 10 * MIN, (id) => (id === own ? 100 : id === a ? 10 : id === twin ? 20 : undefined));
+  const others = company(8);
+  for (let k = 20; k >= 1; k -= 1) block(-k * 10 * MIN, (id) => (id === own ? 100 : id === a ? 10 : id === twin ? 20 : others.includes(id) ? 50 : undefined));
   db.instance.prepare('INSERT INTO stratum_observation (race_id, pool_id, latency_ms) SELECT id, ?, 5 FROM stratum_race').run(paused);
   assert.doesNotThrow(() => auto.start(0, () => 0.5));
   const done = rows('done');
@@ -243,10 +248,24 @@ test('pools racing before the run with 10 blocks count as tested; a paused one a
   reset();
   const own2 = addPool('GoBrrr', 'gobrrr', 3333);
   const b = addPool(list[1].name, list[1].host, list[1].port, 1);
-  for (let k = 20; k >= 1; k -= 1) block(-k * 10 * MIN, (id) => (id === own2 ? 100 : id === b && k > 5 ? 10 : undefined));
+  const others2 = company(10);
+  for (let k = 20; k >= 1; k -= 1) block(-k * 10 * MIN, (id) => (id === own2 ? 100 : id === b && k > 5 ? 10 : others2.includes(id) ? 50 : undefined));
   auto.start(0, () => 0.5);
   assert.equal(rows('done').length, 0);
   assert.ok(rows('queued').concat(rows('probe')).some((r) => r.host === list[1].host));
+});
+
+test('a pool that raced alone or among a few before the run is tested in it (review 22.12.2026)', () => {
+  for (const [others, taken] of [[0, 0], [3, 0], [9, 1]]) {
+    reset();
+    const own = addPool('GoBrrr', 'gobrrr', 3333);
+    const a = addPool(list[1].name, list[1].host, list[1].port, 1);
+    const more = company(others);
+    for (let k = 12; k >= 1; k -= 1) block(-k * 10 * MIN, (id) => (id === own ? 900 : id === a ? 0 : more.includes(id) ? 50 : undefined));
+    auto.start(0, () => 0.5);
+    assert.equal(rows('done').length, taken, `${others} others`);
+    assert.equal(rows('queued').concat(rows('probe')).some((r) => r.host === list[1].host), !taken);
+  }
 });
 
 test('a run of solo or shared pools tests only those; many local pools leave fewer places', async () => {
@@ -708,7 +727,8 @@ test('pools tested before the run count as empty by their own blocks, and empty 
   const own = addPool('GoBrrr', 'gobrrr', 3333);
   // Five racing before, fastest of all and always empty first.
   const pre = [1, 2, 3, 4, 5].map((k) => addPool(list[k].name, list[k].host, list[k].port, 1));
-  for (let k = 12; k >= 1; k -= 1) block(-k * 10 * MIN, (id) => (id === own ? 100 : pre.includes(id) ? 0 : undefined));
+  const others = company(5);
+  for (let k = 12; k >= 1; k -= 1) block(-k * 10 * MIN, (id) => (id === own ? 100 : pre.includes(id) ? 0 : others.includes(id) ? 50 : undefined));
   db.instance.prepare('UPDATE stratum_observation SET with_txs = CASE WHEN pool_id = ? THEN 1 ELSE 0 END').run(own);
   auto.start(0, () => 0.5);
   assert.equal(rows('done').length, 5, 'the five count as tested');

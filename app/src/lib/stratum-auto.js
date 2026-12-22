@@ -57,6 +57,10 @@ const FINAL_POOLS = 15;
 // empty" then has its five from the final too, measured on the same blocks.
 const FINAL_CLEAN = 5;
 const FINAL_BLOCKS = SCREEN_BLOCKS;
+// Blocks from before the run count as its test only when about as many public
+// pools raced as in a group of the run: alone or among a few a pool is first
+// at 0 ms however slow it is, and took a place in the final (review 22.12.2026).
+const TAKEOVER_POOLS = 10;
 const EVEN_MS = 50;
 // A pool just switched in needs a moment to connect and get its first job;
 // a block inside that moment is not its chance yet. Three minutes: a connect
@@ -399,6 +403,8 @@ function plan(kind = 'all') {
     return r.enabled && e && ofKind(kind)(e);
   });
   const history = racing.length ? coreRaces({ last: HISTORY_RACES }) : [];
+  const ownIds = new Set(own.map((r) => r.id));
+  const fullGroup = (race) => [...race.ms.keys()].filter((id) => !ownIds.has(id)).length >= TAKEOVER_POOLS;
   const done = new Set();
   const tested = [];
   for (const r of racing) {
@@ -411,7 +417,7 @@ function plan(kind = 'all') {
     // pool here, not in the run - such a pool is tested in the run (R-2911-01,
     // review).
     const mine = history.slice(-SCREEN_BLOCKS);
-    if (mine.length < SCREEN_BLOCKS || !mine.every((race) => race.ms.has(r.id))) continue;
+    if (mine.length < SCREEN_BLOCKS || !mine.every((race) => race.ms.has(r.id) && fullGroup(race))) continue;
     done.add(k);
     tested.push({ row: r, entry: e, ...statsOn(r.id, mine), ...vsOwnOn(r.id, ownId, mine),
       firstMs: behindFirstOn(r.id, mine), firsts: firstsOn(r.id, mine), empty: emptyOn(r.id, mine) });
