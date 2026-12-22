@@ -1802,8 +1802,8 @@ details.card.panel summary::before { margin: 0 2px 0 1px; width: 6px; height: 6p
    hide when the run is done and turn into cards on a phone. */
 .auto-all { margin-top: 12px; }
 .auto-result > summary { cursor: pointer; }
-.auto-result > summary .auto-head { flex: 1 1 auto; min-width: 0; margin: 0; }
-.auto-result > summary::before { align-self: flex-start; margin-top: 7px; }
+#auto-card .auto-result > summary .auto-head { flex: 1 1 auto; min-width: 0; margin: 0; }
+#auto-card .auto-result > summary::before { align-self: flex-start; margin-top: 6px; }
 .auto-result[open] > summary .ar-best, .auto-result:not([open]) > summary .ar-when:not(:last-child) { display: none; }
 .auto-all summary { cursor: pointer; font-weight: 600; font-size: 13px; }
 .auto-rank-wrap { overflow-x: auto; margin-top: 6px; }
