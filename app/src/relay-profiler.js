@@ -622,7 +622,11 @@ async function handleHashBlock({ blockHash, detectedAtMs, t0 }) {
       rpc.getPeerInfo().catch(async (err) => {
         logger.warn('getpeerinfo failed right after ZMQ hashblock - asking once more', { error: err.message });
         await new Promise((r) => setTimeout(r, PEERINFO_RETRY_MS));
-        return rpc.getPeerInfo();
+        const late = await rpc.getPeerInfo();
+        // The next block came meanwhile: a backlog, and Core's stamps are
+        // that block's by now.
+        if (lastHashblockAt !== detectedAtMs) throw err;
+        return late;
       }),
       rpc.getBlockchainInfo().catch(quiet('getblockchaininfo')),
       rpc.getBlockHeader(blockHash).catch(quiet('getblockheader')),

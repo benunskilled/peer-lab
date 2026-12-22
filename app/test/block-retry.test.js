@@ -84,3 +84,12 @@ test('after a Core restart the same peer id is another connection', () => {
   assert.equal(r.kind, 'asked');
   assert.equal(r.missingBytes, 200_000 - reconstruction.HEADER_BYTES);
 });
+
+test('the next block came while the first was asked for again: a backlog, not counted', async () => {
+  let calls = 0;
+  rpc.getPeerInfo = async () => { calls += 1; if (calls === 1) throw new Error('Work queue depth exceeded'); return [peerAt(block(4).detectedAtMs)]; };
+  const first = relay.handleHashBlock(block(4));
+  await new Promise((r) => setTimeout(r, 200));
+  await Promise.all([first, relay.handleHashBlock({ ...block(5), detectedAtMs: block(4).detectedAtMs + 200 })]);
+  assert.equal(race(4), undefined);
+});
