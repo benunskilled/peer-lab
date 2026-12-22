@@ -359,13 +359,11 @@ async function pollOnce() {
   } catch (err) {
     logger.debug('sync count failed', { error: err.message });
   }
-  // Counted in memory, written every few minutes (tx-supply.js); test build only.
-  if (TX_SUPPLY) {
-    try {
-      txSupply.note(peers, atMs);
-    } catch (err) {
-      logger.debug('tx supply count failed', { error: err.message });
-    }
+  // Counted in memory, written every few minutes (tx-supply.js).
+  try {
+    txSupply.note(peers, atMs);
+  } catch (err) {
+    logger.debug('tx supply count failed', { error: err.message });
   }
   logger.debug('poll complete', { peers: peers.length });
   return true;
@@ -467,12 +465,7 @@ function flushTraffic() {
 }
 
 const TX_SUPPLY_FLUSH_MS = 5 * 60 * 1000;
-// A measurement for the test build only (09.12.2026): counted and written
-// only with TX_SUPPLY=1, which the test store sets; the released app leaves
-// the columns empty.
-const TX_SUPPLY = process.env.TX_SUPPLY === '1';
 function flushTxSupply() {
-  if (!TX_SUPPLY) return;
   try {
     txSupply.flush();
   } catch (err) {
@@ -490,7 +483,7 @@ async function main() {
     },
   });
   setInterval(flushTraffic, config.trafficFlushMs).unref?.();
-  if (TX_SUPPLY) setInterval(flushTxSupply, TX_SUPPLY_FLUSH_MS).unref?.();
+  setInterval(flushTxSupply, TX_SUPPLY_FLUSH_MS).unref?.();
 
   // A small page cache, as for stratum-race (R-0612-02): the poll reads and
   // writes the few hundred open sessions, and the daily prunes walk each range
