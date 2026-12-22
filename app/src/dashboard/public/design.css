@@ -78,6 +78,8 @@ main { gap: 14px; }
 }
 .hero-card .stat .n { font-size: 24px; font-weight: 650; letter-spacing: -.02em; }
 .hero-card .stat .l { display: flex; align-items: center; gap: 6px; }
+/* "Outbound" ran into the next tile's line on the narrowest phones. */
+@media (max-width: 340px) { .hero-card .stat .l { font-size: 10px; letter-spacing: 0; gap: 4px; } }
 .hero-card .stat:is(.s-inbound, .s-outbound, .s-manual) .l::before {
   content: ""; flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--dot);
 }

@@ -1007,6 +1007,7 @@ module.exports = {
   resetPeerData,
   resetPoolHistory,
   endOldRun,
+  moveEuCkpool,
   guardDeleteTrigger,
   PEER_DATA_TABLES,
   rebuildRelayStats,

@@ -17,7 +17,8 @@
  * Read are the last 16 KB, at most every five minutes and only while the
  * dashboard asks for a race with Bassin in it. Of the log only those two kinds
  * of line are looked at and nothing of it is kept: it also names the workers.
- * Not reachable, or no block in it yet: unknown, and the switch decides.
+ * Not reachable, or no block seen yet: unknown, and the switch decides. A
+ * tail without a block (a long gap between two) keeps what was known.
  */
 
 const URL_ = 'http://bassin_ui_1:8080/ckpool.log';
@@ -34,7 +35,9 @@ let fetchImpl = (...a) => fetch(...a);
 // for the same block came before it. The IPC line has the hash in the other
 // byte order (c406…0000 for 0000…06c4). No block line: null.
 const reversed = (hex) => hex.match(/../g).reverse().join('');
-function parse(text) {
+// `cut`: the text begins in the middle of the log, so an IPC line may be missing
+// only because it was cut off.
+function parse(text, cut = false) {
   const lines = String(text || '').split('\n');
   for (let i = lines.length - 1; i >= 0; i -= 1) {
     const m = /Block hash changed to ([0-9a-f]{64})/.exec(lines[i]);
@@ -43,7 +46,7 @@ function parse(text) {
     for (let j = i - 1; j >= 0 && j >= i - 20; j -= 1) {
       if (lines[j].includes(`IPC block hash ${ipcHash}`)) return 'ipc';
     }
-    return 'zmq';
+    return cut && i < 20 ? null : 'zmq';
   }
   return null;
 }
@@ -56,7 +59,7 @@ async function read() {
     if (!res.ok) { seen = null; return; }
     const text = await res.text();
     // A server that ignores Range sends the whole log: only its end counts.
-    seen = parse(text.length > TAIL_BYTES * 2 ? text.slice(-TAIL_BYTES) : text);
+    seen = parse(text.length > TAIL_BYTES * 2 ? text.slice(-TAIL_BYTES) : text, text.length >= TAIL_BYTES) || seen;
   } catch {
     seen = null;
   } finally {

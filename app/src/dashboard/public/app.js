@@ -1485,12 +1485,13 @@ function applyStratumEnabled(enabled) {
 }
 
 let poolsSeq = 0;
+// During a test the switch is hidden: it changed only the average, next to
+// numbers from the test's own blocks (22.12.2026).
+const poolsRange = (auto) => (auto?.state === 'running' ? '10' : document.querySelector('#stratum-range button.on')?.dataset.range || '10');
 async function refreshPools({ strict = false } = {}) {
   // Nothing to ask for while it is off, and nowhere to put the answer.
   if (document.getElementById('stratum-body')?.hidden) return;
-  // During a test the switch is hidden: it changed only the average, next to
-  // numbers from the test's own blocks (22.12.2026).
-  const range = autoStatus?.state === 'running' ? '10' : document.querySelector('#stratum-range button.on')?.dataset.range || '10';
+  const range = poolsRange(autoStatus);
   // First, and on its own: the quick-fill buttons need the templates even if
   // the pool list below fails to load. Not on every poll: which pool apps are
   // installed changes only by hand, and the server looks only every five
@@ -1506,13 +1507,19 @@ async function refreshPools({ strict = false } = {}) {
   // used to clear it over an old test or advice.
   let partFailed = null;
   const keep = (old) => (err) => { partFailed = partFailed || err; return old; };
-  const [pools, auto, advice] = await Promise.all([
+  let [pools, auto, advice] = await Promise.all([
     api(`/api/pools?range=${encodeURIComponent(range)}`),
     // Without it the table is still the table: the run's card just stays as it was.
     api('/api/pools/auto').catch(keep(autoStatus)),
     api('/api/pools/fee-advice').catch(keep(null)),
   ]);
   if (seq !== poolsSeq) return;
+  // A test began or ended since the last answer: the table's numbers are for
+  // the other range, under a switch that says something else (review).
+  if (poolsRange(auto) !== range) {
+    pools = await api(`/api/pools?range=${encodeURIComponent(poolsRange(auto))}`);
+    if (seq !== poolsSeq) return;
+  }
   // Before the card: a finished test shows the own pool's advice in it.
   if (advice) feeAdviceList = advice;
   renderAuto(auto);
@@ -2257,7 +2264,8 @@ async function setAuto(on, use = false) {
     const added = r && r.added;
     const usedText = !added ? 'No pool was added: none had enough answers, or the race is full.'
       : added === 1 ? 'The fastest races from now on.' : `The ${added} fastest race from now on.`;
-    showToast(on ? 'Testing the pools. The first ones connect within half a minute.' : use ? usedText : 'Stopped. Your pools from before the test are back.', 'success');
+    // It ended by itself before the tap: nothing was stopped, its result shows.
+    if (!r || r.stopped !== false) showToast(on ? 'Testing the pools. The first ones connect within half a minute.' : use ? usedText : 'Stopped. Your pools from before the test are back.', 'success');
   } catch (err) {
     showToast(`Could not change Find your fastest pool: ${err.message}`, 'error');
   } finally {
@@ -2267,6 +2275,33 @@ async function setAuto(on, use = false) {
     const s = await api('/api/pools/auto').catch(() => null);
     if (s) { box.checked = s.state === 'running'; renderAuto(s); }
     refreshPools();
+  }
+}
+
+async function setRace(box) {
+  const enabled = box.checked;
+  box.disabled = true;
+  try {
+    const result = await api('/api/stratum/toggle', { method: 'POST', body: JSON.stringify({ enabled }) });
+    // What the server stored: the box keeps focus after a click, so the
+    // status poll (applyStratumEnabled) would leave it as it is.
+    if (box.isConnected) box.checked = Boolean(result.enabled);
+    // Switched on: the pool apps are looked for at once, then soon again.
+    if (result.enabled) { localPoolsAtMs = 0; localPoolsEmpty = 0; }
+    const body = document.getElementById('stratum-body');
+    foldInPlace({ anchor: box, box: body.closest('section') || body, open: Boolean(result.enabled), set: (on) => applyStratumEnabled(on) });
+    showToast(
+      result.enabled
+        ? 'Stratum Race turned on. Pool connections open within half a minute.'
+        : 'Stratum Race turned off. Pool connections close within half a minute.',
+      'success',
+    );
+    if (result.enabled) refreshPools();
+  } catch (err) {
+    if (box.isConnected) box.checked = !enabled;
+    showToast(`Could not change Stratum Race: ${err.message}`, 'error');
+  } finally {
+    box.disabled = false;
   }
 }
 
@@ -2286,12 +2321,25 @@ document.getElementById('auto-toggle').addEventListener('change', (e) => {
     // day of testing away (22.12.2026). It still runs, so the switch stays on;
     // a second tap closes the question.
     e.target.checked = true;
-    const ask = document.getElementById('auto-stop-ask');
-    ask.hidden = !ask.hidden;
-    if (!ask.hidden) ask.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    askStop(false);
   }
 });
-document.getElementById('auto-stop-yes').addEventListener('click', () => setAuto(false));
+// The race's own switch ends a running test too, so it asks the same
+// (review 22.12.2026); "Stop test" then does what that switch was tapped for.
+let stopRaceToo = false;
+function askStop(race) {
+  const ask = document.getElementById('auto-stop-ask');
+  ask.hidden = !ask.hidden && stopRaceToo === race;
+  stopRaceToo = race;
+  if (!ask.hidden) ask.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+}
+document.getElementById('auto-stop-yes').addEventListener('click', () => {
+  if (!stopRaceToo) { setAuto(false); return; }
+  document.getElementById('auto-stop-ask').hidden = true;
+  const box = document.getElementById('stratum-toggle');
+  box.checked = false;
+  setRace(box);
+});
 document.getElementById('auto-stop-no').addEventListener('click', () => { document.getElementById('auto-stop-ask').hidden = true; });
 document.getElementById('auto-yes').addEventListener('click', () => setAuto(true));
 document.getElementById('auto-no').addEventListener('click', cancelAsk);
@@ -3246,31 +3294,12 @@ document.body.addEventListener('change', async (e) => {
   // Each switch takes no second click while its answer is out: two POSTs
   // finishing in the wrong order left the box and the server apart.
   if (e.target.id === 'stratum-toggle') {
-    const box = e.target;
-    const enabled = box.checked;
-    box.disabled = true;
-    try {
-      const result = await api('/api/stratum/toggle', { method: 'POST', body: JSON.stringify({ enabled }) });
-      // What the server stored: the box keeps focus after a click, so the
-      // status poll (applyStratumEnabled) would leave it as it is.
-      if (box.isConnected) box.checked = Boolean(result.enabled);
-      // Switched on: the pool apps are looked for at once, then soon again.
-      if (result.enabled) { localPoolsAtMs = 0; localPoolsEmpty = 0; }
-      const body = document.getElementById('stratum-body');
-      foldInPlace({ anchor: e.target, box: body.closest('section') || body, open: Boolean(result.enabled), set: (on) => applyStratumEnabled(on) });
-      showToast(
-        result.enabled
-          ? 'Stratum Race turned on. Pool connections open within half a minute.'
-          : 'Stratum Race turned off. Pool connections close within half a minute.',
-        'success',
-      );
-      if (result.enabled) refreshPools();
-    } catch (err) {
-      if (box.isConnected) box.checked = !enabled;
-      showToast(`Could not change Stratum Race: ${err.message}`, 'error');
-    } finally {
-      box.disabled = false;
+    if (!e.target.checked && autoStatus?.state === 'running') {
+      e.target.checked = true;
+      askStop(true);
+      return;
     }
+    await setRace(e.target);
     return;
   }
 

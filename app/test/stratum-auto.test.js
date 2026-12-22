@@ -830,6 +830,27 @@ test('a finished run of 1.5 or older: its choice is given back once, then it is 
   assert.deepEqual(ids(), [own], 'neither a second start nor closing undoes the edit');
 });
 
+test('"Stop test" after the run ended by itself keeps its result (review 22.12.2026)', async () => {
+  reset();
+  const own = addPool('GoBrrr', 'gobrrr', 3333);
+  db.instance.prepare("INSERT INTO meta (key, value) VALUES ('stratum_auto', ?)").run(JSON.stringify({ state: 'done', startedAt: 5, finishedAt: 6, ownId: own, kind: 'all', places: 2 }));
+  const late = await api('/api/pools/auto', { on: false, use: false });
+  assert.equal(late.status, 200);
+  assert.equal(late.body.stopped, false);
+  assert.equal(auto.readState().state, 'done');
+  auto.start(Date.now(), () => 0.5);
+  assert.equal((await api('/api/pools/auto', { on: false, use: false })).body.state, 'off', 'a running one is stopped');
+});
+
+test('settle(): a choice given back does not bring the retired EU CKPool back (review 22.12.2026)', () => {
+  reset();
+  const eu = addPool('CKPool Solo EU', 'eusolo.ckpool.org', 3333, 0, 0);
+  db.instance.prepare("INSERT INTO meta (key, value) VALUES ('stratum_auto', ?)").run(JSON.stringify({ state: 'done', startedAt: 0, finishedAt: 1, ownId: null, kind: 'all', places: 2,
+    before: [{ id: eu, chosen: 1, enabled: 1 }] }));
+  auto.settle();
+  assert.deepEqual(racing().map((p) => p.host), ['frsolo.ckpool.org']);
+});
+
 test('R-0912-01: "Use the top 5" with none that qualifies keeps the choice', () => {
   reset();
   const own = addPool('GoBrrr', 'gobrrr', 3333);

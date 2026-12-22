@@ -44,6 +44,25 @@ test('reads only the tail, and an error or a refusal leaves it unknown', async (
   assert.equal(bassinLog.current(), null);
 });
 
+test('a tail without a block, or cut between the two lines, keeps what was known (review 22.12.2026)', async () => {
+  const serve = async (text) => { bassinLog._setFetchForTest(async () => ({ ok: true, text: async () => text })); await bassinLog._readForTest(); };
+  const quiet = '[2026-12-20 10:30:00.001] Pool:{"runtime": 60}\n'.repeat(400).slice(-16384);
+  const cut = (ZMQ + '\n' + quiet).slice(0, 16384);
+  await serve(cut);
+  assert.equal(bassinLog.current(), null, 'nothing known yet: the switch decides');
+  let text = IPC;
+  bassinLog._setFetchForTest(async () => ({ ok: true, text: async () => text }));
+  for (const next of [IPC, quiet, cut]) {
+    text = next;
+    await bassinLog._readForTest();
+    assert.equal(bassinLog.current(), 'ipc');
+  }
+  // Twenty whole lines before it and no IPC line among them: it is ZMQ.
+  text = ('[x] Pool:{}\n'.repeat(1500) + ZMQ).slice(-16384);
+  await bassinLog._readForTest();
+  assert.equal(bassinLog.current(), 'zmq');
+});
+
 test('asks at most every five minutes', async () => {
   let n = 0;
   bassinLog._setFetchForTest(async () => { n += 1; return { ok: true, text: async () => ZMQ }; });

@@ -1241,6 +1241,10 @@ const routes = {
     let added = null;
     try {
       if (!on) {
+        // "Stop test" that comes after the run ended by itself: a day's result
+        // would be deleted (review 22.12.2026).
+        const { state } = stratumAuto.readState();
+        if (use !== true && state !== 'running') return sendJson(res, 200, { ok: true, state, stopped: false });
         // "Use the top 5": the five fastest of a finished run join the race - from
         // a page left open on an earlier run it would end a newer one instead.
         added = stratumAuto.stop({ use: use === true, run: Number.isFinite(run) ? run : null, noEmpty: noEmpty === true });

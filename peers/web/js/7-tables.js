@@ -632,11 +632,15 @@
       const grow = spare > kind ? (t.parentElement.clientWidth) / total : 1;
       let used = 0;
       const cells = [...t.tHead.rows[0].cells];
+      // The last one on screen: the rounding given to a hidden column was
+      // spread over the others, but not while a peer was open - its columns
+      // stood 1-3px off the other tables' (22.12.2026).
+      const last = cells.findLastIndex((th) => widths.get(colKey(th)) > 0);
       cells.forEach((th, i) => {
         const k = colKey(th);
         const base = k === "k-kind" ? (spare > kind ? kind : Math.max(KIND_MIN, spare)) : Math.ceil(widths.get(k));
-        // The last column takes the rounding, so the row ends at the card's edge.
-        const w = i === cells.length - 1 && grow > 1 ? t.parentElement.clientWidth - used : Math.floor(base * grow);
+        // It takes the rounding, so the row ends at the card's edge.
+        const w = i === last && grow > 1 ? t.parentElement.clientWidth - used : Math.floor(base * grow);
         used += w;
         th.style.width = w + "px";
       });

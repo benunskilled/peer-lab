@@ -648,6 +648,9 @@ function settle() {
     restoreBefore({ before });
     writeState(rest);
   }).immediate();
+  // The choice given back may name the retired EU CKPool, moved when the
+  // database was opened (review 22.12.2026).
+  db.moveEuCkpool();
 }
 
 /**
