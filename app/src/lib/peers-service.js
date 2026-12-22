@@ -176,12 +176,14 @@ function peerKinds() {
     kinds = new Map();
     return kinds;
   }
-  if (!kindsInFlight && Date.now() - kindsAtMs >= KINDS_EVERY_MS) {
+  // A clock set back makes the age negative: old, not new (review 22.12.2026).
+  const old = (atMs, ms) => Date.now() < atMs || Date.now() - atMs >= ms;
+  if (!kindsInFlight && old(kindsAtMs, KINDS_EVERY_MS)) {
     kindsInFlight = true;
     kindsAtMs = Date.now();
     fetchKinds().then((body) => {
       if (body) { kinds = kindsOf(body); kindsOkAtMs = Date.now(); }
-      else if (Date.now() - kindsOkAtMs > KINDS_STALE_MS) kinds = new Map();
+      else if (old(kindsOkAtMs, KINDS_STALE_MS)) kinds = new Map();
     }).finally(() => { kindsInFlight = false; });
   }
   return kinds;

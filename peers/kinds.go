@@ -139,7 +139,7 @@ var bracketed = regexp.MustCompile(`\([^)]*\)`)
 
 // The kinds that read only the agent outside the brackets. The dashboard's
 // test reads this list, so both services agree on it.
-var readsBareName = map[string]bool{"Research scanner": true, "Crawler": true, "Indexer": true, "Wallet": true, "Lightning wallet": true, "Other light client": true}
+var readsBareName = map[string]bool{"Research scanner": true, "Crawler": true, "Indexer": true, "Wallet": true, "Lightning wallet": true, "Other light client": true, "Other chain": true}
 
 // emptyName is a user agent with nothing in it but slashes, or a version
 // without a name before it: "//" came 523 times in three days from two

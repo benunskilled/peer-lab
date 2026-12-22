@@ -541,7 +541,7 @@ func convertAt(raw []rawPeer, now time.Time) []Peer {
 					return ""
 				},
 				func() string {
-					return quietCoreAbout(r.Subver, r.RelayTxes, r.BytesRecvPerMsg, r.BytesSentPerMsg, r.ConnTime, now)
+					return quietCoreAbout(r.Inbound, r.Subver, r.RelayTxes, r.BytesRecvPerMsg, r.BytesSentPerMsg, r.ConnTime, now)
 				},
 			} {
 				if why := check(); why != "" {

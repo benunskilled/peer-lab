@@ -292,6 +292,11 @@ async function adoptExternalManualPeers() {
     if (pending[keyOf(addednode)]) {
       try {
         await rpc.addNode(addednode, 'remove');
+        // Its session too: left up, it keeps the slot Core would dial the
+        // next peer with (review 22.12.2026).
+        await dropManualSessions(addednode).catch((err) => {
+          logger.warn('could not drop the session of a removed peer', { address: addednode, error: err.message });
+        });
         delete pending[keyOf(addednode)];
         done.push(keyOf(addednode));
         pendingChanged = true;
@@ -573,6 +578,10 @@ async function addTrustedPeer(address, label, options = {}) {
     // point nothing of ours has moved.
     if (!/already added/i.test(err.message || '') || neverDisconnect) {
       logger.warn('addnode refused, nothing changed', { address, error: err.message });
+      // No answer is not a no: a busy Core still runs the call later, and the
+      // next sync adopted that entry as somebody else's, padlocked (review
+      // 22.12.2026). Noted, so the sync takes it out again.
+      if (unanswered(err)) notePending(address);
       return { ok: false, count: countTrusted(), max: config.maxManualPeers, error: err.message };
     }
     logger.debug('addnode call while trusting peer', { address, error: err.message });
@@ -623,6 +632,7 @@ async function addTrustedPeer(address, label, options = {}) {
          kept = CASE WHEN excluded.kept = 1 THEN 1 ELSE trusted_peer.kept END`,
       )
       .run(address, label || null, kept ? 1 : 0, Date.now());
+    clearPending(keyOf(address)); // wanted again
     return true;
   }).immediate();
 
@@ -633,6 +643,7 @@ async function addTrustedPeer(address, label, options = {}) {
       try {
         await rpc.addNode(address, 'remove');
       } catch (err) {
+        if (!notAdded(err)) notePending(address);
         logger.debug('addnode remove after losing the last slot', { address, error: err.message });
       }
     }
@@ -759,6 +770,20 @@ function clearPending(key) {
   savePendingRemovals(pending);
 }
 
+// A "remove this from Core" mark for an address no row stands for.
+function notePending(address) {
+  db.instance.transaction(() => {
+    if (db.instance.prepare(`SELECT 1 FROM trusted_peer WHERE address = ?`).get(trustedSpelling(address))) return;
+    const pending = pendingRemovals();
+    pending[keyOf(address)] = Date.now();
+    savePendingRemovals(pending);
+  }).immediate();
+}
+
+// Core's own errors carry their code (rpc.js); without one, and unless nobody
+// was listening, the call may still have been taken.
+const unanswered = (err) => !/\(code -?\d+\)/.test((err && err.message) || '') && (err && err.code) !== 'ECONNREFUSED';
+
 const notAdded = (err) => /not been added|not added/i.test((err && err.message) || '');
 
 /**
@@ -792,7 +817,17 @@ async function removeTrustedPeer(address0, { disconnect = true } = {}) {
     await rpc.addNode(address, 'remove');
     clearPending(keyOf(address));
   } catch (err) {
-    if (notAdded(err)) clearPending(keyOf(address));
+    if (notAdded(err)) {
+      // Core may hold it in another spelling (bitcoin.conf without the port):
+      // left there, the next sync brought it back, padlocked.
+      try {
+        const other = (await rpc.getAddedNodeInfo()).find((n) => keyOf(n.addednode) === keyOf(address));
+        if (other) await rpc.addNode(other.addednode, 'remove');
+        clearPending(keyOf(address));
+      } catch (e) {
+        logger.debug('could not look for another spelling, the next sync does', { address, error: e.message });
+      }
+    }
     // "Node has not been added" is the end state we wanted. Anything else
     // means Core may still hold the entry: remember it, so the sync removes
     // it again instead of adopting it back.
@@ -812,13 +847,15 @@ async function removeTrustedPeer(address0, { disconnect = true } = {}) {
   // here - the manual session only, by Core's peer id. disconnectnode by
   // address drops whatever connection carries that name, and Core may have
   // dialled the same address on its own meanwhile.
-  let peers = [];
   try {
-    peers = await rpc.getPeerInfo();
+    await dropManualSessions(address);
   } catch (err) {
     logger.warn('could not ask Core which session to drop; the manual one stays until it ends', { address, error: err.message });
-    return;
   }
+}
+
+async function dropManualSessions(address) {
+  const peers = await rpc.getPeerInfo();
   for (const peer of peers.filter((p) => p.connection_type === 'manual' && keyOf(p.addr) === keyOf(address))) {
     try {
       await rpc.disconnectNode(peer.id);

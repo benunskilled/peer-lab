@@ -261,7 +261,7 @@
       "kind": "Other chain",
       "pattern": "^/Ladybug:",
       "flags": "i",
-      "reads": "whole",
+      "reads": "bare",
       "relays": false
     },
     {
@@ -408,14 +408,14 @@
       "kind": "Other chain",
       "pattern": "^/Aurum:",
       "flags": "i",
-      "reads": "whole",
+      "reads": "bare",
       "relays": false
     },
     {
       "kind": "Other chain",
       "pattern": "^/Floptoshi:",
       "flags": "i",
-      "reads": "whole",
+      "reads": "bare",
       "relays": false
     },
     {
@@ -450,7 +450,7 @@
       "kind": "Other chain",
       "pattern": "^/dexcash-nodes:",
       "flags": "i",
-      "reads": "whole",
+      "reads": "bare",
       "relays": false
     },
     {
@@ -604,14 +604,14 @@
       "kind": "Other chain",
       "pattern": "^/Bitcoin Interest:",
       "flags": "i",
-      "reads": "whole",
+      "reads": "bare",
       "relays": false
     },
     {
       "kind": "Other chain",
       "pattern": "^/Bitcoin Clashic",
       "flags": "i",
-      "reads": "whole",
+      "reads": "bare",
       "relays": false
     },
     {
@@ -632,49 +632,49 @@
       "kind": "Other chain",
       "pattern": "Bitcoin ABC",
       "flags": "i",
-      "reads": "whole",
+      "reads": "bare",
       "relays": false
     },
     {
       "kind": "Other chain",
       "pattern": "BUCash",
       "flags": "i",
-      "reads": "whole",
+      "reads": "bare",
       "relays": false
     },
     {
       "kind": "Other chain",
       "pattern": "Bitcoin SV",
       "flags": "i",
-      "reads": "whole",
+      "reads": "bare",
       "relays": false
     },
     {
       "kind": "Other chain",
       "pattern": "BCH ?Unlimited",
       "flags": "i",
-      "reads": "whole",
+      "reads": "bare",
       "relays": false
     },
     {
       "kind": "Other chain",
       "pattern": "Bitcoin XT",
       "flags": "i",
-      "reads": "whole",
+      "reads": "bare",
       "relays": false
     },
     {
       "kind": "Other chain",
       "pattern": "OracleKnots:",
       "flags": "i",
-      "reads": "whole",
+      "reads": "bare",
       "relays": false
     },
     {
       "kind": "Other chain",
       "pattern": "UASF-BIP110:",
       "flags": "i",
-      "reads": "whole",
+      "reads": "bare",
       "relays": false
     },
     {
@@ -688,28 +688,28 @@
       "kind": "Other chain",
       "pattern": "SuperBitcoin",
       "flags": "i",
-      "reads": "whole",
+      "reads": "bare",
       "relays": false
     },
     {
       "kind": "Other chain",
       "pattern": "iriumd",
       "flags": "i",
-      "reads": "whole",
+      "reads": "bare",
       "relays": false
     },
     {
       "kind": "Other chain",
       "pattern": "^/?vds[_ ]",
       "flags": "i",
-      "reads": "whole",
+      "reads": "bare",
       "relays": false
     },
     {
       "kind": "Other chain",
       "pattern": "/Purity:",
       "flags": "i",
-      "reads": "whole",
+      "reads": "bare",
       "relays": false
     },
     {

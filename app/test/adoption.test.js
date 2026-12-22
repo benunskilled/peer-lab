@@ -358,3 +358,86 @@ test('an outside removal Core could not confirm is not handed back, this sync or
   assert.deepEqual(added, [], 'nor one sync later');
   assert.equal(db.instance.prepare(`SELECT COUNT(*) AS n FROM trusted_peer WHERE address = '198.51.100.71:8333'`).get().n, 0);
 });
+
+// Review of 22.12.2026.
+const { addTrustedPeer } = require('../src/lib/peer-sync');
+const marks = () => {
+  const row = db.instance.prepare("SELECT value FROM meta WHERE key = 'pending_addnode_removal'").get();
+  return row ? Object.keys(JSON.parse(row.value)) : [];
+};
+const noMarks = () => db.instance.exec("DELETE FROM meta WHERE key IN ('pending_addnode_removal', 'recently_removed_peers')");
+
+test('an addnode Core took without answering is taken out again, not adopted padlocked', async () => {
+  noMarks();
+  const address = '198.51.100.60:8333';
+  const core = new Set();
+  let busy = true;
+  mock.method(rpc, 'getPeerInfo', async () => []);
+  mock.method(rpc, 'getAddedNodeInfo', async () => [...core].map((addednode) => ({ addednode })));
+  mock.method(rpc, 'addNode', async (a, c) => {
+    if (c === 'add') core.add(a); else core.delete(a);
+    if (busy) throw new Error('RPC addnode: timed out after 10000ms');
+  });
+  assert.equal((await addTrustedPeer(address, null, { neverDisconnect: true })).ok, false);
+  assert.ok(core.has(address), 'Core has it all the same');
+  busy = false;
+  assert.equal((await adoptExternalManualPeers()).adopted, 0);
+  assert.deepEqual(rows(), []);
+  assert.equal(core.size, 0);
+  // Wanted after all: the add takes the mark away with it.
+  busy = true;
+  await addTrustedPeer(address, null, { neverDisconnect: true });
+  assert.deepEqual(marks(), [address]);
+  core.clear();
+  busy = false;
+  assert.equal((await addTrustedPeer(address, null, { neverDisconnect: true })).ok, true);
+  assert.deepEqual(marks(), []);
+});
+
+test('an addnode Core refused leaves no mark', async () => {
+  noMarks();
+  mock.method(rpc, 'getPeerInfo', async () => []);
+  mock.method(rpc, 'addNode', async () => { throw new Error('RPC addnode failed: Error: Node already added (code -23)'); });
+  assert.equal((await addTrustedPeer('198.51.100.61:8333', null, { neverDisconnect: true })).ok, false);
+  assert.deepEqual(marks(), []);
+});
+
+test('a removal finished by the sync drops the session too', async () => {
+  noMarks();
+  const address = '198.51.100.62:8333';
+  db.instance.prepare('INSERT INTO trusted_peer (address, label, kept, created_at) VALUES (?, NULL, 0, 1)').run(address);
+  let away = true;
+  const dropped = [];
+  const answer = (v) => async () => { if (away) throw new Error('RPC: timed out after 10000ms'); return v; };
+  mock.method(rpc, 'addNode', answer(null));
+  mock.method(rpc, 'getAddedNodeInfo', answer([{ addednode: address }]));
+  mock.method(rpc, 'getPeerInfo', answer([
+    { id: 5, addr: address, connection_type: 'manual' }, { id: 6, addr: address, connection_type: 'outbound-full-relay' },
+  ]));
+  mock.method(rpc, 'disconnectNode', async (id) => { dropped.push(id); });
+  await removeTrustedPeer(address);
+  away = false;
+  await adoptExternalManualPeers();
+  assert.deepEqual(dropped, [5], 'the manual session, not the one Core opened itself');
+  assert.deepEqual(marks(), []);
+});
+
+test('a removal finds the entry Core holds in another spelling', async () => {
+  noMarks();
+  const core = new Set(['198.51.100.63']);
+  db.instance.prepare("INSERT INTO trusted_peer (address, label, kept, created_at) VALUES ('198.51.100.63:8333', NULL, 0, 1)").run();
+  mock.method(rpc, 'getPeerInfo', async () => []);
+  mock.method(rpc, 'getAddedNodeInfo', async () => [...core].map((addednode) => ({ addednode })));
+  mock.method(rpc, 'addNode', async (a, c) => {
+    if (c === 'remove' && !core.delete(a)) throw new Error('RPC addnode failed: Error: Node could not be removed. It has not been added previously. (code -24)');
+  });
+  await removeTrustedPeer('198.51.100.63:8333');
+  assert.equal(core.size, 0);
+  assert.deepEqual(marks(), []);
+});
+
+test('IPv4 written as IPv6 is the same peer', () => {
+  const { addressKey } = require('../src/lib/address');
+  assert.equal(addressKey('[::ffff:198.51.100.7]:8333'), addressKey('198.51.100.7'));
+  assert.notEqual(addressKey('[2001:db8::c633:6407]:8333'), addressKey('198.51.100.7'));
+});

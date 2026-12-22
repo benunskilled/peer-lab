@@ -250,10 +250,14 @@ func quietAfterHandshake(recv map[string]int64, connTime int64, now time.Time) b
 // service Core always offers, a protocol it cannot speak). Observed, 21. to
 // 26.10.2026 and in two older sets: of 4,500 sessions of Core and Knots of ten
 // minutes or more, none stayed quiet.
-func quietCoreAbout(subver string, relayTxes *bool, recv, sent map[string]int64, connTime int64, now time.Time) string {
+//
+// Only a peer that dialled us: Core asks for addresses only on connections it
+// opened itself, so a Core node we dialled that is still reindexing has asked
+// for nothing either, and was called Disguised (review 22.12.2026).
+func quietCoreAbout(inbound bool, subver string, relayTxes *bool, recv, sent map[string]int64, connTime int64, now time.Time) string {
 	// Something must have been offered to it: on a node that relays nothing (blocksonly)
 	// even a real Core has nothing to ask about.
-	if !claimedCore.MatchString(subver) || !wantsTx(relayTxes) ||
+	if !inbound || !claimedCore.MatchString(subver) || !wantsTx(relayTxes) ||
 		(sent["inv"] == 0 && sent["tx"] == 0) || !quietAfterHandshake(recv, connTime, now) {
 		return ""
 	}
@@ -315,7 +319,7 @@ func disguiseEvidence(r rawPeer, kind, walletAbout string, anyWtxid bool, now ti
 	if givesOwnAddress(r) {
 		out = append(out, ownAddressAbout)
 	}
-	return append(out, quietCoreAbout(r.Subver, r.RelayTxes, r.BytesRecvPerMsg, r.BytesSentPerMsg, r.ConnTime, now))
+	return append(out, quietCoreAbout(r.Inbound, r.Subver, r.RelayTxes, r.BytesRecvPerMsg, r.BytesSentPerMsg, r.ConnTime, now))
 }
 
 // A peer's version message says at which address it reached us. 0xB10C saw

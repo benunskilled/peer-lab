@@ -284,9 +284,15 @@ async function pass({ quick = false } = {}) {
     writeStatus({ at: Date.now(), nextAt: nextCheckAt(fill.trials().length > 0, Date.now()), state: 'offline' });
     return { ...idle, enabled: true };
   }
+  // Not one connection Core opened itself: the internet is away, not the
+  // peers. After 90 minutes of that Slot Fill had thrown out every unlocked
+  // manual peer, each held against for a week (review 22.12.2026). Nobody is
+  // retired for it and the time is not offline time; the rest of the pass
+  // runs, so a node that dials nobody itself can still fill.
+  const isolated = !peers.some((p) => !p.inbound && p.connection_type !== 'inbound');
   // Core was down since the last pass, or the clock stepped: the trials
   // start over and nobody is retired this pass (clock.js).
-  const gap = clock.passed();
+  const gap = clock.passed(Date.now(), { isolated });
   if (gap) fill.restart(chain);
   // The peer list's word on each peer, as last fetched (at most a minute old).
   const kinds = peersService.peerKinds();
@@ -326,7 +332,7 @@ async function pass({ quick = false } = {}) {
   }
   const onTrial = new Set(fill.trials().map((t) => t.address));
   const ranking = freshRanking();
-  const retired = gap ? 0 : await retireOfflineManualPeers(ranking, onTrial, peers, isEnabled);
+  const retired = gap || isolated ? 0 : await retireOfflineManualPeers(ranking, onTrial, peers, isEnabled);
   // Switched off while the retiring waited for Core: no candidate goes in.
   if (!isEnabled()) {
     return { ...idle, enabled: false, retired, ...counted };

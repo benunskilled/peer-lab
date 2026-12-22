@@ -1463,6 +1463,11 @@ const server = http.createServer(async (req, res) => {
       sendJson(res, 403, { error: 'only through the app\'s own page' });
       return;
     }
+    // Gone while the caller was looked up: its 'close' has been and never
+    // comes again, so a place taken for it (proxyPeers, handleEventStream)
+    // would stay taken - after 16 the peer list was "busy" until a restart
+    // (review 22.12.2026). Below once more, after the write check.
+    if (res.destroyed) return;
     if (proxyPeers(req, res, url)) return;
     if (pathname.startsWith('/api/')) {
       // Another app on the node's Docker network sends no browser headers, so
@@ -1487,6 +1492,7 @@ const server = http.createServer(async (req, res) => {
         });
         return;
       }
+      if (res.destroyed) return;
       const refused = refuseWrite(req);
       if (refused) {
         logger.warn('refused a write', { path: pathname, status: refused[0], origin: req.headers.origin || null });

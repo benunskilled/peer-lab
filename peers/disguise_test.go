@@ -337,10 +337,10 @@ func TestQuietCoreNeedsSomethingOffered(t *testing.T) {
 	yes := true
 	quiet := map[string]int64{"version": 126, "verack": 24, "ping": 32, "pong": 32 * 40}
 	hour := now.Unix() - 3600
-	if got := quietCoreAbout("/Satoshi:29.0.0/", &yes, quiet, nil, hour, now); got != "" {
+	if got := quietCoreAbout(true, "/Satoshi:29.0.0/", &yes, quiet, nil, hour, now); got != "" {
 		t.Errorf("nothing offered: %q", got)
 	}
-	if got := quietCoreAbout("/Satoshi:29.0.0/", &yes, quiet, map[string]int64{"inv": 70}, hour, now); got == "" {
+	if got := quietCoreAbout(true, "/Satoshi:29.0.0/", &yes, quiet, map[string]int64{"inv": 70}, hour, now); got == "" {
 		t.Error("offered and still silent: want the reason")
 	}
 }
@@ -398,5 +398,40 @@ func TestDisguisedWhyForSlotFillsLog(t *testing.T) {
 		if got := disguisedWhy(about); got != want {
 			t.Errorf("disguisedWhy(%q) = %q, want %q", about, got, want)
 		}
+	}
+}
+
+// Review of 22.12.2026.
+func TestNoWrongAccusation(t *testing.T) {
+	yes := true
+	quiet := map[string]int64{"version": 126, "verack": 24, "wtxidrelay": 24, "sendaddrv2": 24, "ping": 32, "pong": 32 * 40}
+	peer := func(inbound bool, ctype string) rawPeer {
+		return rawPeer{Addr: "1.0.0.1:8333", Inbound: inbound, ConnectionType: ctype, Subver: "/Satoshi:31.1.0/", Version: 70016,
+			ServicesNames: []string{"NETWORK", "WITNESS", "NETWORK_LIMITED", "P2P_V2"}, RelayTxes: &yes,
+			BytesRecvPerMsg: quiet, BytesSentPerMsg: map[string]int64{"inv": 700}, ConnTime: time.Now().Unix() - 3600}
+	}
+	// A Core node we dialled never asks for addresses: silence is no proof.
+	for _, ctype := range []string{"manual", "outbound-full-relay"} {
+		if got := convert([]rawPeer{peer(false, ctype)})[0]; got.Kind == "Disguised" {
+			t.Errorf("%s: %q", ctype, got.About)
+		}
+	}
+	if got := convert([]rawPeer{peer(true, "inbound")})[0]; got.Kind != "Disguised" {
+		t.Errorf("inbound: %q, want Disguised", got.Kind)
+	}
+	// What an operator writes in the brackets is no other chain.
+	for _, ua := range []string{"/Satoshi:31.1.0(Not Bitcoin SV)/", "/Satoshi:30.0.0(no BUCash)/", "/Satoshi:29.0.0(Bitcoin XT veteran)/", "/Satoshi:31.0.0(anti Bitcoin ABC)/"} {
+		if kind, relays := classify(ua); kind != "Node (Core)" || !relays {
+			t.Errorf("%s: %q, relays %v", ua, kind, relays)
+		}
+	}
+	for _, ua := range []string{"/Bitcoin ABC:0.31.5(EB32.0)/", "/Bitcoin SV:1.0.16/", "/BCH Unlimited:2.0.0(EB32; AD12)/", "/Bitcoin XT:0.11.0/"} {
+		if kind, _ := classify(ua); kind != "Other chain" {
+			t.Errorf("%s: %q", ua, kind)
+		}
+	}
+	// A name that is not Core's is not said to claim Core.
+	if got := fakeAbout("/bitcoinjs-node:1.0/", "", []string{"NETWORK"}); strings.Contains(got, "Bitcoin Core") {
+		t.Errorf("bitcoinjs: %q", got)
 	}
 }

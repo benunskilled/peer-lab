@@ -692,6 +692,20 @@ window.addEventListener('peerlab:list', (ev) => {
 // while the request runs, with fresh buttons: they are drawn disabled, and a
 // click on one is refused here as well, so no action goes out twice.
 const pendingPeers = new Set();
+// The peers part comes from a service of its own, which may still be starting
+// when the page is opened: its script failed once and "Loading peers…" stood
+// there until a reload (review 22.12.2026). Asked for again until it is there.
+const PEERS_SCRIPT_RETRY_MS = 5000;
+(function retryPeersScript(script) {
+  if (!script) return;
+  script.addEventListener('error', () => setTimeout(() => {
+    const again = document.createElement('script');
+    again.src = '/peers/app.js';
+    retryPeersScript(again);
+    script.replaceWith(again);
+  }, PEERS_SCRIPT_RETRY_MS));
+}(document.querySelector('script[src^="/peers/app.js"]')));
+
 window.peerLab = {
   // A live inbound peer's blocks counted over every port its IP came in from
   // (ipFirst/ipEligible, peer-ranking.js); the ranking keeps its own.

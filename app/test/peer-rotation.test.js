@@ -979,6 +979,7 @@ test('a kept peer Core never managed to connect loses its slot like any other', 
   const address = seedOfflineTrustedPeer({
     address: '198.51.100.97:8333', offlineHours: 500, eligible: 500, first: 5, kept: true, everManual: false,
   });
+  setPeers([coreOut()]);
   await peerRotation.tick();
   assert.ok(!ranking().find((p) => p.address === address)?.trusted, 'the slot is freed');
 });
@@ -1606,6 +1607,7 @@ test('a clock stepping forward a day retires nobody who was only briefly offline
   t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
   for (let i = 0; i < 7; i += 1) seedLivePeer({ connectionType: 'manual', trusted: true });
   const brief = seedOfflineTrustedPeer({ eligible: 10, first: 0, offlineHours: 0.25 });
+  setPeers([coreOut()]);
   peerRotation.setEnabled(true);
   await peerRotation.tick();
   t.mock.timers.setTime(Date.now() + 24 * HOUR);
@@ -1635,12 +1637,35 @@ test('a peer offline for hours before Core went down still goes once Core is bac
   // Five hours offline, the last half hour of it with Core down.
   t.mock.timers.tick(20 * MIN);
   const gone = seedOfflineTrustedPeer({ eligible: 10, first: 0, offlineHours: 5 });
-  setPeers([]);
+  setPeers([coreOut()]);
 
   assert.equal((await peerRotation.tick()).retired, 0, 'not in the pass right after the gap');
   t.mock.timers.tick(10 * MIN);
   assert.equal((await peerRotation.tick()).retired, 1, 'but at the next one');
   assert.ok(!isManual(gone));
+  peerRotation.setEnabled(false);
+});
+
+test('the internet away for hours costs no manual peer its slot, one gone by itself still goes', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  peerRotation.setEnabled(true);
+  setPeers([coreOut()]);
+  await peerRotation.tick();
+  const peer = seedOfflineTrustedPeer({ eligible: 10, first: 0, offlineHours: 0 });
+  setPeers([]);
+  for (let i = 0; i < 30; i += 1) {
+    t.mock.timers.tick(10 * MIN);
+    assert.equal((await peerRotation.tick()).retired, 0, `away for ${(i + 1) * 10} minutes`);
+  }
+  // Core has its own peers back first; the manual one is dialled later.
+  setPeers([coreOut()]);
+  t.mock.timers.tick(10 * MIN);
+  assert.equal((await peerRotation.tick()).retired, 0, 'nor right after');
+  assert.ok(isManual(peer));
+  // Now its own fault: the hour runs from here.
+  let retired = 0;
+  for (let i = 0; i < 7; i += 1) { t.mock.timers.tick(10 * MIN); retired += (await peerRotation.tick()).retired; }
+  assert.equal(retired, 1);
   peerRotation.setEnabled(false);
 });
 

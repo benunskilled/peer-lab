@@ -33,6 +33,7 @@ function proxyPeers(req, res, url, target = process.env.PEERS_URL || 'http://pee
     res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' }).end('Not found');
     return true;
   }
+  if (res.destroyed) return true; // nobody waits for it, and no 'close' would give the place back
   if (upstreamOpen >= MAX_UPSTREAM) {
     res.writeHead(503, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store', 'Retry-After': '5' });
     res.end('Busy - try again in a moment.');
