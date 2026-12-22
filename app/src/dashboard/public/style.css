@@ -1138,19 +1138,19 @@ details.card.panel > *:not(summary) { margin-top: 14px; }
 .panel :is(.how, .rot-log) > summary { display: inline-flex; align-items: center; gap: 6px; padding: 6px 0; cursor: pointer; list-style: none; color: var(--text); }
 /* Every fold inside a card has the cards' own chevron, on the left, pointing
    right when shut and down when open (review R-0412-03: three kinds before). */
-:is(.panel :is(.how, .rot-log), .slot-tries, .fee-numbers, .auto-all) > summary { list-style: none; }
-:is(.slot-tries, .fee-numbers, .auto-all) > summary { display: flex; align-items: center; gap: 6px; }
-:is(.panel :is(.how, .rot-log), .slot-tries, .fee-numbers, .auto-all) > summary::-webkit-details-marker { display: none; }
-:is(.panel :is(.how, .rot-log), .slot-tries, .fee-numbers, .auto-all) > summary::before {
+:is(.panel :is(.how, .rot-log), .slot-tries, .fee-numbers, .auto-all, .auto-result) > summary { list-style: none; }
+:is(.slot-tries, .fee-numbers, .auto-all, .auto-result) > summary { display: flex; align-items: center; gap: 6px; }
+:is(.panel :is(.how, .rot-log), .slot-tries, .fee-numbers, .auto-all, .auto-result) > summary::-webkit-details-marker { display: none; }
+:is(.panel :is(.how, .rot-log), .slot-tries, .fee-numbers, .auto-all, .auto-result) > summary::before {
   content: ""; flex: none; align-self: center; width: 5px; height: 5px; margin: 0 2px 0 1px;
   border-right: 2px solid var(--muted); border-bottom: 2px solid var(--muted);
   transform: rotate(-45deg); transition: transform .15s ease;
 }
-:is(.panel :is(.how, .rot-log), .slot-tries, .fee-numbers, .auto-all) > summary:hover::before { border-color: var(--text); }
-:is(.panel :is(.how, .rot-log), .slot-tries, .fee-numbers, .auto-all)[open] > summary::before { transform: translateY(-2px) rotate(45deg); }
+:is(.panel :is(.how, .rot-log), .slot-tries, .fee-numbers, .auto-all, .auto-result) > summary:hover::before { border-color: var(--text); }
+:is(.panel :is(.how, .rot-log), .slot-tries, .fee-numbers, .auto-all, .auto-result)[open] > summary::before { transform: translateY(-2px) rotate(45deg); }
 .panel .how[open] > :not(summary) { animation: fade-in .18s ease-out; }
 @media (prefers-reduced-motion: reduce) {
-  :is(.panel :is(.how, .rot-log), .slot-tries, .fee-numbers, .auto-all) > summary::before { transition: none; }
+  :is(.panel :is(.how, .rot-log), .slot-tries, .fee-numbers, .auto-all, .auto-result) > summary::before { transition: none; }
   .panel .how[open] > :not(summary) { animation: none; }
 }
 .panel .rotation-log-table .col-time { width: 14%; }
@@ -1801,6 +1801,10 @@ details.card.panel summary::before { margin: 0 2px 0 1px; width: 6px; height: 6p
 /* The whole ranking at the end, folded (R-2911-01). Not a .table-wrap: those
    hide when the run is done and turn into cards on a phone. */
 .auto-all { margin-top: 12px; }
+.auto-result > summary { cursor: pointer; }
+.auto-result > summary .auto-head { flex: 1 1 auto; min-width: 0; margin: 0; }
+.auto-result > summary::before { align-self: flex-start; margin-top: 7px; }
+.auto-result[open] > summary .ar-best, .auto-result:not([open]) > summary .ar-when:not(:last-child) { display: none; }
 .auto-all summary { cursor: pointer; font-weight: 600; font-size: 13px; }
 .auto-rank-wrap { overflow-x: auto; margin-top: 6px; }
 /* Fixed columns (07.12.2026): the numbers stand at the same place in every
@@ -1863,9 +1867,7 @@ details.card.panel summary::before { margin: 0 2px 0 1px; width: 6px; height: 6p
 #stratum-race.auto-noown .auto-col,
 #stratum-race.auto-on .pool-act,
 #stratum-race.auto-on .pick-own,
-#stratum-race.auto-on #pool-pick,
-#stratum-race.auto-done #stratum-range,
-#stratum-race.auto-done .table-wrap { display: none; }
+#stratum-race.auto-on #pool-pick { display: none; }
 /* A phone card holds four values: during a run Wins (on the pool's own test
    blocks) takes the place of Last, one block only (01.12.2026); with no
    local pool "vs yours" is gone and Last stays. */

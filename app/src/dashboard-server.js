@@ -1002,6 +1002,8 @@ const routes = {
     }
     if (scope === 'pools') {
       if (stratumAuto.locked()) return sendJson(res, 409, { ok: false, error: AUTO_LOCKED });
+      // A finished test's result is made of these numbers: gone with them.
+      if (stratumAuto.readState().state === 'done') stratumAuto.stop();
       return sendJson(res, 200, { ok: true, scope, ...db.resetPoolHistory() });
     }
     return sendJson(res, 400, { error: 'scope must be "peers" or "pools"' });
@@ -1561,6 +1563,11 @@ function main() {
     process.exit(1);
   });
 
+  try {
+    stratumAuto.settle();
+  } catch (err) {
+    logger.warn('settling a finished pools test failed', { error: err.message });
+  }
   server.listen(config.dashboardPort, () => {
     logger.info('dashboard listening', { port: config.dashboardPort });
   });

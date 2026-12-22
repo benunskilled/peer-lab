@@ -788,6 +788,48 @@ test('done: the choice from before the run races again at once; "Use the top 5" 
   assert.equal(now.length, 6);
 });
 
+test('a finished run leaves the race to the owner: nothing locked, edits stay through closing and "Run again" (22.12.2026)', async () => {
+  reset();
+  const own = addPool('GoBrrr', 'gobrrr', 3333);
+  const fav = addPool('Mine', 'pool.example.org', 3333);
+  auto.start(0, () => 0.5);
+  assert.equal(auto.locked(), true);
+  let i = 1;
+  while (auto.readState().state === 'running' && i < 1000) {
+    block(i * 10 * MIN, (id) => (id === own ? 100 : 0));
+    auto.step(i * 10 * MIN + 1);
+    i += 1;
+  }
+  assert.equal(auto.readState().state, 'done');
+  assert.equal(auto.locked(), false);
+  assert.equal(auto.readState().before, undefined);
+  // The owner takes one out and puts another in; the result stays.
+  db.instance.prepare('UPDATE stratum_pool SET chosen = 0, enabled = 0 WHERE id = ?').run(fav);
+  const added = addPool('New', 'new.example.org', 3333);
+  const ids = () => racing().map((p) => p.id).sort((a, b) => a - b);
+  assert.equal(auto.status().fastest.length, 5);
+  // Run again and stopped: back to the edited choice, not the one before the first run.
+  auto.start(Date.now(), () => 0.5);
+  auto.stop();
+  assert.deepEqual(ids(), [own, added]);
+});
+
+test('a finished run of 1.5 or older: its choice is given back once, then it is the owner\'s (22.12.2026)', () => {
+  reset();
+  const own = addPool('GoBrrr', 'gobrrr', 3333);
+  const fav = addPool('Mine', 'pool.example.org', 3333, 0, 0);
+  db.instance.prepare("INSERT INTO meta (key, value) VALUES ('stratum_auto', ?)").run(JSON.stringify({ state: 'done', startedAt: 0, finishedAt: 1, ownId: own, kind: 'all', places: 2,
+    before: [{ id: own, chosen: 1, enabled: 1 }, { id: fav, chosen: 1, enabled: 1 }] }));
+  auto.settle();
+  const ids = () => racing().map((p) => p.id).sort((a, b) => a - b);
+  assert.deepEqual(ids(), [own, fav]);
+  assert.equal(auto.readState().state, 'done');
+  db.instance.prepare('UPDATE stratum_pool SET chosen = 0, enabled = 0 WHERE id = ?').run(fav);
+  auto.settle();
+  auto.stop();
+  assert.deepEqual(ids(), [own], 'neither a second start nor closing undoes the edit');
+});
+
 test('R-0912-01: "Use the top 5" with none that qualifies keeps the choice', () => {
   reset();
   const own = addPool('GoBrrr', 'gobrrr', 3333);

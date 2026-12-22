@@ -1617,18 +1617,10 @@ function feeAdviceBody(a) {
   return `<p class="hint">blockmintxfee advice for ${name}: collecting data, ${hl(n(a.blocks))} of ${n(a.need)} blocks (about ${hl(fmtLong(Math.max(1, a.need - a.blocks) * 600000))} left).</p>`;
 }
 
-// The pool the finished test's card shows the advice for: under the table it
-// would stand twice on the same page, so there it is left out meanwhile.
-function feeAdviceInReport() {
-  const s = autoStatus;
-  return s && s.state === 'done' && s.own ? feeAdviceList.find((a) => a.id === s.own.id) || null : null;
-}
-
 function renderFeeAdvice(list) {
   feeAdviceList = list;
-  const shown = feeAdviceInReport();
   // One block per pool app: on a wide card each lays out on its own (11.12.2026).
-  const html = list.filter((a) => a !== shown).map((a) => `<div class="fee-one">${feeAdviceHtml(a)}</div>`).join('');
+  const html = list.map((a) => `<div class="fee-one">${feeAdviceHtml(a)}</div>`).join('');
   document.getElementById('fee-advice').hidden = !html;
   setHtml('fee-advice', html);
 }
@@ -1977,6 +1969,15 @@ function poolList(pools, isFinal) {
   return `<ol class="auto-top${autoFinalOpen ? ' at-all' : ''}">${items}</ol>${toggle}`;
 }
 let autoAllOpen = false;
+// The finished run whose result is folded away, kept across visits.
+let foldedRun = (() => { try { return localStorage.getItem('peerlab.testResultFolded') || ''; } catch { return ''; } })();
+function resultFolded(run) {
+  if (run !== undefined) {
+    foldedRun = run;
+    try { localStorage.setItem('peerlab.testResultFolded', run); } catch { /* private window */ }
+  }
+  return foldedRun;
+}
 // "Without empty" is on for this run (its startedAt), else null (11.12.2026).
 let autoNoEmpty = null;
 // Rows of the whole ranking opened with a tap, by address: they stay open
@@ -2079,16 +2080,19 @@ function alignFinalAddrs() {
 
 function renderAuto(s) {
   if (!s) return;
+  const changed = !autoStatus || autoStatus.state !== s.state;
   autoStatus = s;
   foldSums();
   // The whole ranking starts folded for each finished run.
   if (s.state !== 'done') { autoAllOpen = false; autoRowsOpen.clear(); }
   // The final's list stays as the reader left it, from the standing to the result.
   if (s.state === 'off' || (s.state === 'running' && !s.final)) autoFinalOpen = false;
-  const on = s.state !== 'off';
+  // Only a running test takes the card over. Once done, the race is back as it
+  // was, with the result above it (22.12.2026: a finished test left standing
+  // hid the race for days, and looked as if nothing ran).
+  const on = s.state === 'running';
   const sec = document.getElementById('stratum-race');
   sec.classList.toggle('auto-on', on);
-  sec.classList.toggle('auto-done', s.state === 'done');
   // No local pool: nothing to be "vs", the pools are ranked by their average.
   sec.classList.toggle('auto-noown', on && !s.own);
   const box = document.getElementById('auto-toggle');
@@ -2097,10 +2101,10 @@ function renderAuto(s) {
   if (s.state === 'running' && !ask.hidden) ask.hidden = true;
   // Finished or stopped elsewhere meanwhile: nothing left to stop.
   if (s.state !== 'running') document.getElementById('auto-stop-ask').hidden = true;
-  if (box && document.activeElement !== box && !box.disabled && ask.hidden) box.checked = on;
+  if (box && (changed || document.activeElement !== box) && !box.disabled && ask.hidden) box.checked = on;
   const card = document.getElementById('auto-card');
-  card.hidden = !on;
-  if (!on) return;
+  card.hidden = s.state === 'off';
+  if (s.state === 'off') return;
   const own = s.own ? `<b class="local-pool">${escapeHtml(s.own.label)}</b>` : null;
   let html;
   if (s.state === 'running') {
@@ -2179,15 +2183,15 @@ function renderAuto(s) {
     const all = rows ? `<details class="auto-all"${autoAllOpen ? ' open' : ''}><summary>All ${s.ranking.length} pools</summary>
       <div class="auto-rank-wrap"><table class="auto-rank"><thead><tr><th class="c-rank">#</th><th class="c-name">Pool</th><th class="c-addr"></th><th class="c-ms">Behind first</th><th class="c-wins">Wins</th><th class="c-ans">Answered</th>${own ? '<th class="c-vs">vs yours</th>' : ''}<th class="c-chev"></th></tr></thead>
       <tbody>${rows}</tbody></table></div></details>` : '';
-    html = `<div class="auto-head"><b>Done · ${s.total} ${KIND_WORD[s.kind] || ''}pools tested${took}</b>${s.finishedAt ? `<span class="hint">finished ${fmtDuration(Date.now() - s.finishedAt)} ago</span>` : ''}</div>
+    // Folded, the line names the fastest; it stays folded for this run.
+    html = `<details class="auto-result"${resultFolded() === String(s.startedAt) ? '' : ' open'}><summary><span class="auto-head"><b>Done · ${s.total} ${KIND_WORD[s.kind] || ''}pools tested${took}</b>${s.finishedAt ? `<span class="hint ar-when">finished ${fmtDuration(Date.now() - s.finishedAt)} ago</span>` : ''}${top.length ? `<span class="hint ar-best">Fastest for your node: <b>${escapeHtml(top[0].name)}</b></span>` : ''}</span></summary>
       ${head}
-      ${(() => { const a = feeAdviceInReport(); return a ? `<div class="fee-advice auto-fee">${feeAdviceHtml(a)}</div>` : ''; })()}
       ${finalists ? `<p class="auto-sub">Final · the fastest ${finalists} head to head on the same ${s.finalBlocks} blocks</p>` : '<p class="auto-sub">Fastest for your node</p>'}
       ${sw}
       ${list}
       ${all}
       <div class="auto-btns">${topN ? `<button type="button" data-action="auto-use">Use the top ${topN}</button>` : ''}<button type="button" class="secondary" data-action="auto-again">Run again</button></div>
-      ${topN ? `<p class="hint">Replaces the pools you raced before.${own ? ' Your own pool stays.' : ''}</p>` : ''}`;
+      ${topN ? `<p class="hint">Replaces the pools you raced before.${own ? ' Your own pool stays.' : ''}</p>` : ''}</details>`;
   }
   setHtml('auto-card', html);
   alignFinalAddrs();
@@ -2206,6 +2210,8 @@ async function askAuto() {
   autoAsk = p;
   drawAsk();
   ask.hidden = false;
+  // From "Run again" too: the switch goes with the question.
+  document.getElementById('auto-toggle').checked = true;
   // On a phone the question may open below the screen's edge (11.12.2026).
   ask.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
 }
@@ -2257,7 +2263,7 @@ async function setAuto(on, use = false) {
     document.getElementById('auto-ask').hidden = true;
     document.getElementById('auto-stop-ask').hidden = true;
     const s = await api('/api/pools/auto').catch(() => null);
-    if (s) { box.checked = s.state !== 'off'; renderAuto(s); }
+    if (s) { box.checked = s.state === 'running'; renderAuto(s); }
     refreshPools();
   }
 }
@@ -2272,7 +2278,7 @@ function cancelAsk() {
 document.getElementById('auto-toggle').addEventListener('change', (e) => {
   if (e.target.checked) askAuto();
   else if (!document.getElementById('auto-ask').hidden) cancelAsk();
-  else if (autoStatus && autoStatus.state === 'done') setAuto(false);
+  else if (autoStatus && autoStatus.state !== 'running') return;
   else {
     // A running test is asked about first: one stray tap on a phone threw a
     // day of testing away (22.12.2026). It still runs, so the switch stays on;
@@ -2292,6 +2298,8 @@ document.getElementById('auto-no').addEventListener('click', cancelAsk);
 document.getElementById('auto-card').addEventListener('click', (e) => {
   const sum = e.target.closest('.auto-all > summary');
   if (sum) autoAllOpen = !sum.parentElement.open;
+  const res = e.target.closest('.auto-result > summary');
+  if (res && autoStatus) resultFolded(res.parentElement.open ? String(autoStatus.startedAt) : '');
   // A row opens with a tap and closes with one on it or on what it opened -
   // but not when that tap was on Copy.
   const row = !e.target.closest('button, code') && e.target.closest('.auto-rank tr[data-key]');
@@ -2804,12 +2812,11 @@ function foldSums() {
   const pools = document.querySelectorAll('#pool-table input[data-action="toggle-pool"]:checked').length;
   // During a pools test, its progress instead (04.12.2026).
   const a = autoStatus;
-  const test = !a || a.state === 'off' ? null
-    : a.state === 'done' ? 'test done'
-      : a.final ? `testing · final · block ${a.final.blocks} of ${a.final.of}`
-        : `testing · ${a.tested} of ${a.total} done`;
+  const test = !a || a.state !== 'running' ? null
+    : a.final ? `testing · final · block ${a.final.blocks} of ${a.final.of}`
+      : `testing · ${a.tested} of ${a.total} done`;
   document.getElementById('stratum-sum').textContent = !document.getElementById('stratum-toggle').checked ? 'off \u00b7 pool race \u00b7 no miner or pool needed'
-    : test || `on · ${pools} ${pools === 1 ? 'pool' : 'pools'}`;
+    : test || `on · ${pools} ${pools === 1 ? 'pool' : 'pools'}${a && a.state === 'done' ? ' · test done' : ''}`;
 }
 
 // Add and Test share the same input and the same result line, and both take

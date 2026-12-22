@@ -162,9 +162,10 @@ function writeState(s) {
     .run(META_KEY, JSON.stringify(s));
 }
 
-// Running or finished and not yet taken: nothing in the pool list changes by hand.
+// Running: nothing in the pool list changes by hand. A finished run only leaves
+// its result on the page, and the owner's race goes on beside it (22.12.2026).
 function locked() {
-  return readState().state !== 'off';
+  return readState().state === 'running';
 }
 
 const chosenRows = () => db.instance.prepare('SELECT * FROM stratum_pool WHERE chosen = 1 ORDER BY id').all();
@@ -485,10 +486,11 @@ function start(now = Date.now(), random = Math.random, kind = 'all') {
     // The owner's choice as it was: back when the run is stopped without
     // "Use the top 5" (R-0312-03: it stayed replaced, a favourite added by hand
     // switched off for good).
-    // "Run again" after a run: its choice is already the run's, so the one
-    // from before that run is kept (R-0712-06: a favourite was lost).
+    // Started over while one runs: its choice is already the run's, so the one
+    // from before that run is kept (R-0712-06: a favourite was lost). After a
+    // finished one the choice is the owner's own again, edits and all.
     const prev = readState();
-    const before = prev.state !== 'off' && Array.isArray(prev.before) ? prev.before
+    const before = prev.state === 'running' && Array.isArray(prev.before) ? prev.before
       : db.instance.prepare('SELECT id, chosen, enabled, label FROM stratum_pool').all();
     const ins = db.instance.prepare(`INSERT INTO stratum_auto_pool
       (host, port, pool_id, status, pos, joined_at, ended_at, blocks, misses, reports, score_ms, vs_own_ms, paired, first_ms, firsts)
@@ -628,7 +630,24 @@ function restoreBefore(s) {
 // (09.12.2026). "Use the top 5" still replaces it.
 function finish(s, now, races) {
   restoreBefore(s);
-  writeState({ ...s, state: 'done', finishedAt: now, ownMs: ownScore(s.ownId, races), ownFirstMs: behindFirstOn(s.ownId, races) });
+  // Not kept: from here on the choice is the owner's to change.
+  const { before, ...rest } = s;
+  writeState({ ...rest, state: 'done', finishedAt: now, ownMs: ownScore(s.ownId, races), ownFirstMs: behindFirstOn(s.ownId, races) });
+}
+
+/**
+ * Once at the start: a run that finished under 1.5 or older still holds the
+ * choice from before it, and the pool list was locked since. Given back (before
+ * 1.3.0 only the local pool raced on), then dropped, so it cannot undo a later
+ * change.
+ */
+function settle() {
+  db.instance.transaction(() => {
+    const { before, ...rest } = readState();
+    if (rest.state !== 'done' || !Array.isArray(before)) return;
+    restoreBefore({ before });
+    writeState(rest);
+  }).immediate();
 }
 
 /**
@@ -667,9 +686,9 @@ function stop({ use = false, run = null, noEmpty = false } = {}) {
         added += 1;
       }
     }
-    // Stopped or closed without "Use the top 5" (or none to use): the choice
-    // from before the run.
-    if (!picks.length) restoreBefore(s);
+    // Stopped: the choice from before the run. A finished one gave it back
+    // when it ended, and the owner may have changed it since.
+    if (s.state === 'running') restoreBefore(s);
     db.instance.prepare('DELETE FROM meta WHERE key = ?').run(META_KEY);
     return added;
   }).immediate();
@@ -1006,7 +1025,7 @@ function statusNow() {
 }
 
 module.exports = {
-  KINDS, CORE_RECENT_MS, start, stop, step, status, locked, preview, isLocalHost, queueOrder, continentOf, readState,
+  KINDS, CORE_RECENT_MS, start, stop, settle, step, status, locked, preview, isLocalHost, queueOrder, continentOf, readState,
   PROBES, SCREEN_BLOCKS, GRACE_MS, BLOCK_MS, META_KEY, MIN_REPORTS, UNRACED_AFTER_MS, estimateMs, markListening,
   FINAL_POOLS, FINAL_CLEAN, FINAL_BLOCKS,
 };
