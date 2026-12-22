@@ -1867,6 +1867,7 @@ details.card.panel summary::before { margin: 0 2px 0 1px; width: 6px; height: 6p
 #stratum-race.auto-noown .auto-col,
 #stratum-race.auto-on .pool-act,
 #stratum-race.auto-on .pick-own,
+#stratum-race.auto-on #stratum-range,
 #stratum-race.auto-on #pool-pick { display: none; }
 /* A phone card holds four values: during a run Wins (on the pool's own test
    blocks) takes the place of Last, one block only (01.12.2026); with no

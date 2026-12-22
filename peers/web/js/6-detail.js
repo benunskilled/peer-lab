@@ -40,7 +40,7 @@
     const r = p.last_tx && dashboard() && dashboard().peer ? dashboard().peer(p.addr) : null;
     if (!r || !(r.txPolls >= TX_MIN_CHECKS) || !(r.txNewPolls > 0)) return null;
     const pct = (100 * r.txNewPolls) / r.txPolls;
-    const share = pct < 1 ? "under 1 %" : Math.round(pct) + " %";
+    const share = pct < 1 ? "under 1%" : Math.round(pct) + "%";
     return `Brought new transactions in ${share} of the checks in this session, the last ${ago(Math.max(0, Date.now() / 1000 - p.last_tx))} ago.`;
   }
 
@@ -144,9 +144,9 @@
     if (p.offline) facts.appendChild(pdFact("Offline", p.offline_ms ? "for " + ago(p.offline_ms / 1000) : "now"));
     const r = rankOf(p);
     if (r && r.eligible) {
-      facts.appendChild(pdFact(r.byIp ? "First / blocks (this IP)" : "First / blocks", r.first + " of " + r.eligible));
+      facts.appendChild(pdFact(r.byIp ? "First / blocks (this IP)" : "First / blocks", r.first.toLocaleString("en-US") + " of " + r.eligible.toLocaleString("en-US")));
     }
-    if (r && r.sessionsCount) facts.appendChild(pdFact("Sessions", String(r.sessionsCount)));
+    if (r && r.sessionsCount) facts.appendChild(pdFact("Sessions", r.sessionsCount.toLocaleString("en-US")));
     facts.appendChild(pdFact("Link", [LABEL[p.group], typeLabel(p.type).toLowerCase() === p.group ? "" : typeLabel(p.type),
       netLabel(p.network), p.transport].filter(Boolean).join(" \u00b7 ")));
 

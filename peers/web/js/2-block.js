@@ -577,8 +577,10 @@
     const measured = z.gap != null && ((z.kind === "core" && a.kind === "peer") || (z.kind === "own" && a.kind === "core"));
     const ms = window.peerLab.fmtMs(measured ? z.gap : z.t - a.t);
     if (a.kind === "peer" && z.kind === "core") {
+      // The typical route mixes half pings and longer ones: only its time, not
+      // "ping", which the text below gives as another number (22.12.2026).
       const kind = a.hb === 1 ? "⚡" : a.hb === 0 ? "announced" : "";
-      const what = kind && a.asked ? kind + " + asked" : kind || (a.asked ? "asked" : "ping");
+      const what = kind && a.asked ? kind + " + asked" : kind || (a.asked ? "asked" : measured ? "" : "ping");
       return [what, (a.asked ? "at least\u00a0" : "~") + ms, HOP_WHY];
     }
     // Your peer's stop is Core's moment less the round trips of the last hop;

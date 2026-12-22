@@ -663,9 +663,23 @@
 
   // ---------- start ----------
   setupPanZoom();
-  loadWorld()
-    .then(() => { if (state.data) renderMarkers(); })
-    .catch((e) => { state.worldError = "The world map could not be loaded: " + e.message; showError(state.worldError); });
+  // Asked again until it is there: a page opened while the app restarts (an
+  // update) kept the message, and no map, until it was reloaded (22.12.2026).
+  const WORLD_RETRY_MS = 10_000;
+  function startWorld() {
+    loadWorld()
+      .then(() => {
+        if (state.worldError) { state.worldError = ""; refresh(); }
+        if (state.data) renderMarkers();
+      })
+      .catch((e) => {
+        state.worldError = "The world map could not be loaded: " + e.message;
+        showError(state.worldError);
+        // Loaded but not drawn is no matter of asking again.
+        if (!state.world) setTimeout(startWorld, WORLD_RETRY_MS);
+      });
+  }
+  startWorld();
   startTicker();
   refresh();
   // A link to a section (#group-manual, #slot-fill): the browser looks for

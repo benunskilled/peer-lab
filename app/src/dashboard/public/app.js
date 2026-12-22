@@ -1488,7 +1488,9 @@ let poolsSeq = 0;
 async function refreshPools({ strict = false } = {}) {
   // Nothing to ask for while it is off, and nowhere to put the answer.
   if (document.getElementById('stratum-body')?.hidden) return;
-  const range = document.querySelector('#stratum-range button.on')?.dataset.range || '10';
+  // During a test the switch is hidden: it changed only the average, next to
+  // numbers from the test's own blocks (22.12.2026).
+  const range = autoStatus?.state === 'running' ? '10' : document.querySelector('#stratum-range button.on')?.dataset.range || '10';
   // First, and on its own: the quick-fill buttons need the templates even if
   // the pool list below fails to load. Not on every poll: which pool apps are
   // installed changes only by hand, and the server looks only every five
@@ -3434,17 +3436,21 @@ function startRefreshLoop() {
   const runRotation = async () => {
     if (resting() || rotating) return;
     rotating = true;
+    let failed = false;
     try {
       // Traffic is written once an hour, so it rides on this slow round too.
       await Promise.all([refreshRotation(), refreshTraffic(), refreshNetwork()]);
     } catch (err) {
+      failed = true;
       console.warn('Slot Fill or traffic refresh failed', err);
     } finally {
       rotating = false;
       clearTimeout(rotationTimer);
       // While a candidate is on trial the answer comes within minutes, and
       // its row should show it then: every 20 s instead of every 2 min.
-      if (!resting()) rotationTimer = setTimeout(runRotation, trialRunning() ? ROTATION_TRIAL_REFRESH_MS : ROTATION_REFRESH_MS);
+      // The same after a failed round: a page opened while the app restarts
+      // missed lines at its top for two minutes.
+      if (!resting()) rotationTimer = setTimeout(runRotation, failed || trialRunning() ? ROTATION_TRIAL_REFRESH_MS : ROTATION_REFRESH_MS);
     }
   };
 

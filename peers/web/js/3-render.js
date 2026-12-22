@@ -92,11 +92,16 @@
   let jumpedUntil = 0;
   function fillJumpBar() {
     jumpBar.textContent = "";
-    const go = (label, target) => {
+    // Looked up when it is tapped: the tables are drawn anew every few seconds,
+    // and a bar still standing then held cards no longer on the page - the
+    // tap moved 8 px instead of jumping (22.12.2026).
+    const go = (label, id) => {
       const b = document.createElement("button");
       b.type = "button";
       b.textContent = label;
       b.addEventListener("click", () => {
+        const target = id && document.getElementById(id);
+        if (id && !target) return;
         const y = target ? target.getBoundingClientRect().top + window.scrollY - 8 : 0;
         jumpedUntil = Date.now() + 1200;
         window.scrollTo({ top: Math.max(0, y), behavior: glide() });
@@ -106,14 +111,13 @@
     };
     go("\u2191 Top", null);
     for (const g of GROUPS) {
-      const c = document.getElementById("group-" + g);
+      const id = "group-" + g;
       // Short, so the bar fits a phone without sliding sideways.
-      if (c) go({ inbound: "In", outbound: "Out", manual: "Manual" }[g], c);
+      if (document.getElementById(id)) go({ inbound: "In", outbound: "Out", manual: "Manual" }[g], id);
     }
     // The cards under the list, where the page has them.
     for (const [label, id] of [["Slot Fill", "slot-fill"], ["Stratum", "stratum-race"], ["Traffic", "traffic-card"]]) {
-      const c = document.getElementById(id);
-      if (c) go(label, c);
+      if (document.getElementById(id)) go(label, id);
     }
   }
   // On a phone the bar comes down from the top, where the open inbound list
