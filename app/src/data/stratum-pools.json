@@ -1003,15 +1003,6 @@
    "routed": true
   },
   {
-   "name": "Molepool",
-   "host": "eu.molepool.com",
-   "port": 3450,
-   "country": "DE",
-   "region": "Hesse",
-   "kind": "solo",
-   "source": "https://btc.molepool.com/help"
-  },
-  {
    "name": "SoloPool.eu",
    "host": "btc.solopool.eu",
    "port": 3337,
@@ -1037,15 +1028,6 @@
    "region": "West Bengal",
    "kind": "solo",
    "source": "https://xppool.in/"
-  },
-  {
-   "name": "X39 Mining",
-   "host": "mining.x39matrix.org",
-   "port": 3333,
-   "country": "US",
-   "region": "Illinois",
-   "kind": "solo",
-   "source": "https://mining.x39matrix.org/"
   },
   {
    "name": "MergedHash",
@@ -1159,15 +1141,6 @@
    "source": "https://ctrlpool.com/mine"
   },
   {
-   "name": "UnlockPool",
-   "host": "pool.unlockpool.com",
-   "port": 3334,
-   "country": "TH",
-   "region": "Bangkok",
-   "kind": "shared",
-   "source": "https://pool.unlockpool.com/"
-  },
-  {
    "name": "NKPOOL",
    "host": "btc.nkpool.org",
    "port": 3333,
@@ -1256,15 +1229,6 @@
    "region": "Maharashtra",
    "kind": "solo",
    "source": "https://argfamining.com/btc_how_to_mine.html"
-  },
-  {
-   "name": "Molepool RU",
-   "host": "ru.molepool.com",
-   "port": 3450,
-   "country": "RU",
-   "region": "Saint Petersburg",
-   "kind": "solo",
-   "source": "https://btc.molepool.com/help"
   },
   {
    "name": "NexusPool LA",
@@ -1602,15 +1566,6 @@
    "source": "https://cibermonedas.uk/"
   },
   {
-   "name": "HashMiner",
-   "host": "btc.hashminer.io",
-   "port": 3333,
-   "country": "KZ",
-   "region": "Almaty",
-   "kind": "shared",
-   "source": "https://hashminer.io/"
-  },
-  {
    "name": "K8X",
    "host": "btc.k8x.com",
    "port": 3333,
@@ -1666,15 +1621,6 @@
    "routed": true
   },
   {
-   "name": "Hit A Block",
-   "host": "hitablock.com",
-   "port": 3333,
-   "country": "GB",
-   "region": "England",
-   "kind": "solo",
-   "source": "https://hitablock.com/"
-  },
-  {
    "name": "LoneHash",
    "host": "lonehash.eu",
    "port": 3334,
@@ -1704,10 +1650,10 @@
   {
    "name": "DownUnderPool",
    "host": "mine.downunderpool.xyz",
-   "port": 3333,
+   "port": 3336,
    "country": "AU",
    "region": "New South Wales",
-   "kind": "solo",
+   "kind": "shared",
    "source": "https://downunderpool.xyz/"
   },
   {
