@@ -291,12 +291,16 @@ var clients = []client{
 	// from reardencode).
 	// Source: rbitcoin-org/rbitcoin crates/rbitcoin-primitives/src/lib.rs L82-89 @5d2ec82 (checked 2026-11-24)
 	{re: regexp.MustCompile(`(?i)^/rbitcoin:`), text: "rbitcoin, a Bitcoin full node written in Rust (reardencode)", label: "rbitcoin node (Rust)"},
+	// Since 2026-08 "/aver-btc-listener:0.1/", later with the commit after the 0.1.
+	// Source: n1bor/btc-listener domain/version.av L23 @090d67a (checked 2026-12-23)
+	{re: regexp.MustCompile(`^/aver-btc-listener:`), kind: "Node (other)", text: "btc-listener, a Bitcoin node written by AI in the Aver language, still in the making", label: "btc-listener (Aver node)"},
 	// Source: AmazingAng/rbtc crates/rbtc-net/src/message.rs L282 @4f30f67 (checked 2026-11-24)
 	{re: regexp.MustCompile(`(?i)^/rbtc:`), text: "rbtc, Bitcoin Core rewritten in Rust", label: "rbtc, Core in Rust"},
 	// The original repository, bitcoinecho/bitcoin-echo, is gone (404,
 	// 14.11.2026); a kept copy sets the name.
 	// Source: jesterhodl/bitcoin-echo src/protocol/peer.c L31 @9196919 (checked 2026-11-24)
 	{re: regexp.MustCompile(`(?i)^/BitcoinEcho:`), text: "Bitcoin Echo, a full node in plain C, meant to be frozen as it is", label: "Bitcoin Echo node (C)"},
+	// Repository and account gone (404, 23.12.2026).
 	// Source: BobClawblaw/bitcoinmachinecode asm/version.inc L33 @98d1276 (checked 2026-11-24)
 	{re: regexp.MustCompile(`(?i)^/BitcoinMachineCode:`), text: "Bitcoin Machine Code, a node written in x86 assembly, entirely AI-generated", label: "Bitcoin Machine Code node"},
 	// Source: brunoerg/exnode lib/exnode/node.ex L306 @241d057 (checked 2026-11-24)
@@ -384,6 +388,8 @@ var clients = []client{
 	// docker/my-dojo/bitcoin/restart.sh in git.ronindojo.io/Ronin/dojo:
 	// -uacomment="RoninDojo $RONINDOJO_VERSION_TAG" (v2.4.1; older tags use
 	// $DOJO_VERSION_TAG, and an empty tag leaves "(RoninDojo )").
+	// Repository gone (404, 23.12.2026); its successor, Ronin/samourai-dojo there,
+	// says "Samourai Dojo".
 	// Source: git.ronindojo.io/Ronin/dojo docker/my-dojo/bitcoin/restart.sh L19 @69136f3 (checked 2026-11-24)
 	{re: regexp.MustCompile(`\(RoninDojo `), text: "A node run by RoninDojo, an installer and UI for Samourai Wallet's Dojo", label: "RoninDojo node"},
 	// The bitcoin.conf in MiniBolt's Core and Knots pages: uacomment=MiniBolt node.
@@ -643,6 +649,7 @@ var clients = []client{
 	{re: regexp.MustCompile(`(?i)BIP-157|kyoto`), text: "Kyoto, a light client for wallets built with BDK", label: "Kyoto light client (BDK)"},
 	// n.agent = "/Bitflash:btc-light/" (src/btclight.cpp L424 in
 	// bitflash-network/bitflash, 15.11.2026).
+	// Repository gone (404, 23.12.2026); docs.bitflash.network still answers.
 	// Source: bitflash-network/bitflash src/btclight.cpp L424 @134dc25 (checked 2026-11-24)
 	{re: regexp.MustCompile(`(?i)^/Bitflash:btc-light/`), kind: "Other light client", text: "Bitflash's wallet, which follows the chain by headers and compact filters (docs.bitflash.network)", label: "Bitflash wallet"},
 	// "/Floresta:<version>/" (bin/florestad/build.rs in getfloresta/Floresta).
@@ -781,9 +788,9 @@ var clients = []client{
 	// Source: ayeowch/bitnodes crawl.conf L22 @d70dc87 (checked 2026-11-25)
 	{re: regexp.MustCompile(`^/getaddr\.bitnodes\.io:`), text: "Bitnodes' crawler, an early version: maps reachable nodes", label: "Bitnodes crawler (early)"},
 	// Bitnodes' crawler sends "/bitnodes.io:0.3/" (protocol.py in
-	// ayeowch/bitnodes); any other name with Bitnodes in it, /alt-bitnodes:/
-	// or /Metrika-Bitnodes:/, is only named like it. BTC Nodes (btcnodes.io),
-	// built from Bitnodes' code, keeps the same default.
+	// ayeowch/bitnodes); any other name with Bitnodes in it is only
+	// named like it, unless a rule below knows it. BTC Nodes (btcnodes.io), built
+	// from Bitnodes' code, keeps the same default.
 	// Source: ayeowch/bitnodes conf/crawl.conf.default L53 @036dc5c (checked 2026-11-24)
 	// Source: brunneis/btcnodes conf/crawl.conf.default L55 @f73ab93 (checked 2026-11-24)
 	{re: regexp.MustCompile(`^/bitnodes\.io:`), text: "Bitnodes' crawler, or one built from its code such as BTC Nodes: maps reachable nodes", label: "Bitnodes crawler"},
@@ -797,6 +804,10 @@ var clients = []client{
 	// Bitnodes itself used this name from 2017-10 (1035ba3) to 2020-02 (7d7957b).
 	// Source: ayeowch/bitnodes conf/crawl.conf.default L44 @1035ba3 (checked 2026-11-24)
 	{re: regexp.MustCompile(`^/bitnodes\.earn\.com:`), text: "Bitnodes' crawler under its 2017–2020 name, or a copy of that code", label: "Bitnodes crawler (old)"},
+	// 0xB10C on bnoc (#244, 08.12.2026): Bitnodes' code under another name, from
+	// Amazon EC2. That Metrika runs it is not confirmed, so the text says no name.
+	// Source: bitcoin-noc/network-entities entities/metrika-bitnodes.toml L5 @d390736 (checked 2026-12-23)
+	{re: regexp.MustCompile(`^/Metrika-Bitnodes:`), kind: "Crawler", text: "A crawler built on Bitnodes' code that visits every reachable node every 10 minutes and stays connected to listen for transactions and blocks", label: "Metrika-Bitnodes crawler"},
 	{re: regexp.MustCompile(`(?i)bitnodes`), text: "Named like Bitnodes, the public node map", label: "Named like Bitnodes"},
 	// Seen from one netcup address, offering nothing and gone after a second;
 	// the name fits a node map, but nothing public says whose.
@@ -989,7 +1000,7 @@ var clients = []client{
 	// crawler.py in bitcoinanatomy/bitcoinanatomy; backend/src/p2p/p2p.rs in
 	// jochemin/crawly; src/protocol.rs in danielabrozzoni/new-p2p-crawler;
 	// src/handshake/handshake.ts in OriginalEveres/bitcoin-node-scanner;
-	// bitcoin_probe.py in dutenrapha/bitcoin-topology-discovery; crawl_btcd.go
+	// bitcoin_probe.py in dutenrapha/bitcoin-p2p-crawler; crawl_btcd.go
 	// in p2pobservatory/bitcoin-crawler L35 ("/crawler:0.1/", checked
 	// 15.11.2026; no other sender found, 23.11.2026); src/main/kotlin/crawler.kt in
 	// bitcoinj/httpseed; netmine.cfg in jameslitton/coinscope (University of
@@ -1014,8 +1025,12 @@ var clients = []client{
 	{re: regexp.MustCompile(`^/new-p2p-crawler:`), text: "new-p2p-crawler, Daniela Brozzoni's crawler of reachable nodes", label: "new-p2p-crawler"},
 	// Source: OriginalEveres/bitcoin-node-scanner src/handshake/handshake.ts L157 @bd99850 (checked 2026-11-24)
 	{re: regexp.MustCompile(`^/bitcoin-node-scanner:`), text: "bitcoin-node-scanner, a crawler that asks nodes for addresses", label: "bitcoin-node-scanner"},
-	// Source: dutenrapha/bitcoin-topology-discovery bitcoin_probe.py L13 @ff1cfe0 (checked 2026-11-24)
-	{re: regexp.MustCompile(`(?i)^/topology-probe:`), kind: "Crawler", text: "A topology crawler (bitcoin-topology-discovery) that asks nodes for addresses", label: "Topology crawler"},
+	// The same project, renamed from bitcoin-topology-discovery: its README says
+	// a round is a census, not a map of who is connected to whom.
+	// Source: dutenrapha/bitcoin-p2p-crawler bitcoin_probe.py L13 @ff1cfe0 (checked 2026-12-23)
+	{re: regexp.MustCompile(`(?i)^/topology-probe:`), kind: "Crawler", text: "bitcoin-p2p-crawler under its earlier name: counts announced and reachable nodes", label: "bitcoin-p2p-crawler (old)"},
+	// Source: dutenrapha/bitcoin-p2p-crawler bitcoin_probe.py L13 @d0cc9d0 (checked 2026-12-23)
+	{re: regexp.MustCompile(`^/p2p-crawler:0\.2/$`), kind: "Crawler", text: "bitcoin-p2p-crawler, which counts announced and reachable nodes", label: "bitcoin-p2p-crawler"},
 	// Source: p2pobservatory/bitcoin-crawler crawl_btcd.go L35 @11dca5a (checked 2026-11-24)
 	{re: regexp.MustCompile(`^/crawler:0\.1/$`), text: "The crawler of P2P Observatory (IMDEA Networks)", label: "P2P Observatory crawler"},
 	// Source: jameslitton/coinscope netmine.cfg L40 @7edb2a9 (checked 2026-11-24)
@@ -1148,7 +1163,7 @@ var clients = []client{
 	// /BlockSail:/ and /your-fork:/ have no public source and stay "Other",
 	// although on that node they asked for addresses and nothing else
 	// (peer-observer, 21. to 29.10.2026); /topology-probe:/ is a crawler by its
-	// source (bitcoin_probe.py in dutenrapha/bitcoin-topology-discovery), the
+	// source (bitcoin_probe.py in dutenrapha/bitcoin-p2p-crawler), the
 	// other probes by what their names say. BIP-110 Observer collects peer
 	// user agents and services (app/crawler.py in decentralizedb/bip110-observer).
 	// nodes.mom.market and bitcoinstats.com listened to what was announced and

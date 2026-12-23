@@ -223,6 +223,13 @@
       "relays": true
     },
     {
+      "kind": "Node (other)",
+      "pattern": "^/aver-btc-listener:",
+      "flags": "",
+      "reads": "whole",
+      "relays": true
+    },
+    {
       "kind": "Crawler",
       "pattern": "^/satd:[^/(]*\\(crawler",
       "flags": "i",
@@ -454,6 +461,13 @@
       "relays": false
     },
     {
+      "kind": "Crawler",
+      "pattern": "^/Metrika-Bitnodes:",
+      "flags": "",
+      "reads": "bare",
+      "relays": false
+    },
+    {
       "kind": "Research scanner",
       "pattern": "^/btcwire:[^/]*/Satoshi:",
       "flags": "i",
@@ -576,6 +590,13 @@
       "kind": "Crawler",
       "pattern": "^/topology-probe:",
       "flags": "i",
+      "reads": "bare",
+      "relays": false
+    },
+    {
+      "kind": "Crawler",
+      "pattern": "^/p2p-crawler:0\\.2/$",
+      "flags": "",
       "reads": "bare",
       "relays": false
     },
@@ -1370,7 +1391,8 @@
     "/ZigSolo:0.1.0/": "Pool node",
     "/alt-bitnodes:0.1/": "Crawler",
     "/atlas-scout:0.1/": "Crawler",
-    "/aver-btc-listener:0.1/": "Crawler",
+    "/aver-btc-listener:0.1-090d67a/": "Node (other)",
+    "/aver-btc-listener:0.1/": "Node (other)",
     "/backbone-alpha:0.0.1/": "Other",
     "/bcoin:v1.0.0-beta.14/": "Node (bcoin)",
     "/beamchain:0.1.0/": "Node (other)",
@@ -1509,6 +1531,7 @@
     "/miningcore-btc-solo:1.1.1/": "Pool node",
     "/mrm-census:0.2/": "Crawler",
     "/multiseed:0.1/": "Other",
+    "/my-bitnodes:0.1/": "Crawler",
     "/nakamoto:0.3.0/": "Other light client",
     "/nebula:v3.0.0-20261019105927-e59406bbe71e/": "Crawler",
     "/nebula:v3.0.0-…/": "Crawler",
@@ -1525,6 +1548,7 @@
     "/open-nodes:0.1/": "Crawler",
     "/ouroboros:0.1.0/": "Node (other)",
     "/p2aburn:1.0/": "Other",
+    "/p2p-crawler:0.2/": "Crawler",
     "/p2p-extractor:0.1.0/": "Crawler",
     "/p2p-extractor:0.1/": "Crawler",
     "/p2p-observer:0.1.0/": "Crawler",
