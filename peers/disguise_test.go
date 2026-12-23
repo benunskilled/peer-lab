@@ -343,6 +343,11 @@ func TestQuietCoreNeedsSomethingOffered(t *testing.T) {
 	if got := quietCoreAbout(true, "/Satoshi:29.0.0/", &yes, quiet, map[string]int64{"inv": 70}, hour, now); got == "" {
 		t.Error("offered and still silent: want the reason")
 	}
+	// Not one ping answered: a dead connection, no proof either.
+	delete(quiet, "pong")
+	if got := quietCoreAbout(true, "/Satoshi:29.0.0/", &yes, quiet, map[string]int64{"inv": 70}, hour, now); got != "" {
+		t.Errorf("never answered a ping: %q", got)
+	}
 }
 
 // Core 32 speaks 70017; a Core 22 to 31 that does is none.
