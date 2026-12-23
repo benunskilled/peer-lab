@@ -1705,6 +1705,28 @@ test('slot fill: with the internet away nobody is judged and nobody new goes in'
   peerRotation.setEnabled(false);
 });
 
+test('slot fill: a candidate does not fail for an outage too young to be seen', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  peerRotation.setEnabled(true);
+  at(seedLivePeer({ eligible: 144, first: 90, trusted: true }), 'EU');
+  const asia = inBook('198.18.0.10', 'AS');
+  const heard = () => coreOut('ipv4', { lastrecv: Math.floor(Date.now() / 1000), conntime: Math.floor(Date.now() / 1000) - 3600 });
+  setPeers([heard()]);
+  assert.equal((await peerRotation.tick()).started, 1);
+  // The internet goes ten seconds in: at the candidate's two minutes the
+  // others have been silent for less than three.
+  t.mock.timers.tick(10 * 1000);
+  setPeers([heard()]);
+  t.mock.timers.tick(2 * MIN);
+  assert.equal((await peerRotation.tick()).reverted, 0, 'nobody was heard: no verdict');
+  assert.ok(isManual(asia));
+  // It was only a quiet moment: the next word from anyone, and it is judged.
+  setPeers([heard()]);
+  assert.equal((await peerRotation.tick()).reverted, 1);
+  assert.ok(!isManual(asia));
+  peerRotation.setEnabled(false);
+});
+
 test('the gap clock: only the part of a gap after a peer went offline is taken off', (t) => {
   t.mock.timers.enable({ apis: ['Date'], now: 10 * HOUR });
   clock.passed(10 * HOUR);

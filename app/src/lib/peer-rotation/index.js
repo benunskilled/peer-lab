@@ -247,10 +247,14 @@ let streakFor = null;
 // Longer than Core's ping interval of two minutes, answer included.
 const SILENT_MS = 3 * 60 * 1000;
 // Without lastrecv (nothing came yet), a new connection gets the same time.
-function heardLately(p, now) {
+function heardLately(p, now, within = SILENT_MS) {
   const at = p.lastrecv || p.conntime;
-  return at == null || now - at * 1000 < SILENT_MS;
+  return at == null || now - at * 1000 < within;
 }
+// A candidate that never connected fails only while another outbound peer was
+// heard this recently: an outage shows after three minutes of silence, its two
+// minutes end sooner (review 23.12.2026).
+const ONLINE_MS = 60 * 1000;
 // Core had a connection it opened by itself, since this process started.
 let coreDials = false;
 // The latest pass found the internet away.
@@ -326,7 +330,9 @@ async function pass({ quick = false } = {}) {
   if (gap) fill.restart(chain);
   // The peer list's word on each peer, as last fetched (at most a minute old).
   const kinds = peersService.peerKinds();
-  const settled = await fill.settle(peers, chain, Date.now(), { kinds });
+  const settled = await fill.settle(peers, chain, Date.now(), {
+    kinds, online: !outbound.length || outbound.some((p) => heardLately(p, Date.now(), ONLINE_MS)),
+  });
   const counted = { confirmed: settled.confirmed, reverted: settled.reverted };
   const onRow = db.instance.prepare('SELECT value FROM meta WHERE key = ?').get(ON_AT_KEY);
   const onAt = onRow ? onRow.value : null;
