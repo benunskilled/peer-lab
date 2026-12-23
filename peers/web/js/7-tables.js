@@ -82,7 +82,9 @@
         // No inbound at all is what an Umbrel node has out of the box
         // (umbrel-bitcoin: Incoming Peer Connections default to none); say
         // what brings them. Tor and I2P need no port on the router.
-        p.textContent = state.place || state.group
+        // Before Core's first answer nothing is known about any group.
+        p.textContent = !state.data.fetched_at ? "Loading peers\u2026"
+          : state.place || state.group
           ? "None here."
           : g === "inbound" ? "No inbound peers. Turn on Incoming Peer Connections in your Bitcoin Node app (Peer Settings). Tor and I2P work without opening a port."
           : "No " + LABEL[g].toLowerCase() + " peers.";

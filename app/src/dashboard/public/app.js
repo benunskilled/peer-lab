@@ -2173,7 +2173,7 @@ function renderAuto(s) {
     const head = own
       ? `<p class="auto-big">${own} is #${s.rank} of ${s.of}</p>
         <p class="hint">${hl(s.faster)} ${s.faster === 1 ? 'pool was' : 'pools were'} faster than yours, ${hl(s.even)} about even, ${hl(s.slower)} slower${s.silent ? `, ${hl(s.silent)} never sent work` : ''}.</p>`
-      : `<p class="hint">No local pool to compare with: ranked by how far behind the first job for each block each pool's job came.${s.silent ? ` ${hl(s.silent)} pools never sent work.` : ''}</p>`;
+      : `<p class="hint">No local pool to compare with: ranked by how far behind the first job for each block each pool's job came.${s.silent ? ` ${hl(s.silent)} ${s.silent === 1 ? 'pool' : 'pools'} never sent work.` : ''}</p>`;
     // The top five are the ones the button takes (R-1012-03); the rest of the
     // final with enough answers follows behind "Show all".
     // "Fastest 5" or "Without empty" (11.12.2026): the switch only when an
