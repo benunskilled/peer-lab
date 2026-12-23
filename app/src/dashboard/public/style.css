@@ -743,6 +743,9 @@ button.b-peer:hover { text-decoration-style: solid; }
    heading's own text and lays out like it, the chevron beside it. Strong
    enough to undo the panels' button look. */
 .fold-title > button.fold-btn { all: unset; display: inline-flex; align-items: center; flex-wrap: inherit; gap: inherit; min-width: 0; }
+/* In the panels a long line under the title wraps inside the button; the
+   chevron stays beside the title (23.12.2026). */
+.card.panel h2.fold-title > button.fold-btn { flex: 1 1 0; }
 .fold-title > button.fold-btn:hover { filter: none; }
 .group-card.folded { padding-bottom: 14px; }
 .group-card.folded > :not(.group-head),
