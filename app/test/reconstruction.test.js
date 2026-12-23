@@ -57,6 +57,22 @@ test('a block downloaded whole, with no compact block, is told apart', () => {
   assert.equal(classify(before, [peer(1, { recv: { block: 1_500_000 } })]).kind, 'full');
 });
 
+// Crash test, 23.12.2026: conntime is in whole seconds, so a peer that came
+// 700 ms after the snapshot reads as 300 ms older than it - and after a clock
+// set back, by hours. It brought the block and was left out.
+test('a peer newer than the snapshot counts, whatever its conntime says', () => {
+  const at = 2_000_300;
+  for (const conntime of [2000, 2000 - 7200]) {
+    const after = [
+      peer(1, { recv: { cmpctblock: 4000 } }),
+      peer(2, { conntime, sent: { getblocktxn: 60 }, recv: { cmpctblock: 9000, blocktxn: HEADER_BYTES + 500 } }),
+    ];
+    assert.deepEqual(classify(snapshot([peer(1)], at), after), { kind: 'asked', missingBytes: 500, askedPeers: ['10.0.0.2:8333'] });
+  }
+  // An older one missing from the snapshot stays unknown.
+  assert.equal(classify(snapshot([peer(3)], at), [peer(3), peer(2, { sent: { getblocktxn: 60 }, recv: { blocktxn: 900 } })]), null);
+});
+
 // Block 975049: Core's log said rebuilt from the mempool, nothing requested;
 // a peer had pushed the whole block unasked, and the counters said "full".
 // Block 975133 the same, with the whole block from a peer that had also sent

@@ -30,8 +30,10 @@ const recv = (p, m) => (p.bytesrecv_per_msg && p.bytesrecv_per_msg[m]) || 0;
 // left and came back is a new connection with counters from zero.
 function snapshot(peers, atMs) {
   const byId = new Map();
+  let lastId = -1;
   for (const p of peers || []) {
     if (p.id == null) continue;
+    lastId = Math.max(lastId, p.id);
     byId.set(p.id, {
       conntime: p.conntime ?? null,
       getblocktxn: sent(p, 'getblocktxn'),
@@ -40,12 +42,16 @@ function snapshot(peers, atMs) {
       block: recv(p, 'block'),
     });
   }
-  return { atMs, byId };
+  return { atMs, byId, lastId };
 }
 
 // The growth of each counter since `before`. A connection opened after the
 // previous snapshot counts from zero; one older than that but missing from it
-// is unknown and left out.
+// is unknown and left out. Core numbers its connections upwards, so a higher
+// id than any in the snapshot is newer whatever the clock says: conntime is
+// in whole seconds, and a clock set back dates new connections before it
+// (crash test, 23.12.2026: such a peer brought the block, was left out, and
+// "asked" read as "mempool").
 function deltas(before, peers) {
   const out = [];
   for (const p of peers || []) {
@@ -55,7 +61,8 @@ function deltas(before, peers) {
     // another start is another connection (review 22.12.2026).
     if (base && base.conntime != null && p.conntime != null && base.conntime !== p.conntime) base = null;
     if (!base) {
-      if (p.conntime == null || p.conntime * 1000 < before.atMs) continue;
+      const newer = (before.byId.size > 0 && p.id > before.lastId) || (p.conntime != null && p.conntime * 1000 >= before.atMs);
+      if (!newer) continue;
       base = { getblocktxn: 0, blocktxn: 0, cmpctblock: 0, block: 0 };
     }
     out.push({
