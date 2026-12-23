@@ -109,10 +109,6 @@ On a typical node you'll first see about ten outbound peers, and inbound ones on
 
 Tested with Bitcoin Core 32.1.
 
-### Coming from Bitcoin Lab or Peer Map
-
-Peer Lab replaces both. Uninstall Bitcoin Lab and Peer Map, then install Peer Lab. Peer Lab keeps the manual peers already set in Core that connect, but starts with its own data; nothing is imported.
-
 ## Development
 
 ```sh
