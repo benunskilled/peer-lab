@@ -79,6 +79,7 @@ test.beforeEach(() => {
 
 test.afterEach(() => {
   mock.restoreAll();
+  peerRotation._resetAwayForTest();
   // Full reset between tests except `meta` (pools_seeded and the switches) -
   // each test that cares about the rotation-enabled flag sets/resets it
   // itself via setEnabled().
@@ -1667,6 +1668,40 @@ test('the internet away for hours costs no manual peer its slot, one gone by its
   let retired = 0;
   for (let i = 0; i < 7; i += 1) { t.mock.timers.tick(10 * MIN); retired += (await peerRotation.tick()).retired; }
   assert.equal(retired, 1);
+  peerRotation.setEnabled(false);
+});
+
+test('slot fill: with the internet away nobody is judged and nobody new goes in', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  peerRotation.setEnabled(true);
+  at(seedLivePeer({ eligible: 144, first: 90, trusted: true }), 'EU');
+  const asia = inBook('198.18.0.10', 'AS');
+  const heard = Math.floor(Date.now() / 1000);
+  // Core still holds its connection, but nothing comes in over it any more.
+  const silent = coreOut('ipv4', { lastrecv: heard, conntime: heard - 3600 });
+  setPeers([silent]);
+  assert.equal((await peerRotation.tick()).started, 1);
+  inBook('198.18.0.11', 'OC');
+  t.mock.timers.tick(4 * MIN);
+  await peerRotation.tick();
+  // Past the candidate's five minutes, then Core drops the dead connection.
+  for (let i = 0; i < 6; i += 1) {
+    t.mock.timers.tick(10 * MIN);
+    if (i === 2) setPeers([]);
+    const r = await peerRotation.tick();
+    assert.deepEqual([r.started, r.reverted, r.retired], [0, 0, 0], `away, pass ${i}`);
+  }
+  assert.equal(peerRotation.readStatus().state, 'offline');
+  assert.ok(isManual(asia), 'still on trial');
+  // Back: the candidate gets its full time again, and is judged by it.
+  const back = () => setPeers([coreOut('ipv4', { lastrecv: Math.floor(Date.now() / 1000) })]);
+  t.mock.timers.tick(MIN);
+  back();
+  assert.equal((await peerRotation.tick()).reverted, 0, 'not judged by the outage');
+  t.mock.timers.tick(6 * MIN);
+  back();
+  assert.ok((await peerRotation.tick()).reverted >= 1, 'judged by its own five minutes');
+  assert.ok(!isManual(asia));
   peerRotation.setEnabled(false);
 });
 

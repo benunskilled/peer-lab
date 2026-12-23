@@ -244,10 +244,23 @@ let failStreak = 0;
 // the count over.
 let streakFor = null;
 
+// Longer than Core's ping interval of two minutes, answer included.
+const SILENT_MS = 3 * 60 * 1000;
+// Without lastrecv (nothing came yet), a new connection gets the same time.
+function heardLately(p, now) {
+  const at = p.lastrecv || p.conntime;
+  return at == null || now - at * 1000 < SILENT_MS;
+}
+// Core had a connection it opened by itself, since this process started.
+let coreDials = false;
+// The latest pass found the internet away.
+let wasAway = false;
+
 async function pass({ quick = false } = {}) {
   const idle = { enabled: false, retired: 0, started: 0, confirmed: 0, reverted: 0 };
   if (!isEnabled()) {
     clock.idle();
+    wasAway = false;
     // Nothing to fill: Core's address book need not sit in memory (R-0612-02).
     forgetBook();
     // Switched off with a trial still open - Core did not answer at that
@@ -289,12 +302,27 @@ async function pass({ quick = false } = {}) {
   // manual peer, each held against for a week (review 22.12.2026). Nobody is
   // retired for it and the time is not offline time; the rest of the pass
   // runs, so a node that dials nobody itself can still fill.
-  const isolated = !peers.some((p) => !p.inbound && p.connection_type !== 'inbound'
+  // Core drops a dead connection only after 20 minutes, but pings each one
+  // every two: all of them silent for longer says it sooner (23.12.2026).
+  const outbound = peers.filter((p) => !p.inbound && p.connection_type !== 'inbound'
     // A second node at home stays connected without the internet.
     && p.network !== 'not_publicly_routable');
+  const isolated = !outbound.some((p) => heardLately(p, Date.now()));
+  if (outbound.some((p) => p.connection_type !== 'manual')) coreDials = true;
+  // While it is away no candidate goes in and none is judged: each would
+  // fail for the outage and be held against for a day. Only where Core was
+  // seen dialling peers itself: a node that never does looks the same.
+  if (isolated && coreDials) {
+    clock.passed(Date.now(), { isolated });
+    wasAway = true;
+    writeStatus({ at: Date.now(), nextAt: nextCheckAt(fill.trials().length > 0, Date.now()), state: 'offline' });
+    return { ...idle, enabled: true };
+  }
   // Core was down since the last pass, or the clock stepped: the trials
   // start over and nobody is retired this pass (clock.js).
-  const gap = clock.passed(Date.now(), { isolated });
+  // The same when the internet is back.
+  const gap = clock.passed(Date.now(), { isolated }) || wasAway;
+  wasAway = false;
   if (gap) fill.restart(chain);
   // The peer list's word on each peer, as last fetched (at most a minute old).
   const kinds = peersService.peerKinds();
@@ -434,6 +462,7 @@ module.exports = {
   scheduled,
   reportPassForTest: reportPass,
   _resetStartPassForTest: () => { startPassDone = false; },
+  _resetAwayForTest: () => { coreDials = false; wasAway = false; },
   isEnabled,
   setEnabled,
   settleOnSwitchOff,
