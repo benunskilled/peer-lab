@@ -242,12 +242,14 @@
     // Only one group here (Outbound and Manual are often all nodes): no chip
     // for it, and its kinds, or their names, show straight away instead.
     const only = kindPool.length ? renderKindMix(mix, kindPool) : null;
-    // "syncing" and "other chain" come and go as such a peer connects or
-    // leaves: at the end of the row, so the kinds before them stay put
-    // (11.12.2026: "other chain" beside "Nodes" moved every chip after it
-    // 22 px each time, several times an hour).
+    // "other chain" comes and goes as such a peer connects or leaves: at the
+    // end of the row, so the kinds before it stay put (11.12.2026). "syncing"
+    // does too, but is what one looks for: beside "Nodes" (24.12.2026).
     if (fc) mix.appendChild(fc);
-    if (sc) mix.appendChild(sc);
+    if (sc) {
+      const nodes = mix.querySelector('[data-group="Nodes"]');
+      if (nodes) nodes.after(sc); else mix.prepend(sc);
+    }
     summary.append(h, count);
     if (mix.childElementCount) summary.appendChild(mix);
     card.appendChild(summary);
