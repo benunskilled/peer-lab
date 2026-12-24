@@ -1234,8 +1234,9 @@ const routes = {
 
   // { on: true, kind } starts a run over all, solo or shared pools (the race must be on), { on: false } ends it:
   // the choice from before the run comes back, or with `use` the five fastest join ("Use the top 5").
+  // { on: false, remove: true } drops a finished run's result and changes no pool.
   'POST /api/pools/auto': async (req, res, url) => {
-    const { on, kind = 'all', use = false, run = null, noEmpty = false } = await readBody(req);
+    const { on, kind = 'all', use = false, remove = false, run = null, noEmpty = false } = await readBody(req);
     if (typeof on !== 'boolean') return sendJson(res, 400, { ok: false, error: 'on must be true or false' });
     if (!stratumAuto.KINDS.includes(kind)) return sendJson(res, 400, { ok: false, error: 'kind must be all, solo or shared' });
     let added = null;
@@ -1244,11 +1245,12 @@ const routes = {
         // "Stop test" that comes after the run ended by itself: a day's result
         // would be deleted (review 22.12.2026).
         const { state } = stratumAuto.readState();
-        if (use !== true && state !== 'running') return sendJson(res, 200, { ok: true, state, stopped: false });
+        if (use !== true && remove !== true && state !== 'running') return sendJson(res, 200, { ok: true, state, stopped: false });
         // "Use the top 5": the five fastest of a finished run join the race - from
         // a page left open on an earlier run it would end a newer one instead.
-        added = stratumAuto.stop({ use: use === true, run: Number.isFinite(run) ? run : null, noEmpty: noEmpty === true });
-        if (use === true && added === null) return sendJson(res, 409, { ok: false, error: 'This page shows an older test. Reload it.' });
+        // "Remove" the same way.
+        added = stratumAuto.stop({ use: use === true, remove: remove === true && use !== true, run: Number.isFinite(run) ? run : null, noEmpty: noEmpty === true });
+        if ((use === true || remove === true) && added === null) return sendJson(res, 409, { ok: false, error: 'This page shows an older test. Reload it.' });
       } else {
         if (!stratumRace.isEnabled()) return sendJson(res, 409, { ok: false, error: 'switch Stratum Race on first' });
         if (stratumAuto.readState().state === 'running') return sendJson(res, 409, { ok: false, error: 'already running' });

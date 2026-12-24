@@ -667,14 +667,14 @@ function settle() {
  * many joined. `use` on a run that is not finished (a page left open from an
  * earlier run) changes nothing (R-2911-01).
  */
-function stop({ use = false, run = null, noEmpty = false } = {}) {
+function stop({ use = false, remove = false, run = null, noEmpty = false } = {}) {
   if (use) backfill();
   return db.instance.transaction(() => {
     const s = readState();
     let added = 0;
-    if (use && s.state !== 'done') return null;
+    if ((use || remove) && s.state !== 'done') return null;
     // A page still showing an earlier run: not this run's five (R-1012-03).
-    if (use && run != null && run !== s.startedAt) return null;
+    if ((use || remove) && run != null && run !== s.startedAt) return null;
     // The five, or what is left of the race's twenty beside the local pools
     // (review) - still on the list.
     const locals = chosenRows().filter((r) => r.enabled && isLocalHost(r.host)).length;

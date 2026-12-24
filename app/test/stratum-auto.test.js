@@ -862,6 +862,27 @@ test('"Stop test" after the run ended by itself keeps its result (review 22.12.2
   assert.equal((await api('/api/pools/auto', { on: false, use: false })).body.state, 'off', 'a running one is stopped');
 });
 
+test('"Remove" drops a finished result only, and leaves every pool as it is', async () => {
+  reset();
+  addPool('GoBrrr', 'gobrrr', 3333);
+  addPool('Mine', 'pool.example.org', 3333, 1);
+  const paused = addPool('Paused', 'paused.example.org', 3333, 1);
+  db.instance.prepare('UPDATE stratum_pool SET enabled = 0 WHERE id = ?').run(paused);
+  const pools = () => db.instance.prepare('SELECT * FROM stratum_pool ORDER BY id').all();
+  const before = pools();
+  const meta = (state) => db.instance.prepare("INSERT OR REPLACE INTO meta (key, value) VALUES ('stratum_auto', ?)").run(JSON.stringify({ state, startedAt: 5, finishedAt: 6, ownId: null, kind: 'all', places: 2, before: [] }));
+  meta('running');
+  assert.equal((await api('/api/pools/auto', { on: false, remove: true, run: 5 })).status, 409, 'a running test is not a result');
+  assert.equal(auto.readState().state, 'running');
+  meta('done');
+  assert.equal((await api('/api/pools/auto', { on: false, remove: true, run: 4 })).status, 409, 'a page on an earlier run');
+  assert.equal(auto.readState().state, 'done');
+  const r = await api('/api/pools/auto', { on: false, remove: true, run: 5 });
+  assert.equal(r.status, 200);
+  assert.equal(r.body.state, 'off');
+  assert.deepEqual(pools(), before);
+});
+
 test('settle(): a choice given back does not bring the retired EU CKPool back (review 22.12.2026)', () => {
   reset();
   const eu = addPool('CKPool Solo EU', 'eusolo.ckpool.org', 3333, 0, 0);

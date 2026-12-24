@@ -2237,7 +2237,7 @@ function renderAuto(s) {
       ${sw}
       ${list}
       ${all}
-      <div class="auto-btns">${topN ? `<button type="button" data-action="auto-use">Use the top ${topN}</button>` : ''}<button type="button" class="secondary" data-action="auto-again">Run again</button></div>
+      <div class="auto-btns">${topN ? `<button type="button" data-action="auto-use">Use the top ${topN}</button>` : ''}<button type="button" class="secondary" data-action="auto-again">Run again</button><button type="button" class="secondary" data-action="auto-remove">Remove</button></div>
       ${topN ? `<p class="hint">Replaces the pools you raced before.${own ? ' Your own pool stays.' : ''}</p>` : ''}</details>`;
   }
   setHtml('auto-card', html);
@@ -2314,6 +2314,21 @@ async function setAuto(on, use = false) {
     const s = await api('/api/pools/auto').catch(() => null);
     if (s) { box.checked = s.state === 'running'; renderAuto(s); }
     refreshPools();
+  }
+}
+
+// The result goes, the race and its pools stay. A page left open on an earlier
+// run is refused, as with "Use the top 5".
+async function removeResult(btn) {
+  if (btn.disabled) return;
+  btn.disabled = true;
+  try {
+    await api('/api/pools/auto', { method: 'POST', body: JSON.stringify({ on: false, remove: true, run: autoStatus && autoStatus.startedAt }) });
+  } catch (err) {
+    showToast(`Could not change Find your fastest pool: ${err.message}`, 'error');
+  } finally {
+    btn.disabled = false;
+    renderAuto(await api('/api/pools/auto').catch(() => null));
   }
 }
 
@@ -2421,6 +2436,7 @@ document.getElementById('auto-card').addEventListener('click', (e) => {
   if (b.dataset.action === 'auto-use') setAuto(false, true);
   if (b.dataset.action === 'copy-text') copyText(b.dataset.text, b);
   if (b.dataset.action === 'auto-again') askAuto();
+  if (b.dataset.action === 'auto-remove') removeResult(b);
 });
 document.getElementById('auto-card').addEventListener('click', (e) => {
   const b = e.target.closest('button[data-no-empty]');
