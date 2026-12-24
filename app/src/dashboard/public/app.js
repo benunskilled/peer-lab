@@ -2237,7 +2237,7 @@ function renderAuto(s) {
       ${sw}
       ${list}
       ${all}
-      <div class="auto-btns">${topN ? `<button type="button" data-action="auto-use">Use the top ${topN}</button>` : ''}<button type="button" class="secondary" data-action="auto-again">Run again</button><button type="button" class="secondary" data-action="auto-remove">Remove</button></div>
+      <div class="auto-btns">${topN ? `<button type="button" data-action="auto-use">Use the top ${topN}</button>` : ''}<button type="button" class="secondary" data-action="auto-again">Run again</button><button type="button" class="secondary" data-action="auto-remove">Remove result</button></div>
       ${topN ? `<p class="hint">Replaces the pools you raced before.${own ? ' Your own pool stays.' : ''}</p>` : ''}</details>`;
   }
   setHtml('auto-card', html);

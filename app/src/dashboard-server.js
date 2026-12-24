@@ -1248,7 +1248,7 @@ const routes = {
         if (use !== true && remove !== true && state !== 'running') return sendJson(res, 200, { ok: true, state, stopped: false });
         // "Use the top 5": the five fastest of a finished run join the race - from
         // a page left open on an earlier run it would end a newer one instead.
-        // "Remove" the same way.
+        // "Remove result" the same way.
         added = stratumAuto.stop({ use: use === true, remove: remove === true && use !== true, run: Number.isFinite(run) ? run : null, noEmpty: noEmpty === true });
         if ((use === true || remove === true) && added === null) return sendJson(res, 409, { ok: false, error: 'This page shows an older test. Reload it.' });
       } else {

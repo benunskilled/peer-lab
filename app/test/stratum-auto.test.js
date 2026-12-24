@@ -862,7 +862,7 @@ test('"Stop test" after the run ended by itself keeps its result (review 22.12.2
   assert.equal((await api('/api/pools/auto', { on: false, use: false })).body.state, 'off', 'a running one is stopped');
 });
 
-test('"Remove" drops a finished result only, and leaves every pool as it is', async () => {
+test('"Remove result" drops a finished result only, and leaves every pool as it is', async () => {
   reset();
   addPool('GoBrrr', 'gobrrr', 3333);
   addPool('Mine', 'pool.example.org', 3333, 1);
