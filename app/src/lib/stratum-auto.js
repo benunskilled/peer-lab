@@ -539,7 +539,9 @@ function fastest(n, skip = null) {
               -- never the database's whim (R-0312-03 C).
               ORDER BY final_ms IS NULL, final_ms, final_firsts DESC, first_ms, firsts DESC, score_ms IS NULL, score_ms, pos`)
     .all(SCREEN_BLOCKS, MIN_REPORTS, FINAL_BLOCKS, MIN_REPORTS);
-  return rows.filter((r) => !(skip && r.pool_id != null && skip.has(r.pool_id))).slice(0, n);
+  // Before the cut: a pool gone from the list since the run cannot be taken,
+  // and the next one fills its place (24.12.2026).
+  return rows.filter((r) => catalog.find(r.host, r.port) && !(skip && r.pool_id != null && skip.has(r.pool_id))).slice(0, n);
 }
 
 // Pools whose first job was coinbase-only on most blocks they answered in
@@ -639,7 +641,7 @@ function finish(s, now, races) {
   // Not kept: from here on the choice is the owner's to change.
   const { before, ...rest } = s;
   writeState({ ...rest, state: 'done', finishedAt: now, ownMs: ownScore(s.ownId, races), ownFirstMs: behindFirstOn(s.ownId, races) });
-  db.moveEuCkpool(); // as in settle()
+  db.movePools(); // as in settle()
 }
 
 /**
@@ -657,7 +659,7 @@ function settle() {
   }).immediate();
   // The choice given back may name the retired EU CKPool, moved when the
   // database was opened (review 22.12.2026).
-  db.moveEuCkpool();
+  db.movePools();
 }
 
 /**
@@ -700,7 +702,7 @@ function stop({ use = false, remove = false, run = null, noEmpty = false } = {})
     // when it ended, and the owner may have changed it since.
     if (s.state === 'running') restoreBefore(s);
     db.instance.prepare('DELETE FROM meta WHERE key = ?').run(META_KEY);
-    db.moveEuCkpool(); // as in settle()
+    db.movePools(); // as in settle()
     return added;
   }).immediate();
 }

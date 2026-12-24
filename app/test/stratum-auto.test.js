@@ -1014,3 +1014,23 @@ test('two local pools, one with too few blocks: the first switched on stays the 
   auto.start(i * 10 * MIN, () => 0.5);
   assert.equal(auto.readState().ownId, first);
 });
+
+test('a pool gone from the list since the run: "Use the top 5" still takes five, the next one moves up (24.12.2026)', () => {
+  reset();
+  addPool('GoBrrr', 'gobrrr', 3333);
+  auto.start(0, () => 0.5);
+  let i = 1;
+  while (auto.readState().state === 'running' && i < 1000) {
+    block(i * 10 * MIN, () => 0);
+    auto.step(i * 10 * MIN + 1);
+    i += 1;
+  }
+  const before = auto.status().fastest.map((p) => p.host);
+  assert.equal(before.length, 5);
+  db.instance.prepare(`UPDATE stratum_auto_pool SET host = 'gone.example.org' WHERE host = ?`).run(before[0]);
+  const after = auto.status().fastest.map((p) => p.host);
+  assert.equal(after.length, 5);
+  assert.deepEqual(after.slice(0, 4), before.slice(1), 'the others keep their order');
+  assert.equal(auto.stop({ use: true }), 5);
+  assert.deepEqual(racing().map((p) => p.host).filter((h) => h !== 'gobrrr').sort(), after.slice().sort(), 'the button takes the five the page showed');
+});

@@ -121,3 +121,20 @@ test('whether a pool is this Umbrel\'s own pool app reaches the page, for the bl
   ] });
   assert.deepEqual(page.stratum.entries.map((e) => e.local), [true, false, false]);
 });
+
+test('a pool ticked from the list stays barred from this network after it left the list; one added by hand is not (24.12.2026)', () => {
+  race.active.clear();
+  const add = (label, port, isDefault) => Number(db.instance
+    .prepare('INSERT INTO stratum_pool (label, host, port, enabled, is_default, created_at) VALUES (?, ?, ?, 1, ?, 0)')
+    .run(label, '127.0.0.1', port, isDefault).lastInsertRowid);
+  const gone = add('Gone', 1, 1);
+  const mine = add('Mine', 2, 0);
+  race.syncConnections();
+  try {
+    assert.equal(race.active.get(gone).conn.publicOnly, true);
+    assert.equal(race.active.get(mine).conn.publicOnly, false);
+  } finally {
+    race.shutDownRace();
+    db.instance.prepare('DELETE FROM stratum_pool WHERE id IN (?, ?)').run(gone, mine);
+  }
+});

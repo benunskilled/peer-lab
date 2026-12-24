@@ -469,7 +469,7 @@ function openOnce(cacheKiB) {
   addPairedColumn();
   addLaterColumns();
   guardDeleteTrigger();
-  moveEuCkpool();
+  movePools();
   // Which Bitcoin network this file belongs to (config resolveSqlitePath).
   db.prepare(`INSERT OR IGNORE INTO meta (key, value) VALUES ('network', ?)`).run(config.bitcoin.network);
   // The UTC day the sync count began (lib/sync-help.js): "since 11 Dec 2026".
@@ -692,12 +692,14 @@ function addLaterColumns() {
 // its pools stay as they are until it ends, and the next open moves it. A
 // test that ends puts back the pools from before it, eusolo too: the next
 // open moves it again, and the two are never ticked at once.
-const EU_CKPOOL = { host: 'eusolo.ckpool.org', port: 3333 };
-const FR_CKPOOL = { label: 'CKPool Solo France', host: 'frsolo.ckpool.org', port: 3333 };
-function moveEuCkpool() {
+//
+// DownUnderPool moved from port 3333 to 3336 (23.12.2026, 1.6.0), the same way.
+const MOVED_POOLS = [
+  { from: { host: 'eusolo.ckpool.org', port: 3333 }, to: { label: 'CKPool Solo France', host: 'frsolo.ckpool.org', port: 3333 } },
+  { from: { host: 'mine.downunderpool.xyz', port: 3333 }, to: { label: 'DownUnderPool', host: 'mine.downunderpool.xyz', port: 3336 } },
+];
+function movePools() {
   db.transaction(() => {
-    const eu = db.prepare(`SELECT id, enabled FROM stratum_pool WHERE lower(host) = ? AND port = ? AND chosen = 1`).get(EU_CKPOOL.host, EU_CKPOOL.port);
-    if (!eu) return;
     // The pools test's state (stratum-auto.js readState).
     const run = db.prepare(`SELECT value FROM meta WHERE key = 'stratum_auto'`).get();
     try {
@@ -705,15 +707,19 @@ function moveEuCkpool() {
     } catch {
       // unreadable: the test reads it as off too
     }
-    db.prepare(`UPDATE stratum_pool SET chosen = 0, enabled = 0 WHERE id = ?`).run(eu.id);
-    const fr = db.prepare(`SELECT id FROM stratum_pool WHERE lower(host) = ? AND port = ?`).get(FR_CKPOOL.host, FR_CKPOOL.port);
-    if (fr) {
-      db.prepare(`UPDATE stratum_pool SET chosen = 1, enabled = MAX(enabled, ?), label = ? WHERE id = ?`).run(eu.enabled, FR_CKPOOL.label, fr.id);
-    } else {
-      db.prepare(`INSERT INTO stratum_pool (label, host, port, enabled, is_default, created_at) VALUES (?, ?, ?, ?, 1, ?)`)
-        .run(FR_CKPOOL.label, FR_CKPOOL.host, FR_CKPOOL.port, eu.enabled, Date.now());
+    for (const { from, to } of MOVED_POOLS) {
+      const old = db.prepare(`SELECT id, enabled FROM stratum_pool WHERE lower(host) = ? AND port = ? AND chosen = 1`).get(from.host, from.port);
+      if (!old) continue;
+      db.prepare(`UPDATE stratum_pool SET chosen = 0, enabled = 0 WHERE id = ?`).run(old.id);
+      const row = db.prepare(`SELECT id FROM stratum_pool WHERE lower(host) = ? AND port = ?`).get(to.host, to.port);
+      if (row) {
+        db.prepare(`UPDATE stratum_pool SET chosen = 1, enabled = MAX(enabled, ?), label = ? WHERE id = ?`).run(old.enabled, to.label, row.id);
+      } else {
+        db.prepare(`INSERT INTO stratum_pool (label, host, port, enabled, is_default, created_at) VALUES (?, ?, ?, ?, 1, ?)`)
+          .run(to.label, to.host, to.port, old.enabled, Date.now());
+      }
+      logger.info('pool moved to its new address', { label: to.label, host: to.host, port: to.port, paused: !old.enabled });
     }
-    logger.info('EU CKPool moved to its French server', { paused: !eu.enabled });
   }).immediate();
 }
 
@@ -1007,7 +1013,7 @@ module.exports = {
   resetPeerData,
   resetPoolHistory,
   endOldRun,
-  moveEuCkpool,
+  movePools,
   guardDeleteTrigger,
   PEER_DATA_TABLES,
   rebuildRelayStats,
