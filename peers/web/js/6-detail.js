@@ -204,7 +204,7 @@
     breakdown.appendChild(headers);
     const body = pdEl("div", "pd-traffic-group");
     // Each direction comes as [transactions, blocks, addresses, other] (peers.go);
-    // a recording from before 1.5.1 has them by name, which reads the same.
+    // a recording from before 1.6.0 has them by name, which reads the same.
     const NAMES = ["transactions", "blocks", "addresses", "other"];
     const at = (counters, key) => counters == null ? null : Array.isArray(counters) ? counters[key] : counters[NAMES[key]];
     ["Transactions", "Blocks / headers", "Addresses", "Other messages"].forEach((label, key) => {

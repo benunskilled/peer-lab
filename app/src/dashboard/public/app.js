@@ -2322,6 +2322,7 @@ async function setAuto(on, use = false) {
 async function removeResult(btn) {
   if (btn.disabled) return;
   btn.disabled = true;
+  poolsSeq += 1; // a refresh under way still has the result: it must not draw it again
   try {
     await api('/api/pools/auto', { method: 'POST', body: JSON.stringify({ on: false, remove: true, run: autoStatus && autoStatus.startedAt }) });
   } catch (err) {
@@ -2329,6 +2330,7 @@ async function removeResult(btn) {
   } finally {
     btn.disabled = false;
     renderAuto(await api('/api/pools/auto').catch(() => null));
+    refreshPools();
   }
 }
 
