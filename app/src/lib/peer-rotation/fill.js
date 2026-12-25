@@ -314,21 +314,22 @@ function whyNot(session, fake = false, fork = null) {
 /**
  * Settle the candidates on trial: keep each Core holds a working connection
  * to, wait while its trial runs, take it out once that is over. `force`
- * settles now either way - the slot fill is being switched off. Returns how
+ * settles now either way - the slot fill is being switched off. `online` false:
+ * the internet may be away, so nobody fails for not connecting. Returns how
  * many ended which way, and the addresses taken out (`gone`).
  */
-async function settle(peers, chain, now = Date.now(), { force = false, kinds = null } = {}) {
+async function settle(peers, chain, now = Date.now(), { force = false, kinds = null, online = true } = {}) {
   const out = { confirmed: 0, reverted: 0, left: 0, waiting: 0, gone: [] };
   const verdicts = verdictsByKey(kinds);
   for (const trial of trials()) {
-    const r = await settleOne(trial, peers, chain, now, force, (session) => (session ? verdicts.get(keyOf(trial.address)) : null));
+    const r = await settleOne(trial, peers, chain, now, force, (session) => (session ? verdicts.get(keyOf(trial.address)) : null), online);
     out[r] += 1;
     if (r === 'reverted') out.gone.push(trial.address);
   }
   return out;
 }
 
-async function settleOne(trial, peers, chain, now, force, verdictOf = () => null) {
+async function settleOne(trial, peers, chain, now, force, verdictOf = () => null, online = true) {
   const row = db.instance.prepare('SELECT kept FROM trusted_peer WHERE address = ?').get(trial.address);
   if (!row && now - trial.startedAt < ADDING_MS) return 'waiting';
   // Given the padlock by hand while on trial: a person's decision, and it
@@ -373,6 +374,7 @@ async function settleOne(trial, peers, chain, now, force, verdictOf = () => null
   // far: no connection at all, a connection with no header height yet, or a
   // height that is not ours.
   if (!force && !fake && !fork && now < decideAt(trial, session)) return 'waiting';
+  if (!force && !session && !online) return 'waiting';
 
   // Out of the set first, then the trial is closed: a crash in between leaves
   // a trial whose candidate is gone, which the next pass reads as 'left'.

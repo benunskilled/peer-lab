@@ -392,8 +392,11 @@ function askedPing(n) {
 // first such block. Changes only with a new block.
 let reconLastCache = null;
 function reconstructionLast(n = ROUTE_MEDIAN_BLOCKS) {
-  const head = db.instance.prepare(`SELECT MAX(id) AS id, MAX(CASE WHEN recon IS NOT NULL THEN id END) AS told FROM relay_race`).get();
-  if (!head || head.told == null) return null;
+  // Each from the newest block back, not over every block ever: this runs on
+  // every request (review 22.12.2026).
+  const newest = (where) => db.instance.prepare(`SELECT id FROM relay_race ${where} ORDER BY id DESC LIMIT 1`).get()?.id ?? null;
+  const head = { id: newest(''), told: newest('WHERE recon IS NOT NULL') };
+  if (head.told == null) return null;
   const key = `${head.id}:${head.told}:${n}`;
   if (reconLastCache && reconLastCache.key === key) return reconLastCache.value;
   const r = db.instance

@@ -72,6 +72,10 @@ func fakeAbout(subver, walletAbout string, services []string) string {
 		}
 	default:
 		guess = "unknown software"
+		// Not a name of Core's: what it did claim (review 22.12.2026).
+		if !claimedCore.MatchString(subver) && claimOf(subver) != "" {
+			claim = claimOf(subver)
+		}
 	}
 	return "Claims: " + claim + "\nProbably: " + guess
 }

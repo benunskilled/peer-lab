@@ -42,3 +42,15 @@ test('the race table carries it, with Bassin on IPC once the relay profiler note
   db.instance.prepare(`INSERT OR REPLACE INTO meta (key, value) VALUES ('bitcoin_ipc', '1')`).run();
   assert.equal(row('Bassin').path, 'ipc');
 });
+
+// Bassin's own log before the switch (lib/bassin-log.js, 21.12.2026): the
+// switch on and Bassin started before Core's socket was there took ZMQ.
+test('Bassin: its log decides, the switch only when the log says nothing', () => {
+  const b = (ipc, seen) => blockPath({ host: 'bassin_ckpool_1', port: 3333 }, isLocalHost, ipc, seen);
+  assert.equal(b(true, 'zmq'), 'zmq-missed');
+  assert.equal(b(false, 'zmq'), 'zmq');
+  assert.equal(b(false, 'ipc'), 'ipc', 'this app read the switch before it was turned on');
+  assert.equal(b(true, null), 'ipc');
+  assert.equal(b(false, null), 'zmq');
+  assert.equal(blockPath({ host: 'gobrrr-pool_ckpool_1', port: 3333 }, isLocalHost, true, 'ipc'), 'zmq', 'only Bassin');
+});

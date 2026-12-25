@@ -75,7 +75,7 @@
    "country": "DE",
    "region": "Hesse",
    "kind": "solo",
-   "source": "https://stratum.bitaxe.de/en/",
+   "source": "https://pool.bitaxe.de/en/",
    "sv2": "https://pool.bitaxe.de/faq/"
   },
   {
@@ -209,7 +209,7 @@
    "country": "DE",
    "region": "Saxony",
    "kind": "solo",
-   "source": null,
+   "source": "https://pool.satoshiradio.nl/",
    "since": "1.0.0"
   },
   {
@@ -359,7 +359,7 @@
    "country": "GB",
    "region": "England",
    "kind": "solo",
-   "source": null,
+   "source": "https://academy.braiins.com/en/braiins-pool/solo-mining/",
    "since": "1.0.0"
   },
   {
@@ -498,7 +498,7 @@
    "country": null,
    "region": null,
    "kind": "shared",
-   "source": "https://trustpool.cc/static/stratums_en.pdf",
+   "source": "https://t.me/s/trustpoolnews/2113",
    "routed": true
   },
   {
@@ -960,7 +960,7 @@
    "port": 3333,
    "country": "FR",
    "region": "Hauts-de-France",
-   "kind": "shared",
+   "kind": "solo",
    "source": "https://solopool.fr/faq.html"
   },
   {
@@ -1003,15 +1003,6 @@
    "routed": true
   },
   {
-   "name": "Molepool",
-   "host": "eu.molepool.com",
-   "port": 3450,
-   "country": "DE",
-   "region": "Hesse",
-   "kind": "solo",
-   "source": "https://btc.molepool.com/help"
-  },
-  {
    "name": "SoloPool.eu",
    "host": "btc.solopool.eu",
    "port": 3337,
@@ -1037,15 +1028,6 @@
    "region": "West Bengal",
    "kind": "solo",
    "source": "https://xppool.in/"
-  },
-  {
-   "name": "X39 Mining",
-   "host": "mining.x39matrix.org",
-   "port": 3333,
-   "country": "US",
-   "region": "Illinois",
-   "kind": "solo",
-   "source": "https://mining.x39matrix.org/"
   },
   {
    "name": "MergedHash",
@@ -1109,7 +1091,7 @@
    "port": 3333,
    "country": "DE",
    "region": "Hesse",
-   "kind": "shared",
+   "kind": "solo",
    "source": "https://solo100.org/"
   },
   {
@@ -1157,15 +1139,6 @@
    "region": "Bavaria",
    "kind": "shared",
    "source": "https://ctrlpool.com/mine"
-  },
-  {
-   "name": "UnlockPool",
-   "host": "pool.unlockpool.com",
-   "port": 3334,
-   "country": "TH",
-   "region": "Bangkok",
-   "kind": "shared",
-   "source": "https://pool.unlockpool.com/"
   },
   {
    "name": "NKPOOL",
@@ -1256,15 +1229,6 @@
    "region": "Maharashtra",
    "kind": "solo",
    "source": "https://argfamining.com/btc_how_to_mine.html"
-  },
-  {
-   "name": "Molepool RU",
-   "host": "ru.molepool.com",
-   "port": 3450,
-   "country": "RU",
-   "region": "Saint Petersburg",
-   "kind": "solo",
-   "source": "https://btc.molepool.com/help"
   },
   {
    "name": "NexusPool LA",
@@ -1462,15 +1426,6 @@
    "source": "https://minepoolis.com/site/mining/BTC"
   },
   {
-   "name": "LEPool",
-   "host": "mine.legendecho.net",
-   "port": 3333,
-   "country": "DE",
-   "region": "Baden-Wurttemberg",
-   "kind": "shared",
-   "source": "https://legendecho.net/"
-  },
-  {
    "name": "OwnBlock EU",
    "host": "btc.eu.ownblock.io",
    "port": 6262,
@@ -1584,15 +1539,6 @@
    "source": "https://lax.parasite.wtf/"
   },
   {
-   "name": "Hashora",
-   "host": "hashora.cc",
-   "port": 3333,
-   "country": "GB",
-   "region": "England",
-   "kind": "solo",
-   "source": "https://hashora.cc/"
-  },
-  {
    "name": "OurPool",
    "host": "btc.ourpool.io",
    "port": 4444,
@@ -1618,15 +1564,6 @@
    "region": "Basque Country",
    "kind": "solo",
    "source": "https://cibermonedas.uk/"
-  },
-  {
-   "name": "HashMiner",
-   "host": "btc.hashminer.io",
-   "port": 3333,
-   "country": "KZ",
-   "region": "Almaty",
-   "kind": "shared",
-   "source": "https://hashminer.io/"
   },
   {
    "name": "K8X",
@@ -1674,25 +1611,6 @@
    "source": "https://miners.science/"
   },
   {
-   "name": "HashPoolPro",
-   "host": "hashpoolpro.com",
-   "port": 3333,
-   "country": null,
-   "region": null,
-   "kind": "shared",
-   "source": "https://hashpoolpro.com/",
-   "routed": true
-  },
-  {
-   "name": "Hit A Block",
-   "host": "hitablock.com",
-   "port": 3333,
-   "country": "GB",
-   "region": "England",
-   "kind": "solo",
-   "source": "https://hitablock.com/"
-  },
-  {
    "name": "LoneHash",
    "host": "lonehash.eu",
    "port": 3334,
@@ -1722,10 +1640,10 @@
   {
    "name": "DownUnderPool",
    "host": "mine.downunderpool.xyz",
-   "port": 3333,
+   "port": 3336,
    "country": "AU",
    "region": "New South Wales",
-   "kind": "solo",
+   "kind": "shared",
    "source": "https://downunderpool.xyz/"
   },
   {

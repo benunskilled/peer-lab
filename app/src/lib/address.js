@@ -142,6 +142,12 @@ function addressKey(address, network = 'mainnet') {
     } catch {
       // not an IPv6 literal after all - compare it as written
     }
+    // IPv4 written as IPv6 (::ffff:c633:6401) is that IPv4 address to Core.
+    const mapped = host.match(/^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/);
+    if (mapped) {
+      const [hi, lo] = mapped.slice(1).map((h) => parseInt(h, 16));
+      host = `${hi >> 8}.${hi & 255}.${lo >> 8}.${lo & 255}`;
+    }
   }
   return formatAddress(host, port || DEFAULT_PORTS[network] || 8333);
 }

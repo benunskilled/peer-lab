@@ -122,7 +122,9 @@ function upsertSessions(peers, nowMs = Date.now()) {
     for (const s of openSessions) {
       const peer = peerByAddress.get(s.address);
       if (!peer) {
-        closeStmt.run(nowMs, s.id);
+        // nowMs can be the time of a copy up to a minute old (peers-service.js),
+        // older than a session a fresher read opened: never end one before it began.
+        closeStmt.run(Math.max(s.started_at, nowMs), s.id);
       } else if (!isSameSession(s, peer)) {
         // Reconnected since the last poll. Close the old session at the
         // connection time of the new one rather than "now", so the gap lands
@@ -357,13 +359,11 @@ async function pollOnce() {
   } catch (err) {
     logger.debug('sync count failed', { error: err.message });
   }
-  // Counted in memory, written every few minutes (tx-supply.js); test build only.
-  if (TX_SUPPLY) {
-    try {
-      txSupply.note(peers, atMs);
-    } catch (err) {
-      logger.debug('tx supply count failed', { error: err.message });
-    }
+  // Counted in memory, written every few minutes (tx-supply.js).
+  try {
+    txSupply.note(peers, atMs);
+  } catch (err) {
+    logger.debug('tx supply count failed', { error: err.message });
   }
   logger.debug('poll complete', { peers: peers.length });
   return true;
@@ -465,12 +465,7 @@ function flushTraffic() {
 }
 
 const TX_SUPPLY_FLUSH_MS = 5 * 60 * 1000;
-// A measurement for the test build only (09.12.2026): counted and written
-// only with TX_SUPPLY=1, which the test store sets; the released app leaves
-// the columns empty.
-const TX_SUPPLY = process.env.TX_SUPPLY === '1';
 function flushTxSupply() {
-  if (!TX_SUPPLY) return;
   try {
     txSupply.flush();
   } catch (err) {
@@ -488,9 +483,15 @@ async function main() {
     },
   });
   setInterval(flushTraffic, config.trafficFlushMs).unref?.();
-  if (TX_SUPPLY) setInterval(flushTxSupply, TX_SUPPLY_FLUSH_MS).unref?.();
+  setInterval(flushTxSupply, TX_SUPPLY_FLUSH_MS).unref?.();
 
-  db.open();
+  // A small page cache, as for stratum-race (R-0612-02): the poll reads and
+  // writes the few hundred open sessions, and the daily prunes walk each range
+  // once, where a bigger cache holds nothing they read again. Measured on 1.5
+  // million relay rows: a 20,000-row prune step, Slot Fill's ranking query
+  // and the relay_observation rebuild took the same time with 4 MB as with
+  // the default 16 MB.
+  db.open({ cacheKiB: 4096 });
   logger.info('starting', { intervalMs: config.peerPollIntervalMs });
   health.start(db, 'peer-profiler', logger);
 

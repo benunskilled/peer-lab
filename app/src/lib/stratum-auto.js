@@ -57,6 +57,10 @@ const FINAL_POOLS = 15;
 // empty" then has its five from the final too, measured on the same blocks.
 const FINAL_CLEAN = 5;
 const FINAL_BLOCKS = SCREEN_BLOCKS;
+// Blocks from before the run count as its test only when about as many public
+// pools raced as in a group of the run: alone or among a few a pool is first
+// at 0 ms however slow it is, and took a place in the final (review 22.12.2026).
+const TAKEOVER_POOLS = 10;
 const EVEN_MS = 50;
 // A pool just switched in needs a moment to connect and get its first job;
 // a block inside that moment is not its chance yet. Three minutes: a connect
@@ -162,9 +166,10 @@ function writeState(s) {
     .run(META_KEY, JSON.stringify(s));
 }
 
-// Running or finished and not yet taken: nothing in the pool list changes by hand.
+// Running: nothing in the pool list changes by hand. A finished run only leaves
+// its result on the page, and the owner's race goes on beside it (22.12.2026).
 function locked() {
-  return readState().state !== 'off';
+  return readState().state === 'running';
 }
 
 const chosenRows = () => db.instance.prepare('SELECT * FROM stratum_pool WHERE chosen = 1 ORDER BY id').all();
@@ -352,6 +357,27 @@ function ownScore(ownId, races) {
 
 const byScore = (a, b) => (a.scoreMs ?? Infinity) - (b.scoreMs ?? Infinity);
 
+// Which local pool "vs yours" is measured against: with two or more, the
+// fastest over the last blocks, if it has SCREEN_BLOCKS of them - the run
+// asks whether any pool beats the best one here (21.12.2026: GoBrrr over ZMQ
+// was the yardstick beside Bassin over IPC, and every pool looked faster).
+// Fixed at the start: each pool's number is saved against it. Otherwise the
+// first one switched on, as before.
+function yardstick(own) {
+  const first = own.find((r) => r.enabled)?.id ?? own[0]?.id ?? null;
+  if (own.length < 2) return first;
+  const races = coreRaces({ last: HISTORY_RACES });
+  let best = null;
+  for (const r of own) {
+    if (!r.enabled) continue;
+    const times = races.map((race) => afterCore(race, r.id)).filter((t) => t !== undefined);
+    if (times.length < SCREEN_BLOCKS) continue;
+    const mean = times.reduce((a, b) => a + b, 0) / times.length;
+    if (!best || mean < best.mean) best = { id: r.id, mean };
+  }
+  return best ? best.id : first;
+}
+
 /**
  * Who the run would start with: the local pools, the listed pools racing
  * now that already have their 10 blocks, and the queue.
@@ -368,7 +394,7 @@ function emptyOn(poolId, races) {
 function plan(kind = 'all') {
   const rows = chosenRows();
   const own = rows.filter((r) => isLocalHost(r.host));
-  const ownId = own.find((r) => r.enabled)?.id ?? own[0]?.id ?? null;
+  const ownId = yardstick(own);
   const publicRows = rows.filter((r) => !isLocalHost(r.host));
   // Only pools that race now: a paused one is not known to work (R-2811-04).
   // A pool added by hand that is not on the list is not part of a run.
@@ -377,6 +403,8 @@ function plan(kind = 'all') {
     return r.enabled && e && ofKind(kind)(e);
   });
   const history = racing.length ? coreRaces({ last: HISTORY_RACES }) : [];
+  const ownIds = new Set(own.map((r) => r.id));
+  const fullGroup = (race) => [...race.ms.keys()].filter((id) => !ownIds.has(id)).length >= TAKEOVER_POOLS;
   const done = new Set();
   const tested = [];
   for (const r of racing) {
@@ -389,7 +417,7 @@ function plan(kind = 'all') {
     // pool here, not in the run - such a pool is tested in the run (R-2911-01,
     // review).
     const mine = history.slice(-SCREEN_BLOCKS);
-    if (mine.length < SCREEN_BLOCKS || !mine.every((race) => race.ms.has(r.id))) continue;
+    if (mine.length < SCREEN_BLOCKS || !mine.every((race) => race.ms.has(r.id) && fullGroup(race))) continue;
     done.add(k);
     tested.push({ row: r, entry: e, ...statsOn(r.id, mine), ...vsOwnOn(r.id, ownId, mine),
       firstMs: behindFirstOn(r.id, mine), firsts: firstsOn(r.id, mine), empty: emptyOn(r.id, mine) });
@@ -464,10 +492,11 @@ function start(now = Date.now(), random = Math.random, kind = 'all') {
     // The owner's choice as it was: back when the run is stopped without
     // "Use the top 5" (R-0312-03: it stayed replaced, a favourite added by hand
     // switched off for good).
-    // "Run again" after a run: its choice is already the run's, so the one
-    // from before that run is kept (R-0712-06: a favourite was lost).
+    // Started over while one runs: its choice is already the run's, so the one
+    // from before that run is kept (R-0712-06: a favourite was lost). After a
+    // finished one the choice is the owner's own again, edits and all.
     const prev = readState();
-    const before = prev.state !== 'off' && Array.isArray(prev.before) ? prev.before
+    const before = prev.state === 'running' && Array.isArray(prev.before) ? prev.before
       : db.instance.prepare('SELECT id, chosen, enabled, label FROM stratum_pool').all();
     const ins = db.instance.prepare(`INSERT INTO stratum_auto_pool
       (host, port, pool_id, status, pos, joined_at, ended_at, blocks, misses, reports, score_ms, vs_own_ms, paired, first_ms, firsts)
@@ -510,7 +539,9 @@ function fastest(n, skip = null) {
               -- never the database's whim (R-0312-03 C).
               ORDER BY final_ms IS NULL, final_ms, final_firsts DESC, first_ms, firsts DESC, score_ms IS NULL, score_ms, pos`)
     .all(SCREEN_BLOCKS, MIN_REPORTS, FINAL_BLOCKS, MIN_REPORTS);
-  return rows.filter((r) => !(skip && r.pool_id != null && skip.has(r.pool_id))).slice(0, n);
+  // Before the cut: a pool gone from the list since the run cannot be taken,
+  // and the next one fills its place (24.12.2026).
+  return rows.filter((r) => catalog.find(r.host, r.port) && !(skip && r.pool_id != null && skip.has(r.pool_id))).slice(0, n);
 }
 
 // Pools whose first job was coinbase-only on most blocks they answered in
@@ -607,7 +638,28 @@ function restoreBefore(s) {
 // (09.12.2026). "Use the top 5" still replaces it.
 function finish(s, now, races) {
   restoreBefore(s);
-  writeState({ ...s, state: 'done', finishedAt: now, ownMs: ownScore(s.ownId, races), ownFirstMs: behindFirstOn(s.ownId, races) });
+  // Not kept: from here on the choice is the owner's to change.
+  const { before, ...rest } = s;
+  writeState({ ...rest, state: 'done', finishedAt: now, ownMs: ownScore(s.ownId, races), ownFirstMs: behindFirstOn(s.ownId, races) });
+  db.movePools(); // as in settle()
+}
+
+/**
+ * Once at the start: a run that finished under 1.5 or older still holds the
+ * choice from before it, and the pool list was locked since. Given back (before
+ * 1.3.0 only the local pool raced on), then dropped, so it cannot undo a later
+ * change.
+ */
+function settle() {
+  db.instance.transaction(() => {
+    const { before, ...rest } = readState();
+    if (rest.state !== 'done' || !Array.isArray(before)) return;
+    restoreBefore({ before });
+    writeState(rest);
+  }).immediate();
+  // The choice given back may name the retired EU CKPool, moved when the
+  // database was opened (review 22.12.2026).
+  db.movePools();
 }
 
 /**
@@ -617,14 +669,14 @@ function finish(s, now, races) {
  * many joined. `use` on a run that is not finished (a page left open from an
  * earlier run) changes nothing (R-2911-01).
  */
-function stop({ use = false, run = null, noEmpty = false } = {}) {
+function stop({ use = false, remove = false, run = null, noEmpty = false } = {}) {
   if (use) backfill();
   return db.instance.transaction(() => {
     const s = readState();
     let added = 0;
-    if (use && s.state !== 'done') return null;
+    if ((use || remove) && s.state !== 'done') return null;
     // A page still showing an earlier run: not this run's five (R-1012-03).
-    if (use && run != null && run !== s.startedAt) return null;
+    if ((use || remove) && run != null && run !== s.startedAt) return null;
     // The five, or what is left of the race's twenty beside the local pools
     // (review) - still on the list.
     const locals = chosenRows().filter((r) => r.enabled && isLocalHost(r.host)).length;
@@ -646,10 +698,11 @@ function stop({ use = false, run = null, noEmpty = false } = {}) {
         added += 1;
       }
     }
-    // Stopped or closed without "Use the top 5" (or none to use): the choice
-    // from before the run.
-    if (!picks.length) restoreBefore(s);
+    // Stopped: the choice from before the run. A finished one gave it back
+    // when it ended, and the owner may have changed it since.
+    if (s.state === 'running') restoreBefore(s);
     db.instance.prepare('DELETE FROM meta WHERE key = ?').run(META_KEY);
+    db.movePools(); // as in settle()
     return added;
   }).immediate();
 }
@@ -944,6 +997,10 @@ function statusNow() {
     runBlocks: races.length,
     // And on how many of them the local pool was first: its Wins in the run.
     ownFirsts: own ? firstsOn(own.id, races) : null,
+    // The other local pools, through the whole run like the yardstick: their
+    // "vs yours" and Wins on its blocks (21.12.2026: they showed dashes).
+    locals: own ? Object.fromEntries(chosenRows().filter((r) => isLocalHost(r.host) && r.id !== own.id)
+      .map((r) => [r.id, { vsOwnMs: vsOwnOn(r.id, own.id, races).vsOwnMs, firsts: firstsOn(r.id, races) }])) : {},
     // The pools on trial now, and the blocks counted so far - every finished
     // pool as its 10 plus those the trial pools have - so the bar grows with
     // each block, not only when a group of pools finishes.
@@ -981,7 +1038,7 @@ function statusNow() {
 }
 
 module.exports = {
-  KINDS, CORE_RECENT_MS, start, stop, step, status, locked, preview, isLocalHost, queueOrder, continentOf, readState,
+  KINDS, CORE_RECENT_MS, start, stop, settle, step, status, locked, preview, isLocalHost, queueOrder, continentOf, readState,
   PROBES, SCREEN_BLOCKS, GRACE_MS, BLOCK_MS, META_KEY, MIN_REPORTS, UNRACED_AFTER_MS, estimateMs, markListening,
   FINAL_POOLS, FINAL_CLEAN, FINAL_BLOCKS,
 };

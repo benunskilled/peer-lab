@@ -126,6 +126,13 @@ var clients = []client{
 	// commit 230796b of 26.07.2026, checked 23.11.2026).
 	// Source: toomanymao/mrm-node-census crawler.py L40 @230796b (checked 2026-11-24)
 	{re: regexp.MustCompile(`^/mrm-census:`), text: "mrm-node-census, a small crawler that maps reachable nodes, onion ones too", label: "mrm-node-census crawler"},
+	// rbitcoin.space, a block explorer, counts reachable nodes four times a
+	// day and names itself "so its operator can tell who called"; the same
+	// crawl ships as an example to run by hand, with "-observer" in its name.
+	// Source: smolcars/rbitcoin-space crates/observer/examples/crawl.rs L55 @ee227dc (checked 2026-12-20)
+	{re: regexp.MustCompile(`^/rbitcoin\.space-observer:`), kind: "Crawler", text: "rbitcoin.space's node count run by hand: a crawler that counts reachable Bitcoin nodes", label: "rbitcoin.space crawl tool"},
+	// Source: smolcars/rbitcoin-space crates/server/src/nodes/network.rs L67 @ee227dc (checked 2026-12-20)
+	{re: regexp.MustCompile(`^/rbitcoin\.space:`), kind: "Crawler", text: "rbitcoin.space, a block explorer, counting reachable Bitcoin nodes", label: "rbitcoin.space crawler"},
 	{re: regexp.MustCompile(`(?i)seeder|dnsseed`), text: "Named like a DNS seeder, which collects addresses of reachable nodes for new nodes to start from", label: "Named like a DNS seeder"},
 	// BTC Nodes (btcnodes.io), Rodrigo Martínez's successor to Bitnodes
 	// (bitcointalk.org topic 5582226). Its public crawler config still says
@@ -284,12 +291,16 @@ var clients = []client{
 	// from reardencode).
 	// Source: rbitcoin-org/rbitcoin crates/rbitcoin-primitives/src/lib.rs L82-89 @5d2ec82 (checked 2026-11-24)
 	{re: regexp.MustCompile(`(?i)^/rbitcoin:`), text: "rbitcoin, a Bitcoin full node written in Rust (reardencode)", label: "rbitcoin node (Rust)"},
+	// Since 2026-08 "/aver-btc-listener:0.1/", later with the commit after the 0.1.
+	// Source: n1bor/btc-listener domain/version.av L23 @090d67a (checked 2026-12-23)
+	{re: regexp.MustCompile(`^/aver-btc-listener:`), kind: "Node (other)", text: "btc-listener, a Bitcoin node written by AI in the Aver language, still in the making", label: "btc-listener (Aver node)"},
 	// Source: AmazingAng/rbtc crates/rbtc-net/src/message.rs L282 @4f30f67 (checked 2026-11-24)
 	{re: regexp.MustCompile(`(?i)^/rbtc:`), text: "rbtc, Bitcoin Core rewritten in Rust", label: "rbtc, Core in Rust"},
 	// The original repository, bitcoinecho/bitcoin-echo, is gone (404,
 	// 14.11.2026); a kept copy sets the name.
 	// Source: jesterhodl/bitcoin-echo src/protocol/peer.c L31 @9196919 (checked 2026-11-24)
 	{re: regexp.MustCompile(`(?i)^/BitcoinEcho:`), text: "Bitcoin Echo, a full node in plain C, meant to be frozen as it is", label: "Bitcoin Echo node (C)"},
+	// Repository and account gone (404, 23.12.2026).
 	// Source: BobClawblaw/bitcoinmachinecode asm/version.inc L33 @98d1276 (checked 2026-11-24)
 	{re: regexp.MustCompile(`(?i)^/BitcoinMachineCode:`), text: "Bitcoin Machine Code, a node written in x86 assembly, entirely AI-generated", label: "Bitcoin Machine Code node"},
 	// Source: brunoerg/exnode lib/exnode/node.ex L306 @241d057 (checked 2026-11-24)
@@ -377,6 +388,8 @@ var clients = []client{
 	// docker/my-dojo/bitcoin/restart.sh in git.ronindojo.io/Ronin/dojo:
 	// -uacomment="RoninDojo $RONINDOJO_VERSION_TAG" (v2.4.1; older tags use
 	// $DOJO_VERSION_TAG, and an empty tag leaves "(RoninDojo )").
+	// Repository gone (404, 23.12.2026); its successor, Ronin/samourai-dojo there,
+	// says "Samourai Dojo".
 	// Source: git.ronindojo.io/Ronin/dojo docker/my-dojo/bitcoin/restart.sh L19 @69136f3 (checked 2026-11-24)
 	{re: regexp.MustCompile(`\(RoninDojo `), text: "A node run by RoninDojo, an installer and UI for Samourai Wallet's Dojo", label: "RoninDojo node"},
 	// The bitcoin.conf in MiniBolt's Core and Knots pages: uacomment=MiniBolt node.
@@ -479,6 +492,8 @@ var clients = []client{
 	{re: regexp.MustCompile(`(?i)^/BitcoinSPV:`), kind: "Wallet", text: "BitcoinSPV, a light wallet library for iPhone and Mac", label: "BitcoinSPV library"},
 	// Source: vtorrent/vtorrent-ng vtorrent-btc/src/p2p.rs L58 @218a809 (checked 2026-12-11)
 	{re: regexp.MustCompile(`(?i)^/vtorrent-btc:`), kind: "Wallet", text: "vTorrent NG's built-in light wallet, which asks nodes for bloom-filtered blocks", label: "vTorrent NG wallet"},
+	// Source: Strange500/min-btc-node primitives/src/messages.rs L49 @a4adc26 (checked 2026-12-16)
+	{re: regexp.MustCompile(`(?i)^/mini-node:`), kind: "Wallet", text: "min-btc-node, a terminal wallet that follows Bitcoin addresses by scanning compact block filters", label: "min-btc-node wallet"},
 	// Source: richardkiss/pycoinnet pycoinnet/helpers/standards.py L64 @7c354cb (checked 2026-11-24)
 	{re: regexp.MustCompile(`(?i)^/Notoshi/$`), kind: "Other light client", text: "pycoinnet, Richard Kiss's Python library for the Bitcoin protocol", label: "pycoinnet library"},
 	// Source: sarchar/pyspv pyspv/__init__.py L29-32 @33395ae (checked 2026-11-24)
@@ -634,11 +649,15 @@ var clients = []client{
 	{re: regexp.MustCompile(`(?i)BIP-157|kyoto`), text: "Kyoto, a light client for wallets built with BDK", label: "Kyoto light client (BDK)"},
 	// n.agent = "/Bitflash:btc-light/" (src/btclight.cpp L424 in
 	// bitflash-network/bitflash, 15.11.2026).
+	// Repository gone (404, 23.12.2026); docs.bitflash.network still answers.
 	// Source: bitflash-network/bitflash src/btclight.cpp L424 @134dc25 (checked 2026-11-24)
 	{re: regexp.MustCompile(`(?i)^/Bitflash:btc-light/`), kind: "Other light client", text: "Bitflash's wallet, which follows the chain by headers and compact filters (docs.bitflash.network)", label: "Bitflash wallet"},
 	// "/Floresta:<version>/" (bin/florestad/build.rs in getfloresta/Floresta).
 	// Source: getfloresta/Floresta bin/florestad/build.rs L22 @64238a2 (checked 2026-11-24)
 	{re: regexp.MustCompile(`(?i)floresta`), text: "Floresta, a lightweight Utreexo node", label: "Floresta Utreexo node"},
+	// "/BLVM:<version>(Bitcoin Commons)/" (user_agent() in blvm-node).
+	// Source: BTCDecoded/blvm-node src/network/protocol.rs L67 @15bbed0 (checked 2026-12-20)
+	{re: regexp.MustCompile(`^/BLVM:`), text: "BLVM, a Bitcoin node in Rust from the Bitcoin Commons project", label: "BLVM node"},
 	// format!("/electrs:{}/", ELECTRS_VERSION) (src/p2p.rs in romanz/electrs,
 	// up to v0.10.10; later versions have no P2P code).
 	// Source: romanz/electrs src/p2p.rs L339 @v0.10.8 (checked 2026-11-24)
@@ -690,7 +709,7 @@ var clients = []client{
 	// Source: openbitcoincom/node-crawler crawl.mjs L32 @384b00c (checked 2026-11-24)
 	{re: regexp.MustCompile(`^/OpenBitcoin-crawler:`), text: "OpenBitcoin's crawler, a survey of reachable nodes for openbitcoin.com", label: "OpenBitcoin crawler"},
 	// Source: MetacoSA/NBitcoin NBitcoin/Protocol/Payloads/VersionPayload.cs L69 @2d0fe93 (checked 2026-11-24)
-	{re: regexp.MustCompile(`(?i)NBitcoin`), text: "NBitcoin, a .NET Bitcoin library (behind BTCPay Server, among others)", label: "NBitcoin .NET library"},
+	{re: regexp.MustCompile(`(?i)NBitcoin`), text: "NBitcoin, a .NET Bitcoin library", label: "NBitcoin .NET library"},
 	// "/bitcore:<version>/" is bitcore-p2p's default, the version its own
 	// (lib/messages/commands/version.js in bitpay/bitcore-p2p), so any program on it says so: BitPay's node and
 	// index server, or bitcore-spv's light client (throughnothing/bitcore-spv).
@@ -769,9 +788,9 @@ var clients = []client{
 	// Source: ayeowch/bitnodes crawl.conf L22 @d70dc87 (checked 2026-11-25)
 	{re: regexp.MustCompile(`^/getaddr\.bitnodes\.io:`), text: "Bitnodes' crawler, an early version: maps reachable nodes", label: "Bitnodes crawler (early)"},
 	// Bitnodes' crawler sends "/bitnodes.io:0.3/" (protocol.py in
-	// ayeowch/bitnodes); any other name with Bitnodes in it, /alt-bitnodes:/
-	// or /Metrika-Bitnodes:/, is only named like it. BTC Nodes (btcnodes.io),
-	// built from Bitnodes' code, keeps the same default.
+	// ayeowch/bitnodes); any other name with Bitnodes in it is only
+	// named like it, unless a rule below knows it. BTC Nodes (btcnodes.io), built
+	// from Bitnodes' code, keeps the same default.
 	// Source: ayeowch/bitnodes conf/crawl.conf.default L53 @036dc5c (checked 2026-11-24)
 	// Source: brunneis/btcnodes conf/crawl.conf.default L55 @f73ab93 (checked 2026-11-24)
 	{re: regexp.MustCompile(`^/bitnodes\.io:`), text: "Bitnodes' crawler, or one built from its code such as BTC Nodes: maps reachable nodes", label: "Bitnodes crawler"},
@@ -785,6 +804,10 @@ var clients = []client{
 	// Bitnodes itself used this name from 2017-10 (1035ba3) to 2020-02 (7d7957b).
 	// Source: ayeowch/bitnodes conf/crawl.conf.default L44 @1035ba3 (checked 2026-11-24)
 	{re: regexp.MustCompile(`^/bitnodes\.earn\.com:`), text: "Bitnodes' crawler under its 2017–2020 name, or a copy of that code", label: "Bitnodes crawler (old)"},
+	// 0xB10C on bnoc (#244, 08.12.2026): Bitnodes' code under another name, from
+	// Amazon EC2. That Metrika runs it is not confirmed, so the text says no name.
+	// Source: bitcoin-noc/network-entities entities/metrika-bitnodes.toml L5 @d390736 (checked 2026-12-23)
+	{re: regexp.MustCompile(`^/Metrika-Bitnodes:`), kind: "Crawler", text: "A crawler built on Bitnodes' code that visits every reachable node every 10 minutes and stays connected to listen for transactions and blocks", label: "Metrika-Bitnodes crawler"},
 	{re: regexp.MustCompile(`(?i)bitnodes`), text: "Named like Bitnodes, the public node map", label: "Named like Bitnodes"},
 	// Seen from one netcup address, offering nothing and gone after a second;
 	// the name fits a node map, but nothing public says whose.
@@ -977,7 +1000,7 @@ var clients = []client{
 	// crawler.py in bitcoinanatomy/bitcoinanatomy; backend/src/p2p/p2p.rs in
 	// jochemin/crawly; src/protocol.rs in danielabrozzoni/new-p2p-crawler;
 	// src/handshake/handshake.ts in OriginalEveres/bitcoin-node-scanner;
-	// bitcoin_probe.py in dutenrapha/bitcoin-topology-discovery; crawl_btcd.go
+	// bitcoin_probe.py in dutenrapha/bitcoin-p2p-crawler; crawl_btcd.go
 	// in p2pobservatory/bitcoin-crawler L35 ("/crawler:0.1/", checked
 	// 15.11.2026; no other sender found, 23.11.2026); src/main/kotlin/crawler.kt in
 	// bitcoinj/httpseed; netmine.cfg in jameslitton/coinscope (University of
@@ -1002,8 +1025,12 @@ var clients = []client{
 	{re: regexp.MustCompile(`^/new-p2p-crawler:`), text: "new-p2p-crawler, Daniela Brozzoni's crawler of reachable nodes", label: "new-p2p-crawler"},
 	// Source: OriginalEveres/bitcoin-node-scanner src/handshake/handshake.ts L157 @bd99850 (checked 2026-11-24)
 	{re: regexp.MustCompile(`^/bitcoin-node-scanner:`), text: "bitcoin-node-scanner, a crawler that asks nodes for addresses", label: "bitcoin-node-scanner"},
-	// Source: dutenrapha/bitcoin-topology-discovery bitcoin_probe.py L13 @ff1cfe0 (checked 2026-11-24)
-	{re: regexp.MustCompile(`(?i)^/topology-probe:`), kind: "Crawler", text: "A topology crawler (bitcoin-topology-discovery) that asks nodes for addresses", label: "Topology crawler"},
+	// The same project, renamed from bitcoin-topology-discovery: its README says
+	// a round is a census, not a map of who is connected to whom.
+	// Source: dutenrapha/bitcoin-p2p-crawler bitcoin_probe.py L13 @ff1cfe0 (checked 2026-12-23)
+	{re: regexp.MustCompile(`(?i)^/topology-probe:`), kind: "Crawler", text: "bitcoin-p2p-crawler under its earlier name: counts announced and reachable nodes", label: "bitcoin-p2p-crawler (old)"},
+	// Source: dutenrapha/bitcoin-p2p-crawler bitcoin_probe.py L13 @d0cc9d0 (checked 2026-12-23)
+	{re: regexp.MustCompile(`^/p2p-crawler:0\.2/$`), kind: "Crawler", text: "bitcoin-p2p-crawler, which counts announced and reachable nodes", label: "bitcoin-p2p-crawler"},
 	// Source: p2pobservatory/bitcoin-crawler crawl_btcd.go L35 @11dca5a (checked 2026-11-24)
 	{re: regexp.MustCompile(`^/crawler:0\.1/$`), text: "The crawler of P2P Observatory (IMDEA Networks)", label: "P2P Observatory crawler"},
 	// Source: jameslitton/coinscope netmine.cfg L40 @7edb2a9 (checked 2026-11-24)
@@ -1060,7 +1087,7 @@ var clients = []client{
 	// 2024) prints "Satoshi-BTF(BitcoinFinance)-Main-DCR:0.15.1" as its node's
 	// version; no code of it is public, hence "Probably".
 	{re: regexp.MustCompile(`^/Satoshi-BTF\(BitcoinFinance\)`), text: "Probably Bitcoin Finance (BTF), a fork of Bitcoin with a chain of its own", label: "Probably BTF fork"},
-	{re: regexp.MustCompile(`(?i)vds[_ ]`), text: "Named like VDS, an altcoin with a chain of its own", label: "Named like VDS"},
+	{re: regexp.MustCompile(`(?i)^/?vds[_ ]`), text: "Named like VDS, an altcoin with a chain of its own", label: "Named like VDS"},
 	// CLIENT_NAME("Bitcoin Interest") and CLIENT_NAME("Bitcoin Clashic ABCD")
 	// (src/clientversion.cpp in BitcoinInterestOfficial/BitcoinInterest and
 	// Bitcoin-Clashic/bitcoin-clashic).
@@ -1093,7 +1120,12 @@ var clients = []client{
 	{re: regexp.MustCompile(`(?i)\(EB[0-9]`), kind: "Other chain"},
 	{re: regexp.MustCompile(`(?i)SuperBitcoin`), kind: "Other chain"},
 	{re: regexp.MustCompile(`(?i)iriumd`), kind: "Other chain"},
-	{re: regexp.MustCompile(`(?i)vds[_ ]`), kind: "Other chain"},
+	// The name, not a comment in brackets: "(vds node)" on a Core node is a
+	// host (review 16.12.2026). Likewise below for Floresta, libbitcoin,
+	// Gocoin and Knots, whose words a comment like "(no-knots)" carries too.
+	// A pool in brackets stays as broad as it was: "(AntPool)" or
+	// "(solopool)" name a pool, and RE2 cannot leave out "(Liverpool)" alone.
+	{re: regexp.MustCompile(`(?i)^/?vds[_ ]`), kind: "Other chain"},
 	{re: regexp.MustCompile(`(?i)/Purity:`), kind: "Other chain"},
 	{re: regexp.MustCompile(`(?i)^/Satoshi-BTF\(`), kind: "Other chain"},
 	// Network scanners, in two flavours: the ones run as a service and the
@@ -1119,7 +1151,7 @@ var clients = []client{
 	{re: regexp.MustCompile(`(?i)dsn\.tm`), kind: "Research scanner"},
 	{re: regexp.MustCompile(`(?i)dsn\.kastel`), kind: "Research scanner"},
 	{re: regexp.MustCompile(`(?i)\.ac\.`), kind: "Research scanner"},
-	{re: regexp.MustCompile(`(?i)uni-`), kind: "Research scanner"},
+	{re: regexp.MustCompile(`(?i)uni-[a-z]+\.(de|edu|ac)`), kind: "Research scanner"},
 	{re: regexp.MustCompile(`(?i)^/rske-research:`), kind: "Research scanner"},
 	{re: regexp.MustCompile(`(?i)^/acsrg-research:`), kind: "Research scanner"},
 	{re: regexp.MustCompile(`(?i)^/dataforge-observer:`), kind: "Research scanner"},
@@ -1131,7 +1163,7 @@ var clients = []client{
 	// /BlockSail:/ and /your-fork:/ have no public source and stay "Other",
 	// although on that node they asked for addresses and nothing else
 	// (peer-observer, 21. to 29.10.2026); /topology-probe:/ is a crawler by its
-	// source (bitcoin_probe.py in dutenrapha/bitcoin-topology-discovery), the
+	// source (bitcoin_probe.py in dutenrapha/bitcoin-p2p-crawler), the
 	// other probes by what their names say. BIP-110 Observer collects peer
 	// user agents and services (app/crawler.py in decentralizedb/bip110-observer).
 	// nodes.mom.market and bitcoinstats.com listened to what was announced and
@@ -1246,19 +1278,19 @@ var clients = []client{
 	{re: regexp.MustCompile(`(?i)/bitcoin-net:`), kind: "Other light client"},
 	// A small Utreexo node. Named so it is not lost in "Other", and counted as
 	// relaying like any node - the dashboard has no rule for it either.
-	{re: regexp.MustCompile(`(?i)floresta`), kind: "Node (Floresta)"},
+	{re: regexp.MustCompile(`(?i)(^|/)floresta`), kind: "Node (Floresta)"},
 	// Other full-node software, named rather than left in "Other".
 	{re: regexp.MustCompile(`(?i)btcd:`), kind: "Node (btcd)"},
-	{re: regexp.MustCompile(`(?i)libbitcoin`), kind: "Node (libbitcoin)"},
+	{re: regexp.MustCompile(`(?i)(^|/)libbitcoin`), kind: "Node (libbitcoin)"},
 	{re: regexp.MustCompile(`(?i)/bcoin:`), kind: "Node (bcoin)"},
-	{re: regexp.MustCompile(`(?i)gocoin`), kind: "Node (Gocoin)"},
+	{re: regexp.MustCompile(`(?i)(^|/)gocoin`), kind: "Node (Gocoin)"},
 	// Full nodes written from scratch, each sending its own name (checked in
 	// its source): the hashhog fleet of ten languages (github.com/hashhog),
 	// reardencode/rbitcoin, AmazingAng/rbtc, bitcoinecho/bitcoin-echo,
 	// BobClawblaw/bitcoinmachinecode, kernel-node/kernel-node, tbcd, the
 	// Hemi network's Bitcoin daemon (hemilabs/heminetwork),
 	// illuminodes/mantle, gosuda/bitcoin-rs, epochbtc/satd and
-	// yuvicc/bitcoinkernel-node. hashhog's ouroboros now says
+	// yuvicc/bitcoinkernel-node, and BTCDecoded/blvm-node (BLVM). hashhog's ouroboros now says
 	// "/ouroboros:0.1.0/" (src/ouroboros/peer.py), and chjj/mako, a full node in
 	// C, "/mako:0.0.0/" (include/mako/net.h); BTC-Prometheus, a fork of Core,
 	// UA_NAME("Prometheus") in src/clientversion.cpp (CryptoIceMLH/
@@ -1270,8 +1302,8 @@ var clients = []client{
 	// 24.11.2026: Comb Downloader NG, which serves headers and blocks on. BTC-Nodes' other
 	// names, "/BTC-Nodes:<date>/Sonar/" and ".../Probe/", are caught as a
 	// crawler first.
-	{re: regexp.MustCompile(`(?i)^/(CamlCoin|rustoshi|LunarBlock|Haskoin|beamchain|blockbrew|clearbit|nimrod|hotbuns|bitcoin-hybrid|ouroboros|mako|rbitcoin|rbtc|BitcoinEcho|BitcoinMachineCode|kernel-node|bitcoinkernel-node|tbcd|mantle|bitcoin-rs|satd|bitcoinpr|btclib|Bitcoin Commons|bitcoin-spec-node|Forseti|SwiftBitcoin|BitcoinWolfe|Subcoin|rust_bitcoin_node|bitcoin-ruby|Prometheus|bridge|exnode|therealbitcoin\.org|Natasha):`), kind: "Node (other)"},
+	{re: regexp.MustCompile(`(?i)^/(CamlCoin|rustoshi|LunarBlock|Haskoin|beamchain|blockbrew|clearbit|nimrod|hotbuns|bitcoin-hybrid|ouroboros|mako|rbitcoin|rbtc|BitcoinEcho|BitcoinMachineCode|kernel-node|bitcoinkernel-node|tbcd|mantle|bitcoin-rs|satd|bitcoinpr|btclib|Bitcoin Commons|BLVM|bitcoin-spec-node|Forseti|SwiftBitcoin|BitcoinWolfe|Subcoin|rust_bitcoin_node|bitcoin-ruby|Prometheus|bridge|exnode|therealbitcoin\.org|Natasha):`), kind: "Node (other)"},
 	{re: regexp.MustCompile(`(?i)/utreexod:`), kind: "Node (other)"},
-	{re: regexp.MustCompile(`(?i)Knots`), kind: "Node (Knots)"},
+	{re: regexp.MustCompile(`(?i)/Knots[^/:]*:`), kind: "Node (Knots)"},
 	{re: regexp.MustCompile(`^/Satoshi:`), kind: "Node (Core)"},
 }

@@ -112,6 +112,9 @@ body {
   white-space: nowrap; line-height: 1.35;
 }
 .rt-lab.first { transform: none; text-align: left; }
+/* A job that came with Core (IPC): Core's label ends at its dot, the job's starts at its own. */
+.rt-lab.end { transform: translateX(-100%); margin-left: 6px; text-align: right; }
+.rt-lab.start { transform: none; margin-left: -6px; text-align: left; }
 .rt-lab b { display: block; max-width: 200px; overflow: hidden; text-overflow: ellipsis; font-size: 14px; font-weight: 600; color: var(--text); }
 .rt-lab .t { display: block; font-size: 13px; color: var(--text); font-variant-numeric: tabular-nums; }
 .rt-lab small {
@@ -318,6 +321,14 @@ th button:focus-visible, summary:focus-visible { outline: 2px solid var(--accent
   .zoom { right: 6px; bottom: 4px; gap: 4px; flex-direction: row; }
   .zoom button { width: 28px; height: 28px; }
 }
+/* For a finger, the small zoom buttons and the filter's × reach a little past
+   what is drawn (review 14.12.2026: 26-28 px, under the usual 36 or more).
+   The look and the layout stay as they are. */
+@media (pointer: coarse) {
+  .zoom button, .linkish { position: relative; }
+  .zoom button::after { content: ""; position: absolute; inset: -4px -2px; }
+  .linkish::after { content: ""; position: absolute; inset: -6px; }
+}
 
 .tooltip {
   position: absolute; pointer-events: none; z-index: 2; min-width: 170px;
@@ -396,11 +407,6 @@ table.peers.aligned { table-layout: fixed; }
 .peers th:last-child, .peers td:last-child { padding-right: 20px; }
 .peers tbody tr:last-child td { border-bottom: 0; }
 .peers th { font-weight: 500; color: var(--faint); font-size: 11px; letter-spacing: .04em; text-transform: uppercase; }
-.peers th button { all: unset; cursor: pointer; }
-/* After the reset above, which took the focus ring with it. */
-.peers th button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.peers th[aria-sort="ascending"] button::after { content: " ↑"; }
-.peers th[aria-sort="descending"] button::after { content: " ↓"; }
 .peers .num { text-align: right; }
 .peers .dim { color: var(--muted); }
 /* Software that passes no blocks on: the row in muted text and a quiet ⊘ pill rather than a colour -
@@ -737,6 +743,9 @@ button.b-peer:hover { text-decoration-style: solid; }
    heading's own text and lays out like it, the chevron beside it. Strong
    enough to undo the panels' button look. */
 .fold-title > button.fold-btn { all: unset; display: inline-flex; align-items: center; flex-wrap: inherit; gap: inherit; min-width: 0; }
+/* In the panels a long line under the title wraps inside the button; the
+   chevron stays beside the title (23.12.2026). */
+.card.panel h2.fold-title > button.fold-btn { flex: 1 1 0; }
 .fold-title > button.fold-btn:hover { filter: none; }
 .group-card.folded { padding-bottom: 14px; }
 .group-card.folded > :not(.group-head),
@@ -1132,19 +1141,19 @@ details.card.panel > *:not(summary) { margin-top: 14px; }
 .panel :is(.how, .rot-log) > summary { display: inline-flex; align-items: center; gap: 6px; padding: 6px 0; cursor: pointer; list-style: none; color: var(--text); }
 /* Every fold inside a card has the cards' own chevron, on the left, pointing
    right when shut and down when open (review R-0412-03: three kinds before). */
-:is(.panel :is(.how, .rot-log), .slot-tries, .fee-numbers, .auto-all) > summary { list-style: none; }
-:is(.slot-tries, .fee-numbers, .auto-all) > summary { display: flex; align-items: center; gap: 6px; }
-:is(.panel :is(.how, .rot-log), .slot-tries, .fee-numbers, .auto-all) > summary::-webkit-details-marker { display: none; }
-:is(.panel :is(.how, .rot-log), .slot-tries, .fee-numbers, .auto-all) > summary::before {
+:is(.panel :is(.how, .rot-log), .slot-tries, .fee-numbers, .auto-all, .auto-result) > summary { list-style: none; }
+:is(.slot-tries, .fee-numbers, .auto-all, .auto-result) > summary { display: flex; align-items: center; gap: 6px; }
+:is(.panel :is(.how, .rot-log), .slot-tries, .fee-numbers, .auto-all, .auto-result) > summary::-webkit-details-marker { display: none; }
+:is(.panel :is(.how, .rot-log), .slot-tries, .fee-numbers, .auto-all, .auto-result) > summary::before {
   content: ""; flex: none; align-self: center; width: 5px; height: 5px; margin: 0 2px 0 1px;
   border-right: 2px solid var(--muted); border-bottom: 2px solid var(--muted);
   transform: rotate(-45deg); transition: transform .15s ease;
 }
-:is(.panel :is(.how, .rot-log), .slot-tries, .fee-numbers, .auto-all) > summary:hover::before { border-color: var(--text); }
-:is(.panel :is(.how, .rot-log), .slot-tries, .fee-numbers, .auto-all)[open] > summary::before { transform: translateY(-2px) rotate(45deg); }
+:is(.panel :is(.how, .rot-log), .slot-tries, .fee-numbers, .auto-all, .auto-result) > summary:hover::before { border-color: var(--text); }
+:is(.panel :is(.how, .rot-log), .slot-tries, .fee-numbers, .auto-all, .auto-result)[open] > summary::before { transform: translateY(-2px) rotate(45deg); }
 .panel .how[open] > :not(summary) { animation: fade-in .18s ease-out; }
 @media (prefers-reduced-motion: reduce) {
-  :is(.panel :is(.how, .rot-log), .slot-tries, .fee-numbers, .auto-all) > summary::before { transition: none; }
+  :is(.panel :is(.how, .rot-log), .slot-tries, .fee-numbers, .auto-all, .auto-result) > summary::before { transition: none; }
   .panel .how[open] > :not(summary) { animation: none; }
 }
 .panel .rotation-log-table .col-time { width: 14%; }
@@ -1350,6 +1359,10 @@ details.card.panel > *:not(summary) { margin-top: 14px; }
 .net-card h2 { margin: 0 0 8px; font-size: 15px; }
 .net-card p { margin: 4px 0 0; color: var(--muted); }
 .net-card .net-hb { border-bottom: 1px dotted currentColor; cursor: help; }
+/* The fee line and, unseen under it, its longest form: it keeps one height. */
+#netFloor:not([hidden]) { display: grid; }
+#netFloor > span { grid-area: 1 / 1; }
+#netFloor > .net-room { visibility: hidden; }
 .panel .traffic-chart { margin-bottom: 10px; }
 .panel .traffic-chart svg { display: block; width: 100%; height: auto; }
 .panel .traffic-chart .sent { fill: url(#traffic-sent); }
@@ -1480,7 +1493,7 @@ details.card.panel > *:not(summary) { margin-top: 14px; }
 /* The same for the other small controls (21.11.2026: under 32 px on a phone). Grown up and down only, so
    buttons side by side do not take each other's taps. */
 .map-card .map-legend .legend-pick, .b-peer, .rt-switch > button, .region-pick, .panel button.secondary,
-.map-zoom button, #zoomIn, #zoomOut, #zoomReset, .pool-fold > summary, .footer-source { position: relative; }
+#zoomIn, #zoomOut, #zoomReset, .pool-fold > summary, .footer-source { position: relative; }
 .map-card .map-legend .legend-pick::after { content: ""; position: absolute; inset: -8px 0; }
 .b-peer::after { content: ""; position: absolute; inset: -6px 0; }
 .rt-switch > button::after { content: ""; position: absolute; inset: -5px 0; }
@@ -1768,7 +1781,7 @@ details.card.panel summary::before { margin: 0 2px 0 1px; width: 6px; height: 6p
 @container (max-width: 260px) { .fee-table table { font-size: 12px; } .fee-table th, .fee-table td { padding-left: 8px; } .panel .fee-table th { letter-spacing: 0; } }
 /* At 320 px the box is 220 and the table took 226, the gain column cut off
    (13.12.2026): there the rates and the fees get a little less room. */
-@container (max-width: 230px) { .fee-table table { font-size: 11px; } .fee-table th, .fee-table td { padding-left: 4px; } .fee-table td:nth-child(3) { width: 8ch; } }
+@container (max-width: 230px) { .fee-table table { font-size: 11px; } .fee-table th, .fee-table td { padding-left: 4px; } .fee-table td:nth-child(3) { width: 8ch; } .fee-table td:nth-child(7) { width: 9.5ch; } }
 /* The finished test's card on the narrowest phones (R-0312-03: 186 px). */
 @container (max-width: 200px) { .fee-table table { font-size: 10px; } .fee-table th, .fee-table td { padding-left: 3px; } }
 .auto-card p { margin: 6px 0 0; }
@@ -1791,6 +1804,10 @@ details.card.panel summary::before { margin: 0 2px 0 1px; width: 6px; height: 6p
 /* The whole ranking at the end, folded (R-2911-01). Not a .table-wrap: those
    hide when the run is done and turn into cards on a phone. */
 .auto-all { margin-top: 12px; }
+.auto-result > summary { cursor: pointer; }
+#auto-card .auto-result > summary .auto-head { flex: 1 1 auto; min-width: 0; margin: 0; }
+#auto-card .auto-result > summary::before { align-self: flex-start; margin-top: 6px; }
+.auto-result[open] > summary .ar-best, .auto-result:not([open]) > summary .ar-when:not(:last-child) { display: none; }
 .auto-all summary { cursor: pointer; font-weight: 600; font-size: 13px; }
 .auto-rank-wrap { overflow-x: auto; margin-top: 6px; }
 /* Fixed columns (07.12.2026): the numbers stand at the same place in every
@@ -1853,9 +1870,8 @@ details.card.panel summary::before { margin: 0 2px 0 1px; width: 6px; height: 6p
 #stratum-race.auto-noown .auto-col,
 #stratum-race.auto-on .pool-act,
 #stratum-race.auto-on .pick-own,
-#stratum-race.auto-on #pool-pick,
-#stratum-race.auto-done #stratum-range,
-#stratum-race.auto-done .table-wrap { display: none; }
+#stratum-race.auto-on #stratum-range,
+#stratum-race.auto-on #pool-pick { display: none; }
 /* A phone card holds four values: during a run Wins (on the pool's own test
    blocks) takes the place of Last, one block only (01.12.2026); with no
    local pool "vs yours" is gone and Last stays. */
@@ -1881,6 +1897,20 @@ details.card.panel summary::before { margin: 0 2px 0 1px; width: 6px; height: 6p
 #stratum-race:not(.auto-on) #pool-table .auto-blocks,
 #stratum-race.auto-on #pool-table .pool-winpct { display: none; }
 #stratum-race.auto-on .table-wrap.cards #pool-table .auto-blocks { display: block; }
+
+/* During a run the pools change by themselves, and with widths taken from the
+   content every new name moved all the columns, by up to 120 px (22.12.2026).
+   Fixed ones instead, room for the longest name on the list with its tag and
+   trophy; what is left over is shared out evenly. Their sum is the table's
+   floor, so fitTables still sees when it does not fit. */
+#stratum-race.auto-on .table-wrap:not(.cards) #pool-table { table-layout: fixed; }
+#stratum-race.auto-on .table-wrap:not(.cards) #pool-table th { width: 60px; }
+#stratum-race.auto-on .table-wrap:not(.cards) #pool-table th:nth-child(1) { width: 332px; }
+#stratum-race.auto-on .table-wrap:not(.cards) #pool-table th:nth-child(2) { width: 262px; }
+#stratum-race.auto-on .table-wrap:not(.cards) #pool-table :is(th.auto-col, th.auto-blocks, th:nth-child(8)) { width: 84px; }
+#stratum-race.auto-on .table-wrap:not(.cards) #pool-table th.pool-last { width: 102px; }
+/* An own pool's name has no such limit: it breaks inside its column. */
+#stratum-race.auto-on .table-wrap:not(.cards) #pool-table td:nth-child(-n+2) { white-space: normal; overflow-wrap: anywhere; }
 
 /* A line cut with "…" on a touch screen: open in full at a tap (app.js). */
 .unclip { white-space: normal !important; overflow: visible !important; text-overflow: clip !important;

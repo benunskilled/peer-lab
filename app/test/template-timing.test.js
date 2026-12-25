@@ -148,21 +148,25 @@ test('with a local pool app but Stratum Race off, no block template is requested
   assert.equal(templateCalls, 0);
 });
 
-test('while Core catches up, the blocks after the first get no template', async () => {
+test('while Core catches up, no block gets a template', async () => {
   // A full template for every old block is load on Core when it is busiest.
+  // The first of a burst once got one too, asked before it was known to be a
+  // catch-up; now the template waits until the block is counted (review 16.12.2026).
   stratumRace.setEnabled(true);
   rpc.getBlockchainInfo = async () => ({ blocks: 1, headers: 9, initialblockdownload: false });
   templateCalls = 0;
   const at = now + 7_200_000;
-  for (let i = 0; i < 4; i += 1) {
-    // eslint-disable-next-line no-await-in-loop
-    job(String(10 + i).padStart(64, 'd'));
-    await relay.handleHashBlock({ blockHash: String(10 + i).padStart(64, 'd'), detectedAtMs: at + i * 500, t0: process.hrtime.bigint() });
+  try {
+    for (let i = 0; i < 4; i += 1) {
+      // eslint-disable-next-line no-await-in-loop
+      job(String(10 + i).padStart(64, 'd'));
+      await relay.handleHashBlock({ blockHash: String(10 + i).padStart(64, 'd'), detectedAtMs: at + i * 500, t0: process.hrtime.bigint() });
+    }
+    await new Promise((r) => setTimeout(r, 400));
+    assert.equal(templateCalls, 0, 'not even the first');
+  } finally {
+    rpc.getBlockchainInfo = async () => ({ blocks: 1, headers: 1, initialblockdownload: false });
   }
-  assert.ok(await until(() => templateCalls >= 1), 'the first is read');
-  await settle();
-  assert.equal(templateCalls, 1, 'only the first, before it is known to be a catch-up');
-  rpc.getBlockchainInfo = async () => ({ blocks: 1, headers: 1, initialblockdownload: false });
 });
 
 test('asked late only once this Umbrel\'s pool has its job on this block', async () => {

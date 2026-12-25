@@ -50,6 +50,11 @@ type rawPeer struct {
 	// Bytes sent per message type. Read only to tell whether a peer that
 	// asked for data was given transactions or blocks (see otherAbout).
 	BytesSentPerMsg map[string]int64 `json:"bytessent_per_msg"`
+	// When this peer last sent a transaction that went into the mempool as
+	// new (Core sets it only then, net_processing.cpp in 32.1), unix
+	// seconds, 0 for never in this connection. For the detail's line on who
+	// brings transactions (21.12.2026).
+	LastTransaction int64 `json:"last_transaction"`
 	// The address this peer sees us under. Read only to place this node on
 	// the map (see homeOf); never passed on.
 	AddrLocal string `json:"addrlocal"`
@@ -200,6 +205,8 @@ type Peer struct {
 	// decimal: only when it sent a feefilter. Core rounds what it sends on
 	// purpose, so more digits would be noise.
 	MinFee *float64 `json:"min_fee,omitempty"`
+	// Core's last_transaction, for the detail: omitted when it never brought one.
+	LastTx int64 `json:"last_tx,omitempty"`
 	// What the peer announced, for the detail that opens on a tap.
 	Services []string `json:"services,omitempty"`
 	Version  int      `json:"version,omitempty"` // protocol version of its version message
@@ -222,10 +229,26 @@ type Peer struct {
 // messageTraffic groups byte counters, not counts of transactions or blocks.
 // A nil map means the RPC did not supply this direction's counters.
 type messageTraffic struct {
-	Transactions int64 `json:"transactions"`
-	Blocks       int64 `json:"blocks"`
-	Addresses    int64 `json:"addresses"`
-	Other        int64 `json:"other"`
+	Transactions int64
+	Blocks       int64
+	Addresses    int64
+	Other        int64
+}
+
+// On the wire it is [transactions, blocks, addresses, other] (6-detail.js
+// reads it so): the four names, twice for every peer on every poll, were
+// about a seventh of the peer list.
+func (t messageTraffic) MarshalJSON() ([]byte, error) {
+	return json.Marshal([4]int64{t.Transactions, t.Blocks, t.Addresses, t.Other})
+}
+
+func (t *messageTraffic) UnmarshalJSON(b []byte) error {
+	var a [4]int64
+	if err := json.Unmarshal(b, &a); err != nil {
+		return err
+	}
+	*t = messageTraffic{a[0], a[1], a[2], a[3]}
+	return nil
 }
 
 func trafficByMessage(messages map[string]int64) *messageTraffic {
@@ -384,6 +407,34 @@ func convert(raw []rawPeer) []Peer { return convertAt(raw, time.Now()) }
 
 // convertAt is convert on a given clock, the one the source runs on.
 func convertAt(raw []rawPeer, now time.Time) []Peer {
+	// User agents repeat (many peers send the same one): each is run through
+	// the ~300 rules once per list, not up to five times per peer - on a Pi
+	// that was most of the time a list took (review 16.12.2026).
+	type agentKind struct {
+		kind   string
+		relays bool
+	}
+	kinds := map[string]agentKind{}
+	rules := map[string]aboutRule{}
+	ruled := map[string]bool{}
+	kindOfAgent := func(subver string) (string, bool) {
+		k, ok := kinds[subver]
+		if !ok {
+			k.kind, k.relays = classify(subver)
+			kinds[subver] = k
+		}
+		return k.kind, k.relays
+	}
+	ruleOfAgent := func(subver string) (aboutRule, bool) {
+		if _, ok := rules[subver]; !ok {
+			rules[subver], ruled[subver] = ruleOf(subver)
+		}
+		return rules[subver], ruled[subver]
+	}
+	aboutOfAgent := func(subver string) string {
+		r, _ := ruleOfAgent(subver)
+		return r.text
+	}
 	out := make([]Peer, 0, len(raw))
 	// What the whole list says, for checks that need more than one peer:
 	// the highest header any peer shares (this node's tip, as far as its
@@ -403,10 +454,10 @@ func convertAt(raw []rawPeer, now time.Time) []Peer {
 		if g == "" {
 			continue
 		}
-		kind, relays := classify(r.Subver)
+		kind, relays := kindOfAgent(r.Subver)
 		p := Peer{
 			Addr: r.Addr, Network: r.Network, Group: g, Type: r.ConnectionType,
-			Subver: r.Subver, Kind: kind, About: aboutOf(r.Subver), NoRelay: !relays,
+			Subver: r.Subver, Kind: kind, About: aboutOfAgent(r.Subver), NoRelay: !relays,
 			ConnTime: r.ConnTime, Transport: r.Transport, HBTo: r.HBTo, HBFrom: r.HBFrom,
 			BytesSent: r.BytesSent, BytesRecv: r.BytesRecv,
 			TrafficSent: trafficByMessage(r.BytesSentPerMsg), TrafficRecv: trafficByMessage(r.BytesRecvPerMsg),
@@ -435,7 +486,7 @@ func convertAt(raw []rawPeer, now time.Time) []Peer {
 			p.Name, p.Label = research.who, "Probably a university"
 			if r.Subver != "" && !emptyName.MatchString(r.Subver) {
 				claim := claimOf(r.Subver)
-				if a := aboutOf(r.Subver); a != "" {
+				if a := aboutOfAgent(r.Subver); a != "" {
 					claim, _, _ = strings.Cut(a, ",")
 				}
 				p.About = "Claims: " + claim + "\n" + p.About
@@ -490,7 +541,7 @@ func convertAt(raw []rawPeer, now time.Time) []Peer {
 					return ""
 				},
 				func() string {
-					return quietCoreAbout(r.Subver, r.RelayTxes, r.BytesRecvPerMsg, r.BytesSentPerMsg, r.ConnTime, now)
+					return quietCoreAbout(r.Inbound, r.Subver, r.RelayTxes, r.BytesRecvPerMsg, r.BytesSentPerMsg, r.ConnTime, now)
 				},
 			} {
 				if why := check(); why != "" {
@@ -558,7 +609,7 @@ func convertAt(raw []rawPeer, now time.Time) []Peer {
 		// other one, so a disguise - LinkingLion's too - stands on what the
 		// peer did, not on one rule or one list of addresses alone.
 		if p.Kind == fakeWalletKind {
-			p.About = withAlso(p.About, disguiseEvidence(r, kind, aboutOf(r.Subver), anyWtxid, now))
+			p.About = withAlso(p.About, disguiseEvidence(r, kind, aboutOfAgent(r.Subver), anyWtxid, now))
 			p.Tell, p.Why = tellAndWhy(p.About, p.LinkingLion)
 		} else if p.Kind == "Other" || p.Kind == noAgentKind {
 			p.Tell = behaviourTell(p.About)
@@ -569,7 +620,7 @@ func convertAt(raw []rawPeer, now time.Time) []Peer {
 			switch {
 			case byAddr && (p.Kind == "Pool node" || strings.HasPrefix(p.Kind, "Node")):
 				what, short := "own Bitcoin node", "Own Bitcoin node"
-				if strings.HasPrefix(aboutOf(r.Subver), "ckp2p") {
+				if strings.HasPrefix(aboutOfAgent(r.Subver), "ckp2p") {
 					// Whose relay, in the row itself: the pool's name otherwise
 					// shows only in the filter (06.11.2026).
 					what, short = "block relay (ckp2p)", n.pool+" block relay"
@@ -605,6 +656,7 @@ func convertAt(raw []rawPeer, now time.Time) []Peer {
 			v := math.Round(*r.MinFeeFilter*1e5*10) / 10
 			p.MinFee = &v
 		}
+		p.LastTx = r.LastTransaction
 		p.SyncMB = syncingFrom(r.Inbound, r.BytesSentPerMsg, r.SyncedBlocks, tip, r.ConnTime, now)
 		p.NoRelay = p.NoRelay || p.Fork != ""
 		if r.Inbound {
@@ -660,7 +712,7 @@ func convertAt(raw []rawPeer, now time.Time) []Peer {
 		if p.About != labelled {
 			p.Label = ""
 		}
-		if rule, ok := ruleOf(r.Subver); ok && p.About == rule.text {
+		if rule, ok := ruleOfAgent(r.Subver); ok && p.About == rule.text {
 			p.Label = rule.label
 			if p.Name == "" {
 				p.Name = rule.name

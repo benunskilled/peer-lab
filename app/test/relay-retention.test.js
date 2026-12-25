@@ -45,13 +45,13 @@ test('old blocks keep their First, their number of peers and the lifetime counts
   const before = stats();
   assert.deepEqual(before, [{ id: a, eligible: 5, first: 3 }, { id: b, eligible: 5, first: 2 }]);
 
-  const removed = queries.pruneOldRelayRows({ days: 90 });
+  const removed = queries.pruneOldRelayRows({ days: 90, keepBlocks: 0 });
   assert.equal(removed, 3, 'b\'s three rows on the old blocks');
   assert.deepEqual(stats(), before, 'the counts stand as they were');
   assert.deepEqual(rowsOf(ids[0]), [{ id: a, first: 1 }], 'the old block keeps its First');
   assert.equal(rowsOf(ids[4]).length, 2, 'a new block keeps every row');
   assert.equal(blockDetail(ids[0]).eligible, 2, 'and still says two peers were there');
-  assert.equal(queries.pruneOldRelayRows({ days: 90 }), 0, 'nothing more the next day');
+  assert.equal(queries.pruneOldRelayRows({ days: 90, keepBlocks: 0 }), 0, 'nothing more the next day');
 
   // A row of a block inside the retention still lowers the counts on delete.
   db.instance.prepare('DELETE FROM relay_observation WHERE race_id = ? AND peer_id = ?').run(ids[4], a);
@@ -71,4 +71,19 @@ test('a reset of the peer data forgets the line', () => {
   db.resetPeerData();
   assert.equal(db.instance.prepare(`SELECT 1 FROM meta WHERE key = 'relay_kept_from_race'`).get(), undefined);
   assert.match(db.instance.prepare(`SELECT sql FROM sqlite_schema WHERE name = 'trg_relay_observation_delete'`).get().sql, /relay_kept_from_race/);
+});
+
+// A clock far ahead made every block old at once: the per-peer rows of the
+// last 90 days went, for good (review 16.12.2026).
+test('a clock that jumped a year ahead deletes nothing new', (t) => {
+  const { ids } = seed();
+  // Two blocks kept whole here, as a real node keeps half the retention's worth.
+  queries.pruneOldRelayRows({ days: 90, keepBlocks: 2 });
+  const before = rowsOf(ids[4]).length;
+  const realNow = Date.now;
+  t.after(() => { Date.now = realNow; });
+  Date.now = () => realNow() + 365 * DAY;
+  queries.pruneOldRelayRows({ days: 90, keepBlocks: 2 });
+  assert.equal(rowsOf(ids[4]).length, before, 'today\'s block keeps every row');
+  assert.equal(rowsOf(ids[3]).length, 2, 'and yesterday\'s');
 });

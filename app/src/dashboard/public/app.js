@@ -51,7 +51,9 @@ async function api(path, options) {
     ...(signal ? { signal } : {}),
     headers: { 'Content-Type': 'application/json', ...(options && options.headers) },
   });
-  const data = await res.json().catch(() => ({}));
+  // An answer cut off halfway is no answer: read as {} it showed Slot Fill
+  // off and "No pools yet" (review 22.12.2026).
+  const data = await res.json().catch((err) => { if (read && res.ok) throw err; return {}; });
   if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
   return data;
 }
@@ -218,6 +220,9 @@ function fitTables() {
 // The width of the last check and what it decided. The first check always
 // counts as wider, so it measures from scratch.
 const fitState = { width: -Infinity, level: 0, cards: false };
+// What was last written, kept beside the element rather than in a data-
+// attribute: a table's whole markup stood in the page twice.
+const drawnHtml = new WeakMap();
 let fitTimer = null;
 const scheduleFit = () => { clearTimeout(fitTimer); fitTimer = setTimeout(fitTables, 50); };
 // Rows re-rendered are tables again until fitTables has run: it puts the
@@ -230,8 +235,15 @@ const QUIET = '.live-dot, .stick';
 // header, which cannot change whether a table fits.
 const counts = (m) => !(m.target.closest && m.target.closest('#status'))
   && (m.type === 'childList' || (m.target.closest('main') && !m.target.closest(QUIET)));
+// The peer list's half (block card, map, peer tables) has no .table-wrap and
+// fits its own tables; its redraws every ten seconds only matter here when
+// they change the width, as a scrollbar coming or going does (review
+// 14.12.2026: each one ran this whole check).
+const OTHER_HALF = '#tables, #mapCard, #blockCard';
+const ours = (m) => !(m.target.closest && m.target.closest(OTHER_HALF));
 new MutationObserver((list) => {
-  if (list.some(counts)) fitTables();
+  const hits = list.filter(counts);
+  if (hits.some(ours) || (hits.length && document.documentElement.clientWidth !== fitState.width)) fitTables();
 }).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'open', 'hidden'] });
 // Only a change of width can change whether the tables fit. On an iPhone the
 // height changes all the time - Safari's toolbar shrinks and grows while the
@@ -258,10 +270,12 @@ document.addEventListener('mouseover', (e) => {
 
 async function refreshStatus() {
   const askedAt = Date.now();
+  const epochAtRequest = stratumEpoch;
   const s = await api('/api/status');
   if (s.maxManualPeers) MAX_MANUAL_PEERS = s.maxManualPeers;
   if (s.peerPollIntervalMs) GONE_RECHECK_MS = s.peerPollIntervalMs + 2000;
-  applyStratumEnabled(Boolean(s.stratumRaceEnabled));
+  // Asked before a tap on the switch: its answer would turn it back.
+  if (epochAtRequest === stratumEpoch) applyStratumEnabled(Boolean(s.stratumRaceEnabled));
   // Folded, the Storage card says how big the database is.
   if (s.dbBytes != null) document.getElementById('storage-total').textContent = fmtBytes(s.dbBytes);
 
@@ -640,7 +654,13 @@ function trialRunning() {
   if (s && s.enabled && s.status && s.status.state === 'trial') return true;
   return (lastPeerRanking || []).some((p) => p.status === 'TESTING');
 }
-async function refreshPeers() {
+let rankingRunning = null; // the request under way
+function refreshPeers() {
+  const asked = loadRanking().finally(() => { if (rankingRunning === asked) rankingRunning = null; });
+  rankingRunning = asked;
+  return asked;
+}
+async function loadRanking() {
   const seq = ++peerRequestSeq;
   rankingAtMs = Date.now();
   const peers = await api('/api/peers/ranking');
@@ -674,7 +694,12 @@ async function refreshPeers() {
 let rankingByAddress = new Map();
 // The list waits for this answer (detail.ranking) and is drawn once, with it.
 window.addEventListener('peerlab:list', (ev) => {
-  if (Date.now() - rankingAtMs < RANKING_EVERY_MS) return;
+  if (Date.now() - rankingAtMs < RANKING_EVERY_MS) {
+    // The page's first list waits for the ranking already asked for, or it
+    // is drawn without First/Blocks and in another order.
+    if (!lastPeerRanking && rankingRunning && ev.detail) ev.detail.ranking = rankingRunning.catch(() => {});
+    return;
+  }
   const asked = refreshPeers().catch(() => {});
   if (ev.detail) ev.detail.ranking = asked;
 });
@@ -682,6 +707,20 @@ window.addEventListener('peerlab:list', (ev) => {
 // while the request runs, with fresh buttons: they are drawn disabled, and a
 // click on one is refused here as well, so no action goes out twice.
 const pendingPeers = new Set();
+// The peers part comes from a service of its own, which may still be starting
+// when the page is opened: its script failed once and "Loading peers…" stood
+// there until a reload (review 22.12.2026). Asked for again until it is there.
+const PEERS_SCRIPT_RETRY_MS = 5000;
+(function retryPeersScript(script) {
+  if (!script) return;
+  script.addEventListener('error', () => setTimeout(() => {
+    const again = document.createElement('script');
+    again.src = '/peers/app.js';
+    retryPeersScript(again);
+    script.replaceWith(again);
+  }, PEERS_SCRIPT_RETRY_MS));
+}(document.querySelector('script[src^="/peers/app.js"]')));
+
 window.peerLab = {
   // A live inbound peer's blocks counted over every port its IP came in from
   // (ipFirst/ipEligible, peer-ranking.js); the ranking keeps its own.
@@ -702,12 +741,16 @@ window.peerLab = {
     && (!p.live || (present && !present.has(p.address)))),
   // "0 of 8 slots free · all kept", for the head of the manual list.
   manualSummary: () => {
+    if (!lastPeerRanking) return ''; // not known yet: "8 of 8 slots free" was wrong
     const manual = (lastPeerRanking || []).filter((p) => p.trusted && !justGone.has(p.address));
     const kept = manual.filter((p) => p.kept).length;
     const free = Math.max(0, MAX_MANUAL_PEERS - manualSlotsUsed());
     return `${free} of ${MAX_MANUAL_PEERS} slots free` + (kept ? ` \u00b7 ${kept === manual.length ? 'all locked' : `${kept} locked`}` : '');
   },
   foldable,
+  // Whether the Stratum Race is on (null: not known yet). Off, the block card
+  // does not hold a row for a race that will not come.
+  raceOn: () => stratumOn,
   // The peer list's counts of connected peers per group, for the tiles.
   // The whole peer list, for the card at the top (drawNetwork).
   network: (peers) => { netPeers = peers; drawNetwork(); },
@@ -831,6 +874,8 @@ for (const type of ['touchend', 'touchcancel']) {
 window.addEventListener('scroll', () => { scrolledAt = Date.now(); settle(); }, { passive: true });
 
 let selectedSince = 0;
+let focusedEl = null;
+let focusedSince = 0;
 function interactionInProgress(selector) {
   if (actionsInFlight > 0 || folding > 0 || pressing() || moving()) return true;
   // Text being selected in this table - an address to copy - is not redrawn
@@ -847,8 +892,13 @@ function interactionInProgress(selector) {
   } else selectedSince = 0;
   // Keyboard focus only. A mouse click leaves the focus on the button in
   // Chrome, and the tables then stayed frozen until a click elsewhere.
+  // Half a minute at most, as in the peer list: a focus left standing froze
+  // the table (review 22.12.2026). A text being typed is never thrown away.
   const active = document.activeElement;
-  return Boolean(active && active.closest && active.closest(selector) && active.matches(':focus-visible'));
+  if (!(active && active.closest && active.closest(selector) && active.matches(':focus-visible'))) return false;
+  if (active.matches('textarea, select, input:not([type="checkbox"]):not([type="radio"])')) return true;
+  if (active !== focusedEl) { focusedEl = active; focusedSince = Date.now(); }
+  return Date.now() - focusedSince < 30000;
 }
 
 function deferRender(key, selector, render) {
@@ -1172,7 +1222,7 @@ function renderSlotBook() {
   // Drawn again only when something changed: a redraw every poll took the
   // keyboard focus off the button.
   const box2 = document.getElementById('slot-book-regions');
-  if (box2.dataset.drawn !== html) { putHtml(box2, html); box2.dataset.drawn = html; }
+  if (drawnHtml.get(box2) !== html) { putHtml(box2, html); drawnHtml.set(box2, html); }
   // The last look's word, only if it was about these very picks.
   const pk = s.status.picks;
   const same = pk && pk.regions.length === picked.length && pk.regions.every((r) => picked.includes(r));
@@ -1456,7 +1506,10 @@ function drawRotationLog(log) {
  * the server's answer cannot flip it back under the user's finger - the same
  * problem the pool table solves with deferRender.
  */
+let stratumOn = null; // null until the first status says
+let stratumEpoch = 0; // counts the taps on it, as rotationToggleEpoch does
 function applyStratumEnabled(enabled) {
+  stratumOn = Boolean(enabled);
   const toggle = document.getElementById('stratum-toggle');
   if (!toggle) return;
   // Disabling the box while its own answer is out drops its focus (WebKit,
@@ -1470,10 +1523,13 @@ function applyStratumEnabled(enabled) {
 }
 
 let poolsSeq = 0;
+// During a test the switch is hidden: it changed only the average, next to
+// numbers from the test's own blocks (22.12.2026).
+const poolsRange = (auto) => (auto?.state === 'running' ? '10' : document.querySelector('#stratum-range button.on')?.dataset.range || '10');
 async function refreshPools({ strict = false } = {}) {
   // Nothing to ask for while it is off, and nowhere to put the answer.
   if (document.getElementById('stratum-body')?.hidden) return;
-  const range = document.querySelector('#stratum-range button.on')?.dataset.range || '10';
+  const range = poolsRange(autoStatus);
   // First, and on its own: the quick-fill buttons need the templates even if
   // the pool list below fails to load. Not on every poll: which pool apps are
   // installed changes only by hand, and the server looks only every five
@@ -1489,13 +1545,19 @@ async function refreshPools({ strict = false } = {}) {
   // used to clear it over an old test or advice.
   let partFailed = null;
   const keep = (old) => (err) => { partFailed = partFailed || err; return old; };
-  const [pools, auto, advice] = await Promise.all([
+  let [pools, auto, advice] = await Promise.all([
     api(`/api/pools?range=${encodeURIComponent(range)}`),
     // Without it the table is still the table: the run's card just stays as it was.
     api('/api/pools/auto').catch(keep(autoStatus)),
     api('/api/pools/fee-advice').catch(keep(null)),
   ]);
   if (seq !== poolsSeq) return;
+  // A test began or ended since the last answer: the table's numbers are for
+  // the other range, under a switch that says something else (review).
+  if (poolsRange(auto) !== range) {
+    pools = await api(`/api/pools?range=${encodeURIComponent(poolsRange(auto))}`);
+    if (seq !== poolsSeq) return;
+  }
   // Before the card: a finished test shows the own pool's advice in it.
   if (advice) feeAdviceList = advice;
   renderAuto(auto);
@@ -1566,9 +1628,15 @@ function feeAdviceHtml(a) {
   const at = body.indexOf('<details class="fee-numbers"');
   return at < 0 ? body + lower : body.slice(0, at) + lower + body.slice(at);
 }
+// The latest blocks the advice looks at (lib/fee-advice.js WINDOW). Fewer:
+// it is still young, or the pool missed some - then the count stands under
+// the heading, the same in every state (21.12.2026: it stood once there, once
+// in a sentence). At the full window it says nothing new, and only the fold has it.
+const FEE_WINDOW = 200;
 function feeAdviceBody(a) {
   const name = escapeHtml(a.label);
   const n = (x) => Number(x).toLocaleString('en-US');
+  const young = a.blocks < FEE_WINDOW ? `<p class="hint">From the last ${hl(n(a.blocks))} blocks.</p>` : '';
   if (a.state === 'ok') {
     // Outside only the trade, cost against gain, in round numbers - they are
     // estimates; the exact ones and every word behind them in the fold, the
@@ -1578,16 +1646,17 @@ function feeAdviceBody(a) {
     // the estimate, the one number that holds either way (R-0312-01).
     const breakEven = a.secondSats > 0 && a.lostSats / a.secondSats >= 0.001 ? (a.lostSats / a.secondSats) * 1000 : null;
     return `<p><b>blockmintxfee for ${name}: ${satVb(a.best)} sat/vB is worth a try</b></p>
+      ${young}
       <div class="fee-tiles">
         <div class="fee-tile fee-cost"><span class="fee-tile-label">Cost</span><span class="fee-tile-value">~${round(a.lostSats)} sat</span><span class="fee-tile-sub">fees per block</span></div>
         <div class="fee-tile fee-gain"><span class="fee-tile-label">Sooner</span><span class="fee-tile-value">~${round(a.savedMs)} ms</span><span class="fee-tile-sub">worth ~${round(a.worthSats)} sat</span></div>
       </div>
-      <p class="hint">${breakEven ? `Pays off if ${name} really gets new work at least ${hl(`~${round(breakEven)} ms`)} sooner. ` : ''}The ${hl(`~${round(a.savedMs)} ms`)} is worked out from what was measured over the last ${hl(n(a.blocks))} blocks, not tried yet. Your call.</p>
+      <p class="hint">${breakEven ? `Pays off if ${name} really gets new work at least ${hl(`~${round(breakEven)} ms`)} sooner. ` : ''}The ${hl(`~${round(a.savedMs)} ms`)} is worked out from what was measured, not tried yet. Your call.</p>
       ${feeNumbersHtml(a, `<p class="hint">It leaves out about ${hl(n(a.tx - a.bestTx))} cheap transactions (under ${hl(`${satVb(a.best)} sat/vB`)}).</p>
       <p class="hint">Set it in the Bitcoin Node app: Settings → Optimization → blockmintxfee enter ${hl(satVb(a.best))}. Saving restarts Bitcoin Core.</p>`)}`;
   }
-  if (a.state === 'keep') return `<p><b>Minimum fee for ${name} (blockmintxfee):</b> a higher one would not help now. ${{ small: 'It would save too little time to be worth restarting Bitcoin Core.', noise: 'The time it seems to save could just be chance.' }[a.why] || 'The time it saves is worth less than the fees it leaves out.'}</p>
-    <p class="hint">From the last ${hl(n(a.blocks))} blocks.</p>
+  if (a.state === 'keep') return `<p><b>blockmintxfee for ${name}: you already have the best setting</b></p>
+    ${young}
     ${feeNumbersHtml(a)}`;
   if (a.state === 'empty') return `<p class="hint">No blockmintxfee advice for ${name}: it sends a job without transactions first, so your miner starts on the new block right away. Leaving out cheap transactions would not win time here.</p>`;
   if (a.state === 'sizes') return `<p class="hint">No blockmintxfee advice for ${name} yet: the templates of the last ${hl(n(a.blocks))} blocks were all about the same size, so it cannot tell yet what fewer transactions would save.</p>`;
@@ -1595,18 +1664,10 @@ function feeAdviceBody(a) {
   return `<p class="hint">blockmintxfee advice for ${name}: collecting data, ${hl(n(a.blocks))} of ${n(a.need)} blocks (about ${hl(fmtLong(Math.max(1, a.need - a.blocks) * 600000))} left).</p>`;
 }
 
-// The pool the finished test's card shows the advice for: under the table it
-// would stand twice on the same page, so there it is left out meanwhile.
-function feeAdviceInReport() {
-  const s = autoStatus;
-  return s && s.state === 'done' && s.own ? feeAdviceList.find((a) => a.id === s.own.id) || null : null;
-}
-
 function renderFeeAdvice(list) {
   feeAdviceList = list;
-  const shown = feeAdviceInReport();
   // One block per pool app: on a wide card each lays out on its own (11.12.2026).
-  const html = list.filter((a) => a !== shown).map((a) => `<div class="fee-one">${feeAdviceHtml(a)}</div>`).join('');
+  const html = list.map((a) => `<div class="fee-one">${feeAdviceHtml(a)}</div>`).join('');
   document.getElementById('fee-advice').hidden = !html;
   setHtml('fee-advice', html);
 }
@@ -1797,7 +1858,7 @@ const LIVE_CARDS = '#slot-fill';
 // focus off a switch and shut an open country list on iOS.
 function setHtml(id, html) {
   const el = document.getElementById(id);
-  if (el && el.dataset.drawn !== html) { putHtml(el, html); el.dataset.drawn = html; }
+  if (el && drawnHtml.get(el) !== html) { putHtml(el, html); drawnHtml.set(el, html); }
 }
 
 function renderPoolPick() {
@@ -1837,8 +1898,11 @@ function renderPoolPick() {
     if (!q) poolCountry = cc;
   }
 
+  // The own and hand-added pools race too but are not on this list: said, so
+  // the count here and the one on "Racing" do not seem to disagree.
+  const own = racing - tabCount.racing;
   document.getElementById('pool-pick-sum').textContent =
-    `${racing} of ${poolPick.max} racing · ${poolPick.pools.length} public pools`;
+    `${racing} racing${own > 0 ? ` · ${own} own` : ''} · ${poolPick.pools.length} public pools`;
   // A fresh install has nothing racing: the list is what to do first.
   if (!box.dataset.seen) {
     box.dataset.seen = '1';
@@ -1886,9 +1950,11 @@ function setPoolCountry(cc) {
 const PATH_TAGS = Object.fromEntries([
   ['ipc', 'IPC', 'Core tells it about a new block directly and hands it the template over IPC.'],
   ['zmq', 'ZMQ', 'Hears about a new block from Core over ZMQ, then asks for the template (getblocktemplate).'],
+  // Bassin's log says ZMQ while the IPC switch is on (lib/bassin-log.js, 21.12.2026).
+  ['zmq-missed', 'ZMQ', 'IPC is on in Bitcoin Node, but Bassin started without it: it hears about new blocks over ZMQ. Restart Bassin to switch it to IPC.'],
   ['poll-0.5', 'polls 0.5 s', 'Asks Core every 0.5 s whether there is a new block, so it can start up to 0.5 s late.'],
   ['poll-1', 'polls 1 s', 'Asks Core every second whether there is a new block, so it can start up to 1 s late.'],
-].map(([k, text, why]) => [k, ` <span class="off-tag" title="${why}">${text}</span>`]));
+].map(([k, text, why]) => [k, ` <span class="off-tag" title="${why}" data-why="${why}">${text}</span>`]));
 
 // A pool on this Umbrel or this network: a container name (no dot, as the
 // pool apps are reached), a private address or a .local name. Orange with a
@@ -1950,6 +2016,15 @@ function poolList(pools, isFinal) {
   return `<ol class="auto-top${autoFinalOpen ? ' at-all' : ''}">${items}</ol>${toggle}`;
 }
 let autoAllOpen = false;
+// The finished run whose result is folded away, kept across visits.
+let foldedRun = (() => { try { return localStorage.getItem('peerlab.testResultFolded') || ''; } catch { return ''; } })();
+function resultFolded(run) {
+  if (run !== undefined) {
+    foldedRun = run;
+    try { localStorage.setItem('peerlab.testResultFolded', run); } catch { /* private window */ }
+  }
+  return foldedRun;
+}
 // "Without empty" is on for this run (its startedAt), else null (11.12.2026).
 let autoNoEmpty = null;
 // Rows of the whole ranking opened with a tap, by address: they stay open
@@ -2052,26 +2127,31 @@ function alignFinalAddrs() {
 
 function renderAuto(s) {
   if (!s) return;
+  const changed = !autoStatus || autoStatus.state !== s.state;
   autoStatus = s;
   foldSums();
   // The whole ranking starts folded for each finished run.
   if (s.state !== 'done') { autoAllOpen = false; autoRowsOpen.clear(); }
   // The final's list stays as the reader left it, from the standing to the result.
   if (s.state === 'off' || (s.state === 'running' && !s.final)) autoFinalOpen = false;
-  const on = s.state !== 'off';
+  // Only a running test takes the card over. Once done, the race is back as it
+  // was, with the result above it (22.12.2026: a finished test left standing
+  // hid the race for days, and looked as if nothing ran).
+  const on = s.state === 'running';
   const sec = document.getElementById('stratum-race');
   sec.classList.toggle('auto-on', on);
-  sec.classList.toggle('auto-done', s.state === 'done');
   // No local pool: nothing to be "vs", the pools are ranked by their average.
   sec.classList.toggle('auto-noown', on && !s.own);
   const box = document.getElementById('auto-toggle');
   const ask = document.getElementById('auto-ask');
   // Started from another tab meanwhile: the question is old (R-2911-01).
   if (s.state === 'running' && !ask.hidden) ask.hidden = true;
-  if (box && document.activeElement !== box && !box.disabled && ask.hidden) box.checked = on;
+  // Finished or stopped elsewhere meanwhile: nothing left to stop.
+  if (s.state !== 'running') document.getElementById('auto-stop-ask').hidden = true;
+  if (box && (changed || document.activeElement !== box) && !box.disabled && ask.hidden) box.checked = on;
   const card = document.getElementById('auto-card');
-  card.hidden = !on;
-  if (!on) return;
+  card.hidden = s.state === 'off';
+  if (s.state === 'off') return;
   const own = s.own ? `<b class="local-pool">${escapeHtml(s.own.label)}</b>` : null;
   let html;
   if (s.state === 'running') {
@@ -2093,7 +2173,7 @@ function renderAuto(s) {
     const head = own
       ? `<p class="auto-big">${own} is #${s.rank} of ${s.of}</p>
         <p class="hint">${hl(s.faster)} ${s.faster === 1 ? 'pool was' : 'pools were'} faster than yours, ${hl(s.even)} about even, ${hl(s.slower)} slower${s.silent ? `, ${hl(s.silent)} never sent work` : ''}.</p>`
-      : `<p class="hint">No local pool to compare with: ranked by how far behind the first job for each block each pool's job came.${s.silent ? ` ${hl(s.silent)} pools never sent work.` : ''}</p>`;
+      : `<p class="hint">No local pool to compare with: ranked by how far behind the first job for each block each pool's job came.${s.silent ? ` ${hl(s.silent)} ${s.silent === 1 ? 'pool' : 'pools'} never sent work.` : ''}</p>`;
     // The top five are the ones the button takes (R-1012-03); the rest of the
     // final with enough answers follows behind "Show all".
     // "Fastest 5" or "Without empty" (11.12.2026): the switch only when an
@@ -2150,15 +2230,15 @@ function renderAuto(s) {
     const all = rows ? `<details class="auto-all"${autoAllOpen ? ' open' : ''}><summary>All ${s.ranking.length} pools</summary>
       <div class="auto-rank-wrap"><table class="auto-rank"><thead><tr><th class="c-rank">#</th><th class="c-name">Pool</th><th class="c-addr"></th><th class="c-ms">Behind first</th><th class="c-wins">Wins</th><th class="c-ans">Answered</th>${own ? '<th class="c-vs">vs yours</th>' : ''}<th class="c-chev"></th></tr></thead>
       <tbody>${rows}</tbody></table></div></details>` : '';
-    html = `<div class="auto-head"><b>Done · ${s.total} ${KIND_WORD[s.kind] || ''}pools tested${took}</b>${s.finishedAt ? `<span class="hint">finished ${fmtDuration(Date.now() - s.finishedAt)} ago</span>` : ''}</div>
+    // Folded, the line names the fastest; it stays folded for this run.
+    html = `<details class="auto-result"${resultFolded() === String(s.startedAt) ? '' : ' open'}><summary><span class="auto-head"><b>Done · ${s.total} ${KIND_WORD[s.kind] || ''}pools tested${took}</b>${s.finishedAt ? `<span class="hint ar-when">finished ${fmtDuration(Date.now() - s.finishedAt)} ago</span>` : ''}${top.length ? `<span class="hint ar-best">Fastest for your node: <b>${escapeHtml(top[0].name)}</b></span>` : ''}</span></summary>
       ${head}
-      ${(() => { const a = feeAdviceInReport(); return a ? `<div class="fee-advice auto-fee">${feeAdviceHtml(a)}</div>` : ''; })()}
       ${finalists ? `<p class="auto-sub">Final · the fastest ${finalists} head to head on the same ${s.finalBlocks} blocks</p>` : '<p class="auto-sub">Fastest for your node</p>'}
       ${sw}
       ${list}
       ${all}
-      <div class="auto-btns">${topN ? `<button type="button" data-action="auto-use">Use the top ${topN}</button>` : ''}<button type="button" class="secondary" data-action="auto-again">Run again</button></div>
-      ${topN ? `<p class="hint">Replaces the pools you raced before.${own ? ' Your own pool stays.' : ''}</p>` : ''}`;
+      <div class="auto-btns">${topN ? `<button type="button" data-action="auto-use">Use the top ${topN}</button>` : ''}<button type="button" class="secondary" data-action="auto-again">Run again</button><button type="button" class="secondary" data-action="auto-remove">Remove result</button></div>
+      ${topN ? `<p class="hint">Replaces the pools you raced before.${own ? ' Your own pool stays.' : ''}</p>` : ''}</details>`;
   }
   setHtml('auto-card', html);
   alignFinalAddrs();
@@ -2177,6 +2257,8 @@ async function askAuto() {
   autoAsk = p;
   drawAsk();
   ask.hidden = false;
+  // From "Run again" too: the switch goes with the question.
+  document.getElementById('auto-toggle').checked = true;
   // On a phone the question may open below the screen's edge (11.12.2026).
   ask.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
 }
@@ -2210,6 +2292,7 @@ document.getElementById('auto-kind').addEventListener('click', (e) => {
 
 async function setAuto(on, use = false) {
   const box = document.getElementById('auto-toggle');
+  if (box.disabled) return; // a second tap while the first is under way
   box.disabled = true;
   try {
     // Which run's five: a tab left open on an earlier run is refused (R-1012-03).
@@ -2220,15 +2303,63 @@ async function setAuto(on, use = false) {
     const added = r && r.added;
     const usedText = !added ? 'No pool was added: none had enough answers, or the race is full.'
       : added === 1 ? 'The fastest races from now on.' : `The ${added} fastest race from now on.`;
-    showToast(on ? 'Testing the pools. The first ones connect within half a minute.' : use ? usedText : 'Ended. The pools racing now stay.', 'success');
+    // It ended by itself before the tap: nothing was stopped, its result shows.
+    if (!r || r.stopped !== false) showToast(on ? 'Testing the pools. The first ones connect within half a minute.' : use ? usedText : 'Stopped. Your pools from before the test are back.', 'success');
   } catch (err) {
     showToast(`Could not change Find your fastest pool: ${err.message}`, 'error');
   } finally {
     box.disabled = false;
     document.getElementById('auto-ask').hidden = true;
+    document.getElementById('auto-stop-ask').hidden = true;
     const s = await api('/api/pools/auto').catch(() => null);
-    if (s) { box.checked = s.state !== 'off'; renderAuto(s); }
+    if (s) { box.checked = s.state === 'running'; renderAuto(s); }
     refreshPools();
+  }
+}
+
+// The result goes, the race and its pools stay. A page left open on an earlier
+// run is refused, as with "Use the top 5".
+async function removeResult(btn) {
+  if (btn.disabled) return;
+  btn.disabled = true;
+  poolsSeq += 1; // a refresh under way still has the result: it must not draw it again
+  try {
+    await api('/api/pools/auto', { method: 'POST', body: JSON.stringify({ on: false, remove: true, run: autoStatus && autoStatus.startedAt }) });
+  } catch (err) {
+    showToast(`Could not change Find your fastest pool: ${err.message}`, 'error');
+  } finally {
+    btn.disabled = false;
+    renderAuto(await api('/api/pools/auto').catch(() => null));
+    refreshPools();
+  }
+}
+
+async function setRace(box) {
+  const enabled = box.checked;
+  box.disabled = true;
+  stratumEpoch += 1;
+  try {
+    const result = await api('/api/stratum/toggle', { method: 'POST', body: JSON.stringify({ enabled }) });
+    // What the server stored: the box keeps focus after a click, so the
+    // status poll (applyStratumEnabled) would leave it as it is.
+    if (box.isConnected) box.checked = Boolean(result.enabled);
+    // Switched on: the pool apps are looked for at once, then soon again.
+    if (result.enabled) { localPoolsAtMs = 0; localPoolsEmpty = 0; }
+    const body = document.getElementById('stratum-body');
+    foldInPlace({ anchor: box, box: body.closest('section') || body, open: Boolean(result.enabled), set: (on) => applyStratumEnabled(on) });
+    showToast(
+      result.enabled
+        ? 'Stratum Race turned on. Pool connections open within half a minute.'
+        : 'Stratum Race turned off. Pool connections close within half a minute.',
+      'success',
+    );
+    if (result.enabled) refreshPools();
+  } catch (err) {
+    if (box.isConnected) box.checked = !enabled;
+    showToast(`Could not change Stratum Race: ${err.message}`, 'error');
+  } finally {
+    stratumEpoch += 1;
+    box.disabled = false;
   }
 }
 
@@ -2242,8 +2373,32 @@ function cancelAsk() {
 document.getElementById('auto-toggle').addEventListener('change', (e) => {
   if (e.target.checked) askAuto();
   else if (!document.getElementById('auto-ask').hidden) cancelAsk();
-  else setAuto(false);
+  else if (autoStatus && autoStatus.state !== 'running') return;
+  else {
+    // A running test is asked about first: one stray tap on a phone threw a
+    // day of testing away (22.12.2026). It still runs, so the switch stays on;
+    // a second tap closes the question.
+    e.target.checked = true;
+    askStop(false);
+  }
 });
+// The race's own switch ends a running test too, so it asks the same
+// (review 22.12.2026); "Stop test" then does what that switch was tapped for.
+let stopRaceToo = false;
+function askStop(race) {
+  const ask = document.getElementById('auto-stop-ask');
+  ask.hidden = !ask.hidden && stopRaceToo === race;
+  stopRaceToo = race;
+  if (!ask.hidden) ask.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+}
+document.getElementById('auto-stop-yes').addEventListener('click', () => {
+  if (!stopRaceToo) { setAuto(false); return; }
+  document.getElementById('auto-stop-ask').hidden = true;
+  const box = document.getElementById('stratum-toggle');
+  box.checked = false;
+  setRace(box);
+});
+document.getElementById('auto-stop-no').addEventListener('click', () => { document.getElementById('auto-stop-ask').hidden = true; });
 document.getElementById('auto-yes').addEventListener('click', () => setAuto(true));
 document.getElementById('auto-no').addEventListener('click', cancelAsk);
 // At the click, not on 'toggle': that comes later, maybe on a card already
@@ -2251,6 +2406,8 @@ document.getElementById('auto-no').addEventListener('click', cancelAsk);
 document.getElementById('auto-card').addEventListener('click', (e) => {
   const sum = e.target.closest('.auto-all > summary');
   if (sum) autoAllOpen = !sum.parentElement.open;
+  const res = e.target.closest('.auto-result > summary');
+  if (res && autoStatus) resultFolded(res.parentElement.open ? String(autoStatus.startedAt) : '');
   // A row opens with a tap and closes with one on it or on what it opened -
   // but not when that tap was on Copy.
   const row = !e.target.closest('button, code') && e.target.closest('.auto-rank tr[data-key]');
@@ -2281,6 +2438,7 @@ document.getElementById('auto-card').addEventListener('click', (e) => {
   if (b.dataset.action === 'auto-use') setAuto(false, true);
   if (b.dataset.action === 'copy-text') copyText(b.dataset.text, b);
   if (b.dataset.action === 'auto-again') askAuto();
+  if (b.dataset.action === 'auto-remove') removeResult(b);
 });
 document.getElementById('auto-card').addEventListener('click', (e) => {
   const b = e.target.closest('button[data-no-empty]');
@@ -2311,26 +2469,30 @@ function renderPools(pools) {
   const part = new Map(run ? run.pools.filter((r) => r.id != null).map((r) => [r.id, r]) : []);
   const order = (p) => (localPool(p.host) ? 0 : part.has(p.id) ? 1 : 2);
   const rows = run ? [...pools].sort((a, b) => order(a) - order(b) || (part.get(a.id)?.vsOwnMs ?? Infinity) - (part.get(b.id)?.vsOwnMs ?? Infinity)) : pools;
-  // Past the first five, a pool that is not local waits behind "Show all":
-  // drawn all the same, so the switches and the count beside the title hold.
-  const more = (p, i) => i >= POOL_ROWS_LIMIT && !localPool(p.host);
+  // Five rows show: the local pools, and the best of the rest fill up the five.
+  // The rest waits behind "Show all", drawn all the same, so the switches and
+  // the count beside the title hold. A fixed five keeps the card from growing
+  // when a pool passes a local one (it showed six then, 17.12.2026).
+  const locals = rows.filter((p) => localPool(p.host)).length;
+  const shown = new Set(rows.filter((p) => !localPool(p.host)).slice(0, Math.max(0, POOL_ROWS_LIMIT - locals)));
+  const more = (p) => !localPool(p.host) && !shown.has(p);
   const hiddenRows = rows.filter(more).length;
   document.getElementById('pool-table').closest('.table-wrap').classList.toggle('pools-all', showAllPools);
   const toggle = document.getElementById('pool-table-toggle');
   toggle.hidden = !hiddenRows;
   toggle.textContent = showAllPools ? `Show top ${POOL_ROWS_LIMIT} only` : `Show all ${rows.length}`;
-  putHtml(tbody, rows.map((p, i) => {
+  putHtml(tbody, rows.map((p) => {
     const r = part.get(p.id);
     // On trial: its test blocks, in a column of their own (Blocks); a local
     // pool races through the whole run: all its blocks so far, and the one
     // everything is measured against is 0 ms "vs yours" (29.11.2026).
     const trial = r && r.status === 'probe';
     return `
-    <tr data-key="pool:${p.id}"${run ? '' : ' tabindex="0"'} class="${run ? '' : 'can-act'}${p.enabled ? '' : ' pool-off'}${more(p, i) ? ' pool-more' : ''}">
+    <tr data-key="pool:${p.id}"${run ? '' : ' tabindex="0"'} class="${run ? '' : 'can-act'}${p.enabled ? '' : ' pool-off'}${more(p) ? ' pool-more' : ''}">
       <td><b${localPool(p.host) ? ' class="local-pool"' : ''}>${escapeHtml(p.label)}</b>${localPool(p.host) ? ' <span class="off-tag local-tag">local</span>' : ''}${PATH_TAGS[p.path] || ''}${p.emptyFirst ? EMPTY_TAG : ''}${p.wonLastRace ? ' <span class="trophy" title="Won the most recent race">🏆</span>' : ''}${p.enabled ? '' : ' <span class="off-tag">Off</span>'}${p.wonLastRace ? '' : ' <span class="trophy held" aria-hidden="true">🏆</span>'}</td>
       <td class="client">${escapeHtml(`${p.host}:${p.port}`)}</td>
-      <td class="auto-col">${localPool(p.host) ? (run && run.own && run.own.id === p.id ? signedMs(0) : NONE) : signedMs(r?.vsOwnMs)}</td>
-      <td class="pool-wins"><b>${!run ? num(p.wins) : trial ? num(r.firsts ?? 0) : run.own && run.own.id === p.id ? num(run.ownFirsts ?? 0) : NONE}</b></td>
+      <td class="auto-col">${localPool(p.host) ? (run && run.own && run.own.id === p.id ? signedMs(0) : run && run.locals && run.locals[p.id] ? signedMs(run.locals[p.id].vsOwnMs) : NONE) : signedMs(r?.vsOwnMs)}</td>
+      <td class="pool-wins"><b>${!run ? num(p.wins) : trial ? num(r.firsts ?? 0) : run.own && run.own.id === p.id ? num(run.ownFirsts ?? 0) : run.locals && run.locals[p.id] ? num(run.locals[p.id].firsts ?? 0) : NONE}</b></td>
       <td class="pool-winpct">${fmtPct(p.winPct)}</td>
       <td class="auto-blocks">${trial ? `${num(r.blocks || 0)} of ${num(run.screenBlocks)}` : run && localPool(p.host) ? (run.runBlocks == null ? NONE : num(run.runBlocks)) : NONE}</td>
       <td class="pool-last">${fmtMs(p.lastMs)}</td>
@@ -2490,16 +2652,27 @@ function floorLine(hb, t) {
   // the lower one, which can only count fewer missing.
   const at = t.rates.filter(([rate]) => rate <= floor + 1e-9).pop();
   const missing = at ? t.tx - at[1] : 0;
-  if (missing <= 0) return '';
   const who = hb.length === 1 ? 'That peer takes' : `${hl(num(peers))} of them ${peers === 1 ? 'takes' : 'take'}`;
   const one = peers === 1;
-  return `${who} no transactions under ${hl(`${satVb(floor)} sat/vB`)}: if you find a block, ${one ? 'it' : 'they'} would have to fetch about ${hl(roughly(missing))} transactions from you before ${one ? 'it' : 'they'} can pass it on.`;
+  const head = `${who} no transactions under ${hl(`${satVb(floor)} sat/vB`)}`;
+  // A block that takes the cheap ones along leaves none in the template for a
+  // while: the line stays and says so, instead of going and coming with the
+  // mempool and moving the page under it (Safari 26 has no scroll anchoring).
+  // On a phone the short form wraps to one line less: under the shown text
+  // lies the long one, unseen, with a wide count, so the line keeps the height
+  // of the longer form at every width and for every count up to 9,999.
+  const fetchAbout = (n) => `${head}: if you find a block, ${one ? 'it' : 'they'} would have to fetch about ${hl(roughly(n))} transactions from you before ${one ? 'it' : 'they'} can pass it on.`;
+  const shown = missing <= 0
+    ? `${head}: if you find a block now, ${one ? 'it already has' : 'they already have'} all its transactions.`
+    : fetchAbout(missing);
+  return `<span>${shown}</span><span class="net-room" aria-hidden="true">${fetchAbout(9900)}</span>`;
 }
 function drawNetwork() {
   const card = document.getElementById('netCard');
   const h = netInfo && netInfo.helped;
   const helped = h && h.since && h.nodes
-    ? `Helped ${hl(num(h.nodes))} ${h.nodes === 1 ? 'node' : 'nodes'} catch up with the blockchain · ${hl(escapeHtml(fmtBytes(h.bytes)))} since ${escapeHtml(utcDay(h.since, true)).replace(/ /g, '\u00a0')}.`
+    // Times, not nodes: one that comes back to finish its sync counts again (22.12.2026).
+    ? `${h.nodes === 1 ? 'Helped a node catch up with the blockchain' : `Helped nodes catch up with the blockchain ${hl(num(h.nodes))} times`} · ${hl(escapeHtml(fmtBytes(h.bytes)))} since ${escapeHtml(utcDay(h.since, true)).replace(/ /g, '\u00a0')}.`
     : '';
   // Not pool nodes: 9 of 10 had picked this node (13.12.2026), against one in
   // four of the plain Core nodes, and three connections each from one pool -
@@ -2557,6 +2730,7 @@ let lastTrafficDays = null;
 function drawTrafficChart() {
   const el = document.getElementById('traffic-chart');
   if (!el) return;
+  trafficWidth = el.clientWidth; // folded it is 0, so opening draws it again
   putHtml(el, lastTrafficDays && lastTrafficDays.days.length && el.clientWidth
     ? trafficChartSvg(lastTrafficDays.days, el.clientWidth, lastTrafficDays.slots) : '');
 }
@@ -2605,6 +2779,16 @@ function reportRefreshHealth(errors) {
   banner.textContent = `The dashboard has not been able to refresh for ${consecutiveFailedRefreshes} rounds (${errors[0].message}). The numbers below are stale.`;
 }
 
+// A phone shows no title: a tap on the IPC/ZMQ tag says it, and opens no row
+// (captured before the row's own tap, 21.12.2026).
+document.getElementById('pool-table').addEventListener('click', (e) => {
+  const t = e.target.closest('.off-tag[data-why]');
+  if (!t) return;
+  e.preventDefault();
+  e.stopPropagation();
+  showToast(t.dataset.why, 'info');
+}, true);
+
 document.getElementById('pool-table-toggle').addEventListener('click', (e) => {
   const opening = !showAllPools;
   const button = e.currentTarget; // gone from the event once set runs later
@@ -2632,7 +2816,9 @@ document.getElementById('rotation-log-toggle').addEventListener('click', (e) => 
 // the filters in its head.
 // Selecting text folds nothing, and neither does a tap on something a redraw
 // has just taken off the page.
-const OWN_TAP = 'a, button, input, select, textarea, label, summary, details, .fold-title, [role="button"], tbody, svg, .map-wrap, .unplaced, .head-extra';
+// A table's head too: its headers were sort buttons, and as plain text a tap
+// on one folded the card away (21.12.2026).
+const OWN_TAP = 'a, button, input, select, textarea, label, summary, details, .fold-title, [role="button"], thead, tbody, svg, .map-wrap, .unplaced, .head-extra';
 // A card's title folds it, through a real button inside the heading: the
 // heading stays a heading to a screen reader, and the button is reached with
 // Tab and pressed with Enter or Space like any other. Returns the button, for
@@ -2730,17 +2916,17 @@ if (firstFold) {
 function foldSums() {
   const rot = document.getElementById('rotation-toggle');
   // Folded, the card says what Slot Fill is doing in a few words.
-  document.getElementById('rotation-sum').textContent = !rot.checked ? 'off'
+  // Off, the folded line also says what switching it on is for (14.12.2026).
+  document.getElementById('rotation-sum').textContent = !rot.checked ? 'off \u00b7 fills free manual slots'
     : lastSlotStatus && lastSlotStatus.enabled ? slotStatusText(lastSlotStatus.status, Date.now()).short : 'on';
   const pools = document.querySelectorAll('#pool-table input[data-action="toggle-pool"]:checked').length;
   // During a pools test, its progress instead (04.12.2026).
   const a = autoStatus;
-  const test = !a || a.state === 'off' ? null
-    : a.state === 'done' ? 'test done'
-      : a.final ? `testing · final · block ${a.final.blocks} of ${a.final.of}`
-        : `testing · ${a.tested} of ${a.total} done`;
-  document.getElementById('stratum-sum').textContent = !document.getElementById('stratum-toggle').checked ? 'off'
-    : test || `on · ${pools} ${pools === 1 ? 'pool' : 'pools'}`;
+  const test = !a || a.state !== 'running' ? null
+    : a.final ? `testing · final · block ${a.final.blocks} of ${a.final.of}`
+      : `testing · ${a.tested} of ${a.total} done`;
+  document.getElementById('stratum-sum').textContent = !document.getElementById('stratum-toggle').checked ? 'off \u00b7 pool race \u00b7 no miner or pool needed'
+    : test || `on · ${pools} ${pools === 1 ? 'pool' : 'pools'}${a && a.state === 'done' ? ' · test done' : ''}`;
 }
 
 // Add and Test share the same input and the same result line, and both take
@@ -2883,6 +3069,30 @@ function showToast(message, kind) {
   if (kind !== 'pending') {
     toastTimer = setTimeout(() => { el.hidden = true; }, kind === 'error' ? 9000 : 5000);
   }
+}
+
+// On a phone there is no hover, so a tooltip never showed: some sixty
+// explanations (tags, column heads, the trophy) were out of reach there
+// (review 14.12.2026). A tap on one shows it as a toast, as the net card's
+// and the pool list's tags already did. Only a small mark or a column head:
+// a tap on a row cell still opens the row, and a button, a link or a switch
+// does what it does. A tag inside a row shows its word and leaves the row.
+// The marks by name, not any element with a title: the peer list gives a
+// cut-off address or place its title on mouseover, which a touch browser
+// sends just before the tap - matched by tag, a tap on a peer's address
+// showed a toast and no longer opened the peer (review 14.12.2026). Not the
+// number on a peer's card ("35 of 70") either; its label "First/Blocks" says it.
+const TAP_TIP = ['.hb', '.star', '.kind', '.kind-first', '.syncing', '.net', '.miss', '.off-tag', '.trophy', '.net-hb', '.pc-sub', 'th']
+  .map((s) => `${s}[title]:not(.fit)`).join(', ');
+const TAP_ACTS = 'button, a, input, select, textarea, label, summary, [data-action]';
+if (window.matchMedia && window.matchMedia('(hover: none)').matches) {
+  document.addEventListener('click', (e) => {
+    const tip = e.target.closest && e.target.closest(TAP_TIP);
+    if (!tip || !tip.title || tip.dataset.why || tip.closest(TAP_ACTS) || e.target.closest(TAP_ACTS)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    showToast(tip.title, 'info');
+  }, true);
 }
 
 // Quick-fill for the solo pools available in the Umbrel app store. The list,
@@ -3126,6 +3336,7 @@ document.body.addEventListener('change', async (e) => {
     actionsInFlight += 1;
     try {
       await api(`/api/pools/${chk.dataset.id}`, { method: 'PATCH', body: JSON.stringify({ enabled }) });
+      deferredRenders.delete('pools'); // drawn from before the tap
       showToast(enabled ? 'Pool enabled.' : 'Pool disabled.', 'success');
       refreshPools();
     } catch (err) {
@@ -3144,31 +3355,12 @@ document.body.addEventListener('change', async (e) => {
   // Each switch takes no second click while its answer is out: two POSTs
   // finishing in the wrong order left the box and the server apart.
   if (e.target.id === 'stratum-toggle') {
-    const box = e.target;
-    const enabled = box.checked;
-    box.disabled = true;
-    try {
-      const result = await api('/api/stratum/toggle', { method: 'POST', body: JSON.stringify({ enabled }) });
-      // What the server stored: the box keeps focus after a click, so the
-      // status poll (applyStratumEnabled) would leave it as it is.
-      if (box.isConnected) box.checked = Boolean(result.enabled);
-      // Switched on: the pool apps are looked for at once, then soon again.
-      if (result.enabled) { localPoolsAtMs = 0; localPoolsEmpty = 0; }
-      const body = document.getElementById('stratum-body');
-      foldInPlace({ anchor: e.target, box: body.closest('section') || body, open: Boolean(result.enabled), set: (on) => applyStratumEnabled(on) });
-      showToast(
-        result.enabled
-          ? 'Stratum Race turned on. Pool connections open within half a minute.'
-          : 'Stratum Race turned off. Pool connections close within half a minute.',
-        'success',
-      );
-      if (result.enabled) refreshPools();
-    } catch (err) {
-      if (box.isConnected) box.checked = !enabled;
-      showToast(`Could not change Stratum Race: ${err.message}`, 'error');
-    } finally {
-      box.disabled = false;
+    if (!e.target.checked && autoStatus?.state === 'running') {
+      e.target.checked = true;
+      askStop(true);
+      return;
     }
+    await setRace(e.target);
     return;
   }
 
@@ -3334,17 +3526,21 @@ function startRefreshLoop() {
   const runRotation = async () => {
     if (resting() || rotating) return;
     rotating = true;
+    let failed = false;
     try {
       // Traffic is written once an hour, so it rides on this slow round too.
       await Promise.all([refreshRotation(), refreshTraffic(), refreshNetwork()]);
     } catch (err) {
+      failed = true;
       console.warn('Slot Fill or traffic refresh failed', err);
     } finally {
       rotating = false;
       clearTimeout(rotationTimer);
       // While a candidate is on trial the answer comes within minutes, and
       // its row should show it then: every 20 s instead of every 2 min.
-      if (!resting()) rotationTimer = setTimeout(runRotation, trialRunning() ? ROTATION_TRIAL_REFRESH_MS : ROTATION_REFRESH_MS);
+      // The same after a failed round: a page opened while the app restarts
+      // missed lines at its top for two minutes.
+      if (!resting()) rotationTimer = setTimeout(runRotation, failed || trialRunning() ? ROTATION_TRIAL_REFRESH_MS : ROTATION_REFRESH_MS);
     }
   };
 

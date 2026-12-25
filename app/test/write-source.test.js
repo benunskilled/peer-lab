@@ -87,6 +87,14 @@ test('an unknown proxy name is not asked about on every write', async () => {
   assert.ok(lookup.calls <= 2, `looked up ${lookup.calls} times`);
 });
 
+test('requests that arrive together share one lookup', async () => {
+  const lookup = fakeDns({ proxy: ['10.21.0.5'] });
+  const allowed = makeWriteSource({ gateway: '10.21.0.1', host: 'proxy', lookup, now: () => 0 });
+  const answers = await Promise.all(Array.from({ length: 20 }, () => allowed('10.21.0.37')));
+  assert.ok(answers.every((a) => a === false));
+  assert.equal(lookup.calls, 1);
+});
+
 test('the gateway is read from the default route', () => {
   const route = 'Iface\tDestination\tGateway \tFlags\n' +
     'eth0\t00000000\t010015AC\t0003\n' +

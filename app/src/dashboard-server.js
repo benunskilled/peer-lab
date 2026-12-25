@@ -138,10 +138,26 @@ function sendBody(res, status, headers, body) {
   let out = cached ? cached.data : Buffer.from(body);
   const extra = { Vary: 'Accept-Encoding' };
   const takesGzip = acceptsGzip(res.req?.headers['accept-encoding']);
+  let packed = false;
   if (takesGzip && out.length >= GZIP_MIN_BYTES && !/^image\/(png|jpeg|webp)/.test(headers['Content-Type'])) {
     if (cached) out = cached.gz || (cached.gz = zlib.gzipSync(out));
     else out = zlib.gzipSync(out);
     extra['Content-Encoding'] = 'gzip';
+    packed = true;
+  }
+  // A static file carries a tag of its content, so "no-cache" can answer a
+  // reload with 304 and no body: without one, every reload fetched the whole
+  // page again, about 200 kB packed (review 14.12.2026). The packed copy has a
+  // tag of its own, as its bytes differ.
+  if (cached && status === 200) {
+    const etag = `"${cached.etag}${packed ? '-gz' : ''}"`;
+    extra.ETag = etag;
+    const asked = String(res.req?.headers['if-none-match'] || '');
+    if (asked && asked.split(',').some((t) => t.trim().replace(/^W\//, '') === etag)) {
+      res.writeHead(304, { ...headers, ...extra });
+      res.end();
+      return;
+    }
   }
   res.writeHead(status, { ...headers, ...extra, 'Content-Length': out.length });
   res.end(out);
@@ -349,7 +365,8 @@ function staticFile(filePath, done) {
     if (hit && hit.mtimeMs === st.mtimeMs && hit.size === st.size) return done(null, hit);
     fs.readFile(filePath, (readErr, data) => {
       if (readErr) return done(readErr);
-      const entry = { mtimeMs: st.mtimeMs, size: st.size, data, gz: null };
+      const etag = crypto.createHash('sha256').update(data).digest('base64url').slice(0, 22);
+      const entry = { mtimeMs: st.mtimeMs, size: st.size, data, gz: null, etag };
       staticCache.set(filePath, entry);
       done(null, entry);
     });
@@ -359,7 +376,8 @@ function staticFile(filePath, done) {
 function serveStatic(res, pathname) {
   const rel = pathname === '/' ? '/index.html' : pathname;
   const filePath = path.normalize(path.join(PUBLIC_DIR, rel));
-  if (!filePath.startsWith(PUBLIC_DIR)) {
+  // With the separator: a sibling folder named like "public-old" is not inside.
+  if (!filePath.startsWith(PUBLIC_DIR + path.sep)) {
     res.writeHead(403, SECURITY_HEADERS).end();
     return;
   }
@@ -407,7 +425,9 @@ const sseClients = new Set();
 const PAGE_FIELDS = ['address', 'where', 'client', 'status', 'live', 'trusted', 'kept',
   'first', 'eligible', 'sessionsCount', 'offlineSinceMs', 'hb', 'hbFrom',
   'localUmbrelPeer', 'sourceObscured', 'privateNetwork', 'offersNothing', 'otherChain', 'cannotRelay', 'misspelt',
-  'kind', 'noRelay', 'lion', 'fork', 'ipFirst', 'ipEligible'];
+  'kind', 'noRelay', 'lion', 'fork', 'ipFirst', 'ipEligible',
+  // Who brings transactions, for the peer detail's line (21.12.2026).
+  'txPolls', 'txNewPolls'];
 function forThePage(row) {
   const out = {};
   for (const k of PAGE_FIELDS) {
@@ -982,6 +1002,8 @@ const routes = {
     }
     if (scope === 'pools') {
       if (stratumAuto.locked()) return sendJson(res, 409, { ok: false, error: AUTO_LOCKED });
+      // A finished test's result is made of these numbers: gone with them.
+      if (stratumAuto.readState().state === 'done') stratumAuto.stop();
       return sendJson(res, 200, { ok: true, scope, ...db.resetPoolHistory() });
     }
     return sendJson(res, 400, { error: 'scope must be "peers" or "pools"' });
@@ -1210,19 +1232,25 @@ const routes = {
     return sendJson(res, 200, stratumAuto.status());
   },
 
-  // { on: true, kind } starts a run over all, solo or shared pools (the race must be on), { on: false } ends it
-  // and keeps the pools racing now - "Use the top 5" is the same.
+  // { on: true, kind } starts a run over all, solo or shared pools (the race must be on), { on: false } ends it:
+  // the choice from before the run comes back, or with `use` the five fastest join ("Use the top 5").
+  // { on: false, remove: true } drops a finished run's result and changes no pool.
   'POST /api/pools/auto': async (req, res, url) => {
-    const { on, kind = 'all', use = false, run = null, noEmpty = false } = await readBody(req);
+    const { on, kind = 'all', use = false, remove = false, run = null, noEmpty = false } = await readBody(req);
     if (typeof on !== 'boolean') return sendJson(res, 400, { ok: false, error: 'on must be true or false' });
     if (!stratumAuto.KINDS.includes(kind)) return sendJson(res, 400, { ok: false, error: 'kind must be all, solo or shared' });
     let added = null;
     try {
       if (!on) {
+        // "Stop test" that comes after the run ended by itself: a day's result
+        // would be deleted (review 22.12.2026).
+        const { state } = stratumAuto.readState();
+        if (use !== true && remove !== true && state !== 'running') return sendJson(res, 200, { ok: true, state, stopped: false });
         // "Use the top 5": the five fastest of a finished run join the race - from
         // a page left open on an earlier run it would end a newer one instead.
-        added = stratumAuto.stop({ use: use === true, run: Number.isFinite(run) ? run : null, noEmpty: noEmpty === true });
-        if (use === true && added === null) return sendJson(res, 409, { ok: false, error: 'This page shows an older test. Reload it.' });
+        // "Remove result" the same way.
+        added = stratumAuto.stop({ use: use === true, remove: remove === true && use !== true, run: Number.isFinite(run) ? run : null, noEmpty: noEmpty === true });
+        if ((use === true || remove === true) && added === null) return sendJson(res, 409, { ok: false, error: 'This page shows an older test. Reload it.' });
       } else {
         if (!stratumRace.isEnabled()) return sendJson(res, 409, { ok: false, error: 'switch Stratum Race on first' });
         if (stratumAuto.readState().state === 'running') return sendJson(res, 409, { ok: false, error: 'already running' });
@@ -1437,6 +1465,11 @@ const server = http.createServer(async (req, res) => {
       sendJson(res, 403, { error: 'only through the app\'s own page' });
       return;
     }
+    // Gone while the caller was looked up: its 'close' has been and never
+    // comes again, so a place taken for it (proxyPeers, handleEventStream)
+    // would stay taken - after 16 the peer list was "busy" until a restart
+    // (review 22.12.2026). Below once more, after the write check.
+    if (res.destroyed) return;
     if (proxyPeers(req, res, url)) return;
     if (pathname.startsWith('/api/')) {
       // Another app on the node's Docker network sends no browser headers, so
@@ -1461,6 +1494,7 @@ const server = http.createServer(async (req, res) => {
         });
         return;
       }
+      if (res.destroyed) return;
       const refused = refuseWrite(req);
       if (refused) {
         logger.warn('refused a write', { path: pathname, status: refused[0], origin: req.headers.origin || null });
@@ -1541,6 +1575,11 @@ function main() {
     process.exit(1);
   });
 
+  try {
+    stratumAuto.settle();
+  } catch (err) {
+    logger.warn('settling a finished pools test failed', { error: err.message });
+  }
   server.listen(config.dashboardPort, () => {
     logger.info('dashboard listening', { port: config.dashboardPort });
   });

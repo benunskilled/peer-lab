@@ -14,7 +14,7 @@ func TestPoolNodes(t *testing.T) {
 		// A pool's plain bitcoind becomes a pool node.
 		{"66.85.130.202:8333", "/Satoshi:28.2.0/", "Pool node", "KanoPool", "KanoPool's own Bitcoin node"},
 		// ckp2p elsewhere: a pool node, whose pool is not known.
-		{"91.145.114.152:60964", "/ckp2p:2.0/", "Pool node", "", "ckp2p, ckpool's block relay"},
+		{"198.51.100.91:60964", "/ckp2p:2.0/", "Pool node", "", "ckp2p, ckpool's block relay"},
 		// The user agent names the pool.
 		{"203.0.113.9:8333", "/Satoshi:29.1.0(PyBLOCK-POOL)/Knots:20250903/", "Pool node", "PyBLOCK", ""},
 		{"203.0.113.10:8333", "/ViaBTC:bitpeer.0.2.0/", "Pool node", "ViaBTC", ""},
@@ -93,7 +93,7 @@ func TestViaBitpeer(t *testing.T) {
 		{"/Satoshi:0.19.0.1/", 70016, []string{"WITNESS"}, ""},
 		{"/Satoshi:0.19.1/", 70015, []string{"WITNESS"}, ""},
 	} {
-		p := convert([]rawPeer{{Addr: "54.228.82.138:40000", ConnectionType: "inbound", Inbound: true, Subver: c.subver, Version: c.version, ServicesNames: c.services}})[0]
+		p := convert([]rawPeer{{Addr: "198.51.100.54:40000", ConnectionType: "inbound", Inbound: true, Subver: c.subver, Version: c.version, ServicesNames: c.services}})[0]
 		if p.Pool != c.pool || (c.pool != "" && (p.Kind != "Pool node" || p.PoolProof != "Found by 0xB10C, b10c.me" || !strings.Contains(p.About, "bitpeer"))) {
 			t.Errorf("%s %d %v: got %q %q %q", c.subver, c.version, c.services, p.Kind, p.Pool, p.About)
 		}

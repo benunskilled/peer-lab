@@ -229,8 +229,7 @@ var handshakeOnly = map[string]bool{
 
 // quietAfterHandshake is true once a peer has been connected long enough to
 // have asked for something and has sent only the handshake. recv is
-// getpeerinfo's bytesrecv_per_msg; nil means the node did not report it. On one
-// node, in 4,500 sessions of Core and Knots of ten minutes or more, none did.
+// getpeerinfo's bytesrecv_per_msg; nil means the node did not report it.
 func quietAfterHandshake(recv map[string]int64, connTime int64, now time.Time) bool {
 	if recv == nil || recv["verack"] == 0 || !connectedFor(connTime, now, behaviourMinAge) {
 		return false
@@ -247,14 +246,21 @@ func quietAfterHandshake(recv map[string]int64, connTime int64, now time.Time) b
 // handshake it asked for nothing, not even for addresses. Only for full-relay
 // peers - one that wants no transactions may be a block-relay-only connection,
 // which has little to ask for - and it comes after every harder reason (a
-// service Core always offers, a protocol it cannot speak). Observed, 21. to
-// 26.10.2026 and in two older sets: of 4,500 sessions of Core and Knots of ten
-// minutes or more, none stayed quiet.
-func quietCoreAbout(subver string, relayTxes *bool, recv, sent map[string]int64, connTime int64, now time.Time) string {
+// service Core always offers, a protocol it cannot speak).
+//
+// Only once it has answered a ping: of 17,129 sessions of ten minutes or more
+// that looked like Core (16.10. to 17.12.2026), four full-relay ones stayed
+// quiet, and none of the four ever sent a pong. That is a dead connection,
+// which Core drops after twenty minutes, not a disguise.
+//
+// Only a peer that dialled us: Core asks for addresses only on connections it
+// opened itself, so a Core node we dialled that is still reindexing has asked
+// for nothing either, and was called Disguised (review 22.12.2026).
+func quietCoreAbout(inbound bool, subver string, relayTxes *bool, recv, sent map[string]int64, connTime int64, now time.Time) string {
 	// Something must have been offered to it: on a node that relays nothing (blocksonly)
 	// even a real Core has nothing to ask about.
-	if !claimedCore.MatchString(subver) || !wantsTx(relayTxes) ||
-		(sent["inv"] == 0 && sent["tx"] == 0) || !quietAfterHandshake(recv, connTime, now) {
+	if !inbound || !claimedCore.MatchString(subver) || !wantsTx(relayTxes) ||
+		(sent["inv"] == 0 && sent["tx"] == 0) || recv["pong"] == 0 || !quietAfterHandshake(recv, connTime, now) {
 		return ""
 	}
 	return "not Bitcoin Core - it asked for nothing after the handshake, not even for addresses"
@@ -315,7 +321,7 @@ func disguiseEvidence(r rawPeer, kind, walletAbout string, anyWtxid bool, now ti
 	if givesOwnAddress(r) {
 		out = append(out, ownAddressAbout)
 	}
-	return append(out, quietCoreAbout(r.Subver, r.RelayTxes, r.BytesRecvPerMsg, r.BytesSentPerMsg, r.ConnTime, now))
+	return append(out, quietCoreAbout(r.Inbound, r.Subver, r.RelayTxes, r.BytesRecvPerMsg, r.BytesSentPerMsg, r.ConnTime, now))
 }
 
 // A peer's version message says at which address it reached us. 0xB10C saw

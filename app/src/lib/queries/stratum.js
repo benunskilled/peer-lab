@@ -6,7 +6,9 @@
  */
 
 const db = require('../db');
-const { blockPath } = require('../local-pools');
+const { blockPath, umbrelPool } = require('../local-pools');
+const bassinLog = require('../bassin-log');
+const raceToggle = require('../stratum-race-toggle');
 const { isLocalHost } = require('../stratum-auto');
 
 // Range presets for the Stratum Race panel are block-count based ("last N
@@ -43,10 +45,11 @@ function stratumRanking(range = '10') {
                      -- The IPC switch as the relay profiler noted it (Bassin's tag).
                      (SELECT value FROM meta WHERE key = 'bitcoin_ipc') AS ipc`)
     .get();
-  const key = `${head.races}:${head.race}:${head.obs}:${head.ipc}:${JSON.stringify(pools)}`;
+  const bassin = bassinSeen(pools);
+  const key = `${head.races}:${head.race}:${head.obs}:${head.ipc}:${bassin}:${JSON.stringify(pools)}`;
   const hit = rankingCache.get(range);
   if (hit && hit.key === key) return hit.value;
-  const value = computeRanking(range, pools);
+  const value = computeRanking(range, pools, bassin);
   // A handful of ranges is all the page asks for; any number can be typed
   // into the URL, so the cache does not grow with them.
   if (rankingCache.size >= 8) rankingCache.clear();
@@ -65,7 +68,19 @@ function ipcOn() {
   }
 }
 
-function computeRanking(range, pools) {
+// What Bassin's own log says (lib/bassin-log.js), asked only while Bassin is
+// in the race and the race is on.
+function bassinSeen(pools) {
+  if (!pools.some((p) => (umbrelPool(p, isLocalHost) || {}).key === 'bassin')) return null;
+  try {
+    if (!raceToggle.isEnabled()) return null;
+  } catch {
+    return null;
+  }
+  return bassinLog.current();
+}
+
+function computeRanking(range, pools, bassin = null) {
   const ipc = ipcOn();
   const raceIds = raceIdsForRange(range);
 
@@ -79,17 +94,22 @@ function computeRanking(range, pools) {
 
   const stats = db.instance
     .prepare(
+      // Only races with somebody to race: first of one says nothing, and counted
+      // as a win at 0 ms it made a pool that had raced alone for weeks look the
+      // fastest (22.12.2026). A pool that missed was in the race. The "empty"
+      // tag is about the pool's own job, so it looks at every race.
       `SELECT
          pool_id AS poolId,
-         COUNT(*) AS seen,
-         SUM(CASE WHEN latency_ms IS NULL THEN 1 ELSE 0 END) AS misses,
-         SUM(CASE WHEN rank = 1 THEN 1 ELSE 0 END) AS wins,
-         AVG(latency_ms) AS avgMs,
+         SUM(vs) AS seen,
+         SUM(vs AND latency_ms IS NULL) AS misses,
+         SUM(vs AND rank IS 1) AS wins,
+         AVG(CASE WHEN vs THEN latency_ms END) AS avgMs,
          -- Its first job was coinbase-only on most blocks it answered (04.12.2026).
          SUM(CASE WHEN with_txs = 0 AND latency_ms IS NOT NULL THEN 1 ELSE 0 END) * 2
            > SUM(CASE WHEN with_txs IS NOT NULL AND latency_ms IS NOT NULL THEN 1 ELSE 0 END) AS emptyFirst
-       FROM stratum_observation
-       WHERE 1 = 1 ${raceFilterSql}
+       FROM (SELECT o.*, COUNT(*) OVER (PARTITION BY o.race_id) > 1 AS vs
+               FROM stratum_observation o
+              WHERE 1 = 1 ${raceFilterSql})
        GROUP BY pool_id`,
     )
     .all(...raceFilterParams);
@@ -100,9 +120,10 @@ function computeRanking(range, pools) {
   // beside the average over the range - 04.11.2026, in place of median and
   // P90, which nobody read).
   const lastRace = db.instance.prepare(`SELECT id FROM stratum_race ORDER BY created_at DESC, id DESC LIMIT 1`).get();
-  const lastRows = lastRace
+  const lastAll = lastRace
     ? db.instance.prepare(`SELECT pool_id AS poolId, latency_ms AS latencyMs, rank FROM stratum_observation WHERE race_id = ?`).all(lastRace.id)
     : [];
+  const lastRows = lastAll.length > 1 ? lastAll : []; // alone: no winner, no gap
   const lastByPool = new Map(lastRows.map((r) => [r.poolId, r]));
   const lastWinnerPoolId = lastRows.find((r) => r.rank === 1)?.poolId ?? null;
 
@@ -116,7 +137,7 @@ function computeRanking(range, pools) {
       enabled: Boolean(pool.enabled),
       isDefault: Boolean(pool.is_default),
       // How this Umbrel's pool app hears of a new block; null for others.
-      path: blockPath(pool, isLocalHost, ipc),
+      path: blockPath(pool, isLocalHost, ipc, bassin),
       seen: s ? s.seen : 0,
       misses: s ? s.misses : 0,
       wins: s ? s.wins : 0,

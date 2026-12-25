@@ -93,6 +93,9 @@ test('a tick adds the pool under the list\'s name, an untick takes it out but ke
   r = await api('/api/pools/catalog', { host: p.host.toUpperCase(), port: p.port, enabled: true });
   assert.deepEqual([row().chosen, row().enabled], [1, 1], 'ticked again: back, with its numbers');
   assert.equal(row().id, id);
+  // Somebody else in that race: alone in it, it would not count.
+  const rival = db.instance.prepare(`INSERT INTO stratum_pool (label, host, port, enabled, is_default, chosen, created_at) VALUES ('Rival', 'rival.example', 3333, 0, 0, 0, 0)`).run().lastInsertRowid;
+  db.instance.prepare('INSERT INTO stratum_observation (race_id, pool_id, latency_ms, rank) VALUES (?, ?, 50, 2)').run(race, rival);
   const back = (await api('/api/pools')).body.find((x) => x.host === p.host);
   assert.equal(back.seen, 1);
   assert.equal(db.instance.prepare('SELECT COUNT(*) AS n FROM stratum_pool WHERE host = ?').get(p.host).n, 1);

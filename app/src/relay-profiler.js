@@ -153,12 +153,14 @@ function firstPeerWasHb(peers, detectedAtMs) {
   return row && row.hbTo != null ? row.hbTo : null;
 }
 
-function recordRace({ blockHash, detectedAtMs, peers, height = null }) {
+function recordRace({ blockHash, detectedAtMs, peers, height = null, hb }) {
   const database = db.instance;
   // The first peer's ping and high-bandwidth state from the same peers the
   // credit is decided among: not one whose stamp was the block before's.
   const fresh = peers.filter((p) => !creditedBefore(p));
-  const firstHb = firstPeerWasHb(fresh, detectedAtMs);
+  // `hb`: read by the caller before a first attempt that may be repeated - by
+  // the next one a poll has stored Core's new choice (review 22.12.2026).
+  const firstHb = hb !== undefined ? hb : firstPeerWasHb(fresh, detectedAtMs);
 
   const insertRace = database.prepare(
     `INSERT OR IGNORE INTO relay_race (block_hash, block_height, detected_at, first_count, nearest_delta_ms, first_ping_ms, first_hb, peers_n)
@@ -271,8 +273,14 @@ async function attributePool(raceId, blockHash) {
       source = tag ? 'coinbase' : 'none';
     }
   } catch (err) {
-    logger.warn('could not read the coinbase (non-critical)', { blockHash, error: err.message });
-    return;
+    // A pruned node no longer has the block: that will not change, so it is
+    // recorded as unattributable rather than asked about at every start
+    // (review 16.12.2026). Anything else - Core restarting - is tried again.
+    if (!/prun/i.test(err.message || '')) {
+      logger.warn('could not read the coinbase (non-critical)', { blockHash, error: err.message });
+      return;
+    }
+    logger.debug('block pruned - recorded as unattributed', { blockHash });
   }
   try {
     db.instance
@@ -322,12 +330,15 @@ async function catchUpAttribution() {
  * block in four the race could not trust, and the pool's own job says when
  * the work was ready anyway. Older rows still carry that time (template_ms).
  */
-function readTemplate(blockHash = null) {
+function readTemplate(blockHash = null, counted = Promise.resolve(true)) {
   // Each transaction's fee and weight, read as the reply goes past: what a
   // higher blockmintxfee would have left in it (lib/template-fees.js).
   const scan = templateFees.scanner();
   // No job from this Umbrel's pools on this block: nothing asked, nothing stored.
-  return poolsHaveJob(blockHash).then((ok) => (!ok ? null : rpc
+  // And only for a block that is counted: one dropped as part of a catch-up
+  // or because getpeerinfo failed would have cost Core a whole template when
+  // it is busiest, for nothing (review 16.12.2026).
+  return Promise.all([poolsHaveJob(blockHash), counted]).then(([ok, go]) => (!ok || !go ? null : rpc
     // Signet's own rule too: Core refuses a signet template without it.
     .timeCall('getblocktemplate', [{ rules: config.bitcoin.network === 'signet' ? ['segwit', 'signet'] : ['segwit'] }], { timeoutMs: 30000, count: '"txid"', onChunk: scan.feed })
     // How many transactions went into it: a pool spends time on every one, so
@@ -575,6 +586,7 @@ async function takeStartSnapshot(atMs = Date.now()) {
   }
 }
 
+const PEERINFO_RETRY_MS = 1000;
 async function handleHashBlock({ blockHash, detectedAtMs, t0 }) {
   // Not while catching up: a full block template for every old block is load
   // on Core exactly when it is busiest, and measures nothing. The first block
@@ -584,7 +596,14 @@ async function handleHashBlock({ blockHash, detectedAtMs, t0 }) {
   const inCatchUp = (lastCatchUpAt != null && detectedAtMs - lastCatchUpAt < CATCHUP_TAIL_MS)
     || (lastHashblockAt != null && detectedAtMs - lastHashblockAt < 5000);
   lastHashblockAt = detectedAtMs;
-  const template = !inCatchUp && templateWanted() ? readTemplate(blockHash) : Promise.resolve(null);
+  let countIt;
+  // Settled on every way out below; should something throw before, it gives
+  // up on its own rather than hold the template's wait for good.
+  const counted = new Promise((resolve) => {
+    countIt = resolve;
+    setTimeout(() => resolve(false), 60000).unref();
+  });
+  const template = !inCatchUp && templateWanted() ? readTemplate(blockHash, counted) : Promise.resolve(null);
   let peers;
   let chain;
   let header;
@@ -597,7 +616,18 @@ async function handleHashBlock({ blockHash, detectedAtMs, t0 }) {
       return null;
     };
     [peers, chain, header] = await Promise.all([
-      rpc.getPeerInfo(),
+      // Asked once more when Core was too busy to answer: the block would be
+      // missing for good, and last_block still says who brought it a second
+      // later (review 22.12.2026).
+      rpc.getPeerInfo().catch(async (err) => {
+        logger.warn('getpeerinfo failed right after ZMQ hashblock - asking once more', { error: err.message });
+        await new Promise((r) => setTimeout(r, PEERINFO_RETRY_MS));
+        const late = await rpc.getPeerInfo();
+        // The next block came meanwhile: a backlog, and Core's stamps are
+        // that block's by now.
+        if (lastHashblockAt !== detectedAtMs) throw err;
+        return late;
+      }),
       rpc.getBlockchainInfo().catch(quiet('getblockchaininfo')),
       rpc.getBlockHeader(blockHash).catch(quiet('getblockheader')),
     ]);
@@ -606,6 +636,7 @@ async function handleHashBlock({ blockHash, detectedAtMs, t0 }) {
       blockHash,
       error: err.message,
     });
+    countIt(false);
     return;
   }
   const recon = reconstructionOf(peers, header, detectedAtMs);
@@ -629,13 +660,16 @@ async function handleHashBlock({ blockHash, detectedAtMs, t0 }) {
       headers: chain && chain.headers,
       initialBlockDownload: !!(chain && chain.initialblockdownload),
     });
+    countIt(false);
     return;
   }
+  countIt(true);
 
   let raceId;
   try {
+    const hb = firstPeerWasHb(peers.filter((p) => !creditedBefore(p)), detectedAtMs);
     raceId = await recordWithRetry(
-      () => recordRace({ blockHash, detectedAtMs, peers, height: header && Number.isInteger(header.height) ? header.height : null }),
+      () => recordRace({ blockHash, detectedAtMs, peers, hb, height: header && Number.isInteger(header.height) ? header.height : null }),
       blockHash,
     );
   } catch (err) {
@@ -712,7 +746,12 @@ async function handleHashBlock({ blockHash, detectedAtMs, t0 }) {
 function main() {
   let subscription;
   processGuard.install(logger, { onShutdown: () => subscription && subscription.stop() });
-  db.open();
+  // A small page cache, as for stratum-race (R-0612-02): once a block it
+  // writes a row per connected peer and reads their open sessions, nothing
+  // it would find in a cache ten minutes later. 4 MB rebuilds
+  // relay_observation as fast as the default 16 MB (measured on 1.5 million
+  // rows), should this be the process that does it.
+  db.open({ cacheKiB: 4096 });
   try {
     const row = db.instance.prepare(`SELECT value FROM meta WHERE key = 'last_credit'`).get();
     const c = row && JSON.parse(row.value);

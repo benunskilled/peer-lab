@@ -1,5 +1,22 @@
 # Changelog
 
+## 1.6.0 – 2026-12-25
+
+- Find your fastest pool: when the test is done, the result gets a card of its own and your race is back right away. Stopping a running test asks first. "Remove result" clears the test result and leaves your pools as they are. With several local pools, the fastest one is the yardstick.
+- Block route: a pool that gets its job from Bitcoin Core over IPC sits right beside Core. Bassin's IPC or ZMQ tag comes from its own log.
+- Stratum Race: a pool alone in a race no longer wins it, so some wins and averages change. The folded pool table always shows five rows.
+- Peer detail: how often a peer brought new transactions, and when last.
+- Peer tables: always sorted by blocks delivered first.
+- Slot Fill: pauses while the internet is away, and your manual peers keep their slots.
+- blockmintxfee advice: "you already have the best setting" where a higher one would not help.
+- Inbound: says how to get inbound peers; Tor and I2P work without an open port.
+- Phone: a tap on a mark (⚡ 📡 ★ …) explains it; larger tap areas.
+- Faster: a reload fetches only what changed, and the database takes less space.
+- Pools: Hashora and LEPool gone, Solo100 and SoloPool.fr listed as solo. Seven more that send no work are gone. DownUnderPool moves to its new port by itself and is listed as shared. 198 pools.
+- Peers: BLVM, btc-listener, the min-btc-node wallet and rbitcoin.space's crawler named. A word in a node's comment no longer changes what it is. Fewer peers are called Disguised just for staying quiet.
+- Fixes: the page is fresh again after a long time in the background, the peer list no longer gets stuck on "Loading peers…" or "busy", and the foot of the page stays put in Safari 26.
+- Tor exits as of 25 December 2026.
+
 ## 1.5.0 – 2026-12-14
 
 - New card "Your node for the network": how many nodes synced from yours, to how many peers it brings new blocks among the first, and to how many pool nodes it pushes a block you find.

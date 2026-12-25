@@ -244,10 +244,27 @@ let failStreak = 0;
 // the count over.
 let streakFor = null;
 
+// Longer than Core's ping interval of two minutes, answer included.
+const SILENT_MS = 3 * 60 * 1000;
+// Without lastrecv (nothing came yet), a new connection gets the same time.
+function heardLately(p, now, within = SILENT_MS) {
+  const at = p.lastrecv || p.conntime;
+  return at == null || now - at * 1000 < within;
+}
+// A candidate that never connected fails only while another outbound peer was
+// heard this recently: an outage shows after three minutes of silence, its two
+// minutes end sooner (review 23.12.2026).
+const ONLINE_MS = 60 * 1000;
+// Core had a connection it opened by itself, since this process started.
+let coreDials = false;
+// The latest pass found the internet away.
+let wasAway = false;
+
 async function pass({ quick = false } = {}) {
   const idle = { enabled: false, retired: 0, started: 0, confirmed: 0, reverted: 0 };
   if (!isEnabled()) {
     clock.idle();
+    wasAway = false;
     // Nothing to fill: Core's address book need not sit in memory (R-0612-02).
     forgetBook();
     // Switched off with a trial still open - Core did not answer at that
@@ -284,13 +301,38 @@ async function pass({ quick = false } = {}) {
     writeStatus({ at: Date.now(), nextAt: nextCheckAt(fill.trials().length > 0, Date.now()), state: 'offline' });
     return { ...idle, enabled: true };
   }
+  // Not one connection Core opened itself: the internet is away, not the
+  // peers. After 90 minutes of that Slot Fill had thrown out every unlocked
+  // manual peer, each held against for a week (review 22.12.2026). Nobody is
+  // retired for it and the time is not offline time; the rest of the pass
+  // runs, so a node that dials nobody itself can still fill.
+  // Core drops a dead connection only after 20 minutes, but pings each one
+  // every two: all of them silent for longer says it sooner (23.12.2026).
+  const outbound = peers.filter((p) => !p.inbound && p.connection_type !== 'inbound'
+    // A second node at home stays connected without the internet.
+    && p.network !== 'not_publicly_routable');
+  const isolated = !outbound.some((p) => heardLately(p, Date.now()));
+  if (outbound.some((p) => p.connection_type !== 'manual')) coreDials = true;
+  // While it is away no candidate goes in and none is judged: each would
+  // fail for the outage and be held against for a day. Only where Core was
+  // seen dialling peers itself: a node that never does looks the same.
+  if (isolated && coreDials) {
+    clock.passed(Date.now(), { isolated });
+    wasAway = true;
+    writeStatus({ at: Date.now(), nextAt: nextCheckAt(fill.trials().length > 0, Date.now()), state: 'offline' });
+    return { ...idle, enabled: true };
+  }
   // Core was down since the last pass, or the clock stepped: the trials
   // start over and nobody is retired this pass (clock.js).
-  const gap = clock.passed();
+  // The same when the internet is back.
+  const gap = clock.passed(Date.now(), { isolated }) || wasAway;
+  wasAway = false;
   if (gap) fill.restart(chain);
   // The peer list's word on each peer, as last fetched (at most a minute old).
   const kinds = peersService.peerKinds();
-  const settled = await fill.settle(peers, chain, Date.now(), { kinds });
+  const settled = await fill.settle(peers, chain, Date.now(), {
+    kinds, online: !outbound.length || outbound.some((p) => heardLately(p, Date.now(), ONLINE_MS)),
+  });
   const counted = { confirmed: settled.confirmed, reverted: settled.reverted };
   const onRow = db.instance.prepare('SELECT value FROM meta WHERE key = ?').get(ON_AT_KEY);
   const onAt = onRow ? onRow.value : null;
@@ -326,7 +368,7 @@ async function pass({ quick = false } = {}) {
   }
   const onTrial = new Set(fill.trials().map((t) => t.address));
   const ranking = freshRanking();
-  const retired = gap ? 0 : await retireOfflineManualPeers(ranking, onTrial, peers, isEnabled);
+  const retired = gap || isolated ? 0 : await retireOfflineManualPeers(ranking, onTrial, peers, isEnabled);
   // Switched off while the retiring waited for Core: no candidate goes in.
   if (!isEnabled()) {
     return { ...idle, enabled: false, retired, ...counted };
@@ -426,6 +468,7 @@ module.exports = {
   scheduled,
   reportPassForTest: reportPass,
   _resetStartPassForTest: () => { startPassDone = false; },
+  _resetAwayForTest: () => { coreDials = false; wasAway = false; },
   isEnabled,
   setEnabled,
   settleOnSwitchOff,

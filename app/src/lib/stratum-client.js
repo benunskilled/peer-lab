@@ -113,6 +113,7 @@ const PREVHASH_RE = /^[0-9a-fA-F]{64}$/;
  *   'connect' / 'disconnect' ({ reason, heldMs, jobs, nextTryMs })
  */
 // How long a connection has to last before the reconnect wait starts over.
+const FIRST_JOB_MAX_WAIT_MS = 30_000;
 const HELD_MS = 60_000;
 
 // A connection that has gone quiet. Pools send fresh work on a rhythm of
@@ -422,9 +423,13 @@ class StratumPoolConnection extends EventEmitter {
       }
       this.notifyCount += 1;
       if (this.notifyCount === 1) {
+        // The wait before the next dial stays as grown: one job is not proof,
+        // and a pool that sends one and drops us was dialled every 2 s for
+        // good (review 22.12.2026). A connection that held resets it (close).
+        // Half a minute at most, though: a pool back from a long silence was
+        // left out for up to 30 minutes when that first connection dropped.
+        this.reconnectDelayMs = Math.min(this.reconnectDelayMs, FIRST_JOB_MAX_WAIT_MS);
         this._readyAt = receivedAtMs;
-        // It works again: a wait grown while it brought nothing is over.
-        this.reconnectDelayMs = 2000;
       }
       if (this._lastNotifyAt != null && receivedAtMs - this._lastNotifyAt >= SILENCE_GAP_MIN_MS) {
         this._gaps.push(receivedAtMs - this._lastNotifyAt);

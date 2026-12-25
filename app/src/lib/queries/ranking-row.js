@@ -175,6 +175,9 @@ function mapRankingRow(now, liveTip = 0) {
       hb: r.liveHb === 1,
       // The other way round: this peer has picked this node (hb_from).
       hbFrom: r.liveHbFrom === 1,
+      // Left out of the page's answer when none (forThePage).
+      txPolls: r.liveTxPolls || null,
+      txNewPolls: r.liveTxNewPolls || null,
       lastPingMs: r.liveLastPingMs,
       sessionsCount: r.sessionsCount,
       status: statusFor(r, trusted),

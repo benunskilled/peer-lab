@@ -31,6 +31,7 @@
     // so does the button that redrew it (a sort, "Show all").
     const focused = document.activeElement && document.activeElement.dataset && document.activeElement.dataset.anchor;
     const focusKey = document.activeElement && document.activeElement.dataset && document.activeElement.dataset.focusKey;
+    const headFocus = document.activeElement && document.activeElement.matches(":focus-visible") ? headKey(document.activeElement) : "";
     // A panel left open for a peer that is gone must not pop open when its address comes back.
     const live = new Set(state.data.peers.map((p) => p.group + " " + p.addr));
     // An offline manual peer is a row too, and stays open like any other.
@@ -78,10 +79,14 @@
       if (!rows.length) {
         const p = document.createElement("p");
         p.className = "empty";
-        // No inbound at all is what most nodes see; say what brings them.
-        p.textContent = state.place || state.group
+        // No inbound at all is what an Umbrel node has out of the box
+        // (umbrel-bitcoin: Incoming Peer Connections default to none); say
+        // what brings them. Tor and I2P need no port on the router.
+        // Before Core's first answer nothing is known about any group.
+        p.textContent = !state.data.fetched_at ? "Loading peers\u2026"
+          : state.place || state.group
           ? "None here."
-          : g === "inbound" ? "No inbound peers - normal for most nodes. For incoming clearnet connections, allow incoming clearnet in your Bitcoin Node app and open port 8333 on your router."
+          : g === "inbound" ? "No inbound peers. Turn on Incoming Peer Connections in your Bitcoin Node app (Peer Settings). Tor and I2P work without opening a port."
           : "No " + LABEL[g].toLowerCase() + " peers.";
         card.appendChild(p);
         root.appendChild(card);
@@ -92,9 +97,17 @@
       // far down the page, so it shows its top ten - in the order of the
       // current sort - with a toggle for the rest. The others never get long.
       const limited = g === "inbound" && peers.length > INBOUND_LIMIT;
-      card.appendChild(peerTable(g, rows, limited && !state.showAllInbound));
+      orderRows(g, rows);
       rows.forEach((p, i) => shown.set(p.addr, { g, p, i }));
-      if (limited) showAllButton(card, head.summary, g, peers);
+      const build = () => {
+        card.appendChild(peerTable(g, rows, limited && !state.showAllInbound));
+        if (limited) showAllButton(card, head.summary, g, peers);
+      };
+      // A folded group shows its head only: its table, a few hundred rows
+      // for Inbound, is drawn as the group opens (unbuilt, see foldable),
+      // from these same rows, and not on every refresh while nobody sees it.
+      if (card.classList.contains("folded")) unbuilt.set(card, build);
+      else build();
       root.appendChild(card);
     }
     lastShown = shown;
@@ -110,7 +123,7 @@
     for (const row of root.querySelectorAll(".one-line")) fitOneLine(row);
     fitTables();
     stickOn();
-    restoreFocus(root, focused, focusKey);
+    restoreFocus(root, focused, focusKey, headFocus);
   }
 
   // "Brought by" in a block's details leads here: the peer's row, open, in
@@ -229,12 +242,14 @@
     // Only one group here (Outbound and Manual are often all nodes): no chip
     // for it, and its kinds, or their names, show straight away instead.
     const only = kindPool.length ? renderKindMix(mix, kindPool) : null;
-    // "syncing" and "other chain" come and go as such a peer connects or
-    // leaves: at the end of the row, so the kinds before them stay put
-    // (11.12.2026: "other chain" beside "Nodes" moved every chip after it
-    // 22 px each time, several times an hour).
+    // "other chain" comes and goes as such a peer connects or leaves: at the
+    // end of the row, so the kinds before it stay put (11.12.2026). "syncing"
+    // does too, but is what one looks for: beside "Nodes" (24.12.2026).
     if (fc) mix.appendChild(fc);
-    if (sc) mix.appendChild(sc);
+    if (sc) {
+      const nodes = mix.querySelector('[data-group="Nodes"]');
+      if (nodes) nodes.after(sc); else mix.prepend(sc);
+    }
     summary.append(h, count);
     if (mix.childElementCount) summary.appendChild(mix);
     card.appendChild(summary);
@@ -256,14 +271,14 @@
     return { summary, picksShown };
   }
 
-  // The table of one group, sorted as its header says; `top` shows only the
-  // first INBOUND_LIMIT rows.
-  function peerTable(g, peers, top) {
-    const s = state.sort[g] || { key: "first", dir: 1 };
-    const col = COLS.find((c) => c.key === s.key) || COLS[COLS.length - 1];
+  // A group's rows by blocks delivered first, in place: one order for every
+  // table. A header to sort by was there for each column - Operator, Place,
+  // Client - and only added to a full page (21.12.2026).
+  function orderRows(g, peers) {
+    const col = COLS.find((c) => c.key === "first");
     peers.sort((a, b) => {
       const x = col.val(a), y = col.val(b);
-      return (x < y ? -1 : x > y ? 1 : 0) * s.dir;
+      return x < y ? -1 : x > y ? 1 : 0;
     });
     // A leaving row keeps its place, not where the sort would put it now:
     // among equals it fell to the end of the group. So does a row with an
@@ -274,7 +289,11 @@
       for (const p of back) rest.splice(Math.min(p.leftAt, rest.length), 0, p);
       peers.splice(0, peers.length, ...rest);
     }
+  }
 
+  // The table of one group, its rows in order (orderRows); `top` shows only
+  // the first INBOUND_LIMIT rows.
+  function peerTable(g, peers, top) {
     const wrap = document.createElement("div");
     wrap.className = "scroll";
     const table = document.createElement("table");
@@ -285,19 +304,10 @@
       const th = document.createElement("th");
       th.scope = "col";
       th.className = "k-" + c.key + (c.cls ? " " + c.cls : "");
-      // As the column reads, not as its value sorts: First/Blocks sorts by the
-      // negated count and Connected by its start time, so either way round
-      // the order a reader sees is the other one (21.11.2026).
-      if (c.key === col.key) th.setAttribute("aria-sort", (s.dir > 0) !== Boolean(c.shownReversed) ? "ascending" : "descending");
-      const b = document.createElement("button");
-      b.textContent = c.label;
-      b.dataset.focusKey = "sort " + g + " " + c.key;
-      b.addEventListener("click", () => steady(b, () => {
-        state.sort[g] = { key: c.key, dir: c.key === col.key ? -s.dir : 1 };
-        renderTables();
-      }));
-      if (c.title) b.title = c.title;
-      th.appendChild(b);
+      // The most blocks first, as a reader sees the column.
+      if (c.key === "first") th.setAttribute("aria-sort", "descending");
+      th.textContent = c.label;
+      if (c.title) th.title = c.title;
       hr.appendChild(th);
     }
     thead.appendChild(hr);
@@ -422,8 +432,19 @@
     }
   }
 
-  function restoreFocus(root, focused, focusKey) {
-    if (focused) {
+  // A card's title and its chips are drawn anew each time: known again by
+  // their card and their words, without the count (keyboard focus only).
+  const headKey = (el) => {
+    const card = el && el.closest && el.closest(".group-card");
+    if (!card || !el.matches("h2, h2 *, .kind-pick")) return "";
+    const words = [...el.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent.trim()).join(" ");
+    return `${card.id} ${el.tagName} ${words}`;
+  };
+  function restoreFocus(root, focused, focusKey, head) {
+    if (head) {
+      const back = [...root.querySelectorAll(".group-card h2, .group-card h2 *, .group-card .kind-pick")].find((el) => !el.hidden && headKey(el) === head);
+      if (back) back.focus({ preventScroll: true });
+    } else if (focused) {
       const back = root.querySelector(`tr[data-anchor="${CSS.escape(focused)}"]`);
       if (back) back.focus({ preventScroll: true });
     } else if (focusKey) {
@@ -529,33 +550,44 @@
     finishFit(wraps, cards, seconds);
     if (window.scrollY !== y) window.scrollTo(0, y);
   }
+  // Each step below writes to every row, then reads every row, then writes
+  // again, rather than row by row: a read after a write lays the page out
+  // anew, and row by row that was once or twice per row. The rows do not
+  // reach into each other (each its own card, or a fixed-layout table row),
+  // and each row is read in the same state as before, so the outcome is the
+  // same.
   function finishFit(wraps, cards, seconds) {
     // A second reason only where it fits whole, never cut short (09.11.2026):
     // on a card its own line, in the wide list the grey line it sits in.
-    for (const e of seconds) {
+    for (const e of seconds) e.textContent = e.dataset.full;
+    const cut = seconds.filter((e) => {
       const box = e.closest("small") || e;
-      e.textContent = e.dataset.full;
-      if (box.scrollWidth > box.clientWidth + 1) e.textContent = e.dataset.one;
-    }
+      return box.scrollWidth > box.clientWidth + 1;
+    });
+    for (const e of cut) e.textContent = e.dataset.one;
     // A phone puts the kind beside the place. Reserve its actual width,
     // including either or both relay marks, instead of a fixed pill-sized gap.
-    for (const w of wraps) for (const row of w.querySelectorAll("tr[data-anchor]")) {
-      const head = row.querySelector(".kind-head");
-      if (cards && head) row.style.setProperty("--kind-space", Math.ceil(head.getBoundingClientRect().width) + 12 + "px");
+    const rows = wraps.flatMap((w) => [...w.querySelectorAll("tr[data-anchor]")]);
+    const heads = rows.map((row) => row.querySelector(".kind-head"));
+    const space = heads.map((head) => (cards && head ? Math.ceil(head.getBoundingClientRect().width) + 12 + "px" : ""));
+    rows.forEach((row, i) => {
+      if (space[i]) row.style.setProperty("--kind-space", space[i]);
       else row.style.removeProperty("--kind-space");
-      // "82× first" under the pill: the address line beneath gives way only
-      // as far as it would run into it, 8px short of it.
-      // A width it may not pass, not padding: a line as wide as its text
-      // only grew by the padding and still ran into it.
       row.style.removeProperty("--addr-max");
-      const bar = cards && head && head.querySelector(".kind-first");
+    });
+    // "82× first" under the pill: the address line beneath gives way only
+    // as far as it would run into it, 8px short of it.
+    // A width it may not pass, not padding: a line as wide as its text
+    // only grew by the padding and still ran into it.
+    const limit = rows.map((row, i) => {
+      const bar = cards && heads[i] && heads[i].querySelector(".kind-first");
       const addr = bar && row.querySelector("td.k-peer .who-text > small");
-      if (addr) {
-        const box = addr.getBoundingClientRect();
-        const stop = bar.getBoundingClientRect().left - 8;
-        if (Math.min(box.left + addr.scrollWidth, box.right) > stop) row.style.setProperty("--addr-max", Math.floor(stop - box.left) + "px");
-      }
-    }
+      if (!addr) return "";
+      const box = addr.getBoundingClientRect();
+      const stop = bar.getBoundingClientRect().left - 8;
+      return Math.min(box.left + addr.scrollWidth, box.right) > stop ? Math.floor(stop - box.left) + "px" : "";
+    });
+    rows.forEach((row, i) => { if (limit[i]) row.style.setProperty("--addr-max", limit[i]); });
   }
   const overflows = (wraps) => wraps.some((w) => w.clientWidth && w.scrollWidth > w.clientWidth + 1);
   const kindCut = (wraps) => wraps.some((w) =>
@@ -616,11 +648,15 @@
       const grow = spare > kind ? (t.parentElement.clientWidth) / total : 1;
       let used = 0;
       const cells = [...t.tHead.rows[0].cells];
+      // The last one on screen: the rounding given to a hidden column was
+      // spread over the others, but not while a peer was open - its columns
+      // stood 1-3px off the other tables' (22.12.2026).
+      const last = cells.findLastIndex((th) => widths.get(colKey(th)) > 0);
       cells.forEach((th, i) => {
         const k = colKey(th);
         const base = k === "k-kind" ? (spare > kind ? kind : Math.max(KIND_MIN, spare)) : Math.ceil(widths.get(k));
-        // The last column takes the rounding, so the row ends at the card's edge.
-        const w = i === cells.length - 1 && grow > 1 ? t.parentElement.clientWidth - used : Math.floor(base * grow);
+        // It takes the rounding, so the row ends at the card's edge.
+        const w = i === last && grow > 1 ? t.parentElement.clientWidth - used : Math.floor(base * grow);
         used += w;
         th.style.width = w + "px";
       });
@@ -636,14 +672,34 @@
     fitWidth = window.innerWidth;
     clearTimeout(fitTimer); fitTimer = setTimeout(fitTables, 100);
   });
-  document.addEventListener("toggle", fitTables, true);
+  // Only a fold of the tables, or one around them, can change what fits: the
+  // dashboard's own folds (Pools, Details) were measuring all tables again
+  // after every refresh (review 16.12.2026).
+  document.addEventListener("toggle", (e) => {
+    const tables = document.getElementById("tables");
+    if (tables && e.target instanceof Element && (e.target.contains(tables) || tables.contains(e.target))) fitTables();
+  }, true);
 
 
   // ---------- start ----------
   setupPanZoom();
-  loadWorld()
-    .then(() => { if (state.data) renderMarkers(); })
-    .catch((e) => { state.worldError = "The world map could not be loaded: " + e.message; showError(state.worldError); });
+  // Asked again until it is there: a page opened while the app restarts (an
+  // update) kept the message, and no map, until it was reloaded (22.12.2026).
+  const WORLD_RETRY_MS = 10_000;
+  function startWorld() {
+    loadWorld()
+      .then(() => {
+        if (state.worldError) { state.worldError = ""; refresh(); }
+        if (state.data) renderMarkers();
+      })
+      .catch((e) => {
+        state.worldError = "The world map could not be loaded: " + e.message;
+        showError(state.worldError);
+        // Loaded but not drawn is no matter of asking again.
+        if (!state.world) setTimeout(startWorld, WORLD_RETRY_MS);
+      });
+  }
+  startWorld();
   startTicker();
   refresh();
   // A link to a section (#group-manual, #slot-fill): the browser looks for
@@ -654,7 +710,7 @@
     try { id = decodeURIComponent(id); } catch { /* a broken escape: taken as it stands */ }
     const wait = setInterval(() => {
       const el = document.getElementById(id);
-      if (!el || !document.querySelector("#tables tr[data-anchor]")) return;
+      if (!el || !document.querySelector("#tables:not([aria-busy]) > .group-card")) return;
       clearInterval(wait);
       requestAnimationFrame(() => window.scrollTo(0, el.getBoundingClientRect().top + window.scrollY - 8));
     }, 200);

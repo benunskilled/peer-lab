@@ -1,7 +1,12 @@
   // ---------- map ----------
   async function loadWorld() {
-    const r = await fetch(BASE + "world.json");
-    state.world = await r.json();
+    const r = await fetch(BASE + "world.json", { signal: typeof AbortSignal !== "undefined" && AbortSignal.timeout ? AbortSignal.timeout(30000) : undefined });
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    const world = await r.json();
+    // An error answer in JSON is no map: kept as one, it was never asked for
+    // again, and every redraw of the peer list failed on it (review 22.12.2026).
+    if (!world || !world.paths || !world.points) throw new Error("not a map");
+    state.world = world;
     $("map").setAttribute("viewBox", `0 0 ${state.world.w} ${state.world.h}`);
     const frag = document.createDocumentFragment();
     const addPath = (d, cc) => {
@@ -396,6 +401,9 @@
   // purpose: after clicking "5 Pool node" the next question is where those
   // five are, and the map answers it without a second click.
   function applyFilters() {
+    // Esc or a swipe back right after a reload: the filters are back from
+    // sessionStorage, the first peer list is not here yet (review 16.12.2026).
+    if (!state.data) return;
     layers();
     renderPlaceFilter();
     renderUnplaced();

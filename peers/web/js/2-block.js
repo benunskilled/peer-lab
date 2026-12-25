@@ -113,14 +113,35 @@
       }
     } else if (entries.length) {
       row("First job", span("", entries[0].label));
-    } else if (poolRowSeen && Date.now() - firstSeenAt(b.hash) < POOL_ROW_WAIT_MS) {
+    } else if (poolRowSeen && Date.now() - firstSeenAt(b.hash) < POOL_ROW_WAIT_MS && !(dashboard() && dashboard().raceOn && dashboard().raceOn() === false)) {
+      // With the race off the row would wait in vain and then go, and the card
+      // shrank under the reader 90 s after each block (20.12.2026).
       // The race is written seconds after the block: its row waits here
       // rather than appear late and push the whole page down (16.11.2026).
-      row(own0Label || "Your pool", span("miss", "\u2026"));
+      // On a phone "\u2026 behind CKPool Solo France" takes two lines where "\u2026"
+      // takes one: the row keeps the last block's height while it waits
+      // (15.12.2026, 21 px on a 390 px phone), if the width is still the same.
+      const r = row(own0Label || "Your pool", span("miss", "\u2026")).parentElement;
+      if (poolRowSize && poolRowSize.w === window.innerWidth) r.style.minHeight = poolRowSize.h + "px";
+    }
+    // Measured once the layout is done, never here: reading a size in the
+    // middle of this rebuild made Safari lay out the half-built card, and at
+    // the foot of the page that cut the scroll position by 169 px for good.
+    if (own || entries.length) {
+      box.lastElementChild.dataset.poolRow = "1";
+      if (!poolRowWatch) {
+        poolRowWatch = new ResizeObserver(() => {
+          const r = box.querySelector(".b-row[data-pool-row]");
+          if (r && r.isConnected) poolRowSize = { w: window.innerWidth, h: r.getBoundingClientRect().height };
+        });
+        poolRowWatch.observe(box);
+      }
     }
     if (own) { poolRowSeen = true; own0Label = "Your pool"; }
     else if (entries.length) { poolRowSeen = true; own0Label = "First job"; }
   }
+  let poolRowSize = null;
+  let poolRowWatch = null;
   // Whether the blocks before had a pool row, and when each block was first
   // seen here, for the placeholder above. A minute and a half covers the race
   // (eight seconds) and a check with Core; after that no row is a fact.
@@ -155,7 +176,13 @@
     liveRace = d;
     liveAt = Date.now();
     const b = state.data && state.data.last_block;
-    if (b && !b.stratum && d.hashes.includes(String(b.hash || "").toLowerCase())) renderBlockCard();
+    // Outside render(), which holds the page: here the card's own redraw
+    // must not leave the reader somewhere else.
+    if (b && !b.stratum && d.hashes.includes(String(b.hash || "").toLowerCase())) {
+      const y = window.scrollY;
+      renderBlockCard();
+      if (window.scrollY !== y) window.scrollTo(0, y);
+    }
   });
   function withLiveRace(b) {
     if (!b || b.stratum || !liveRace || Date.now() - liveAt > LIVE_RACE_MS || !liveRace.hashes.includes(String(b.hash || "").toLowerCase())) return b;
@@ -291,7 +318,7 @@
       if (ping != null) tip.append(": each time one more round trip to the peer, a ping of about ", hl(window.peerLab.fmtMs(ping)), " here plus checking the missing transactions");
       tip.append(". ");
     }
-    tip.append("Bitcoin Core keeps only 100 rejected or replaced transactions for rebuilding blocks by default (blockreconstructionextratxn). A larger value, e.g. 10000, can save some of these requests: Bitcoin Node app \u2192 Settings \u2192 Advanced, add ");
+    tip.append("Bitcoin Core keeps only 100 rejected or replaced transactions for rebuilding blocks by default (blockreconstructionextratxn). A larger value, e.g. 10000, can save some of these requests. Not set yet? Bitcoin Node app \u2192 Settings \u2192 Advanced, add ");
     const code = document.createElement("code");
     code.textContent = "blockreconstructionextratxn=10000";
     tip.append(code, ". Saving restarts Bitcoin Core.");
@@ -461,7 +488,27 @@
     // stretch from Core to the job keeps the template's size.
     if (own) stops.push({ kind: "own", t: own.latency_ms, name: own.label, sub: ["your job"], ...(b.template_tx != null ? { tplTx: b.template_tx } : {}) });
     for (const st of stops) if (typeof st.sub === "string") st.sub = [st.sub];
-    return byTime(stops);
+    return byTime(ownAfterCore(stops));
+  }
+
+  // A pool that hears of the block inside Core (IPC) can have its job before
+  // Core's signal reaches Peer Lab. Its job cannot come before Core has the
+  // block, so it is drawn right after Core, with no time of its own for the
+  // stretch (17.12.2026: Bassin stood before Core, and the template's size
+  // went with the stretch it lost).
+  function ownAfterCore(stops) {
+    const core = stops.find((st) => st.kind === "core"), own = stops.find((st) => st.kind === "own");
+    if (core && own && own.t < core.t) { own.ahead = core.t - own.t; own.t = core.t; delete own.gap; }
+    return stops;
+  }
+  const IPC_WHY = "Your pool hears of the block inside Bitcoin Core (IPC), so its job is ready the moment Core has the block.";
+  // On the wide route a job that came with Core sits right beside it, with
+  // no stretch between the two: the dots nearly touch, Core's label ends at
+  // its dot and the job's starts at its own (17.12.2026).
+  const JOINED = 22;
+  const joinedOwn = (stops) => stops.find((st) => st.kind === "own" && st.ahead != null) || null;
+  function joinedLines(s) {
+    return ["your job · IPC", ...(s.tplTx != null ? [Math.round(s.tplTx).toLocaleString("en-US") + " tx"] : [])];
   }
 
   function byTime(stops) {
@@ -483,7 +530,7 @@
     const gaps = m.gaps || {};
     stops.push({ kind: "core", t: m.core.ms, name: "Core", sub: ["your node"], title: n(m.core), ...(gaps.core ? { gap: gaps.core.ms } : {}) });
     if (m.own) stops.push({ kind: "own", t: m.own.ms, name: m.own_label || "Your pool", sub: ["your job"], title: n(m.own), ...(m.tx ? { tplTx: m.tx.ms } : {}), ...(gaps.own ? { gap: gaps.own.ms } : {}) });
-    return byTime(stops);
+    return byTime(ownAfterCore(stops));
   }
 
   // To scale, but never so close that two labels touch: a stop that would
@@ -501,6 +548,7 @@
   }
   // How far apart two stops must be for the stretch label between them.
   let measureCtx = null;
+  let measureFamily = "";
   function segNeeds(box, stops) {
     measureCtx = measureCtx || document.createElement("canvas").getContext("2d");
     measureCtx.font = "12px " + getComputedStyle(box).fontFamily;
@@ -529,8 +577,10 @@
     const measured = z.gap != null && ((z.kind === "core" && a.kind === "peer") || (z.kind === "own" && a.kind === "core"));
     const ms = window.peerLab.fmtMs(measured ? z.gap : z.t - a.t);
     if (a.kind === "peer" && z.kind === "core") {
+      // The typical route mixes half pings and longer ones: only its time, not
+      // "ping", which the text below gives as another number (22.12.2026).
       const kind = a.hb === 1 ? "⚡" : a.hb === 0 ? "announced" : "";
-      const what = kind && a.asked ? kind + " + asked" : kind || (a.asked ? "asked" : "ping");
+      const what = kind && a.asked ? kind + " + asked" : kind || (a.asked ? "asked" : measured ? "" : "ping");
       return [what, (a.asked ? "at least\u00a0" : "~") + ms, HOP_WHY];
     }
     // Your peer's stop is Core's moment less the round trips of the last hop;
@@ -556,12 +606,15 @@
 
 
   function renderRoute(box, b, stops, { view, canSwitch }) {
+    // The width before the route is taken down: read on the emptied box, it
+    // laid out a page without the route, and at the foot of the page Safari
+    // cut the scroll position to that shorter page (169 px, 15.12.2026).
+    const W = box.clientWidth - 12;
     box.textContent = "";
     const median = view === "median";
     const n = (b.route_median && b.route_median.blocks) || 0;
     if (canSwitch) routeSwitch(box, view, n);
     const miner = median ? "Miner" : b.pool || (b.pool_tag ? `"${b.pool_tag}"` : "unknown miner");
-    const W = box.clientWidth - 12;
     // The last label is centred on its dot like the others, so the dot keeps
     // room for half of it - at the edge it looked squeezed.
     // The first stop's label is centred on its dot, the miner's starts at
@@ -569,11 +622,26 @@
     // close peer pushed its address into the miner's name (22.11.2026).
     const half = labelWidth(box, stops[0]) / 2;
     const minerW = Math.min(200, textWidth(box, "600 14px", miner));
-    const left = Math.max(ROUTE_STUB, 6 + minerW + LABEL_GAP + half), right = W - 60;
+    const left = Math.max(ROUTE_STUB, 6 + minerW + LABEL_GAP + half);
 
-    const need = segNeeds(box, stops);
-    if (need.slice(1).reduce((x, y) => x + y, 0) > right - left) routeDown(box, stops, miner, median);
-    else routeAcross(box, stops, miner, placeStops(stops, left, right, need), half);
+    // A joined job is placed with Core: the rest of the row is laid out
+    // without it, Core keeps room on its right for the job's label, and
+    // Core's own label, which ends at its dot, keeps clear of the stop before.
+    const joined = joinedOwn(stops);
+    const placed = joined ? stops.filter((st) => st !== joined) : stops;
+    const right = joined ? W - JOINED - joinedWidth(box, joined) - 24 : W - 60;
+    const need = segNeeds(box, placed);
+    if (joined && placed.length > 1) {
+      const k = placed.length - 1;
+      need[k] = Math.max(need[k], labelWidth(box, placed[k - 1]) / 2 + labelWidth(box, placed[k]) + LABEL_GAP);
+    }
+    if (need.slice(1).reduce((x, y) => x + y, 0) > right - left) { routeDown(box, stops, miner, median); return; }
+    const xs = placeStops(placed, left, right, need);
+    if (joined) xs.push(xs[xs.length - 1] + JOINED);
+    routeAcross(box, stops, miner, xs, half);
+  }
+  function joinedWidth(box, s) {
+    return Math.max(textWidth(box, "600 14px", s.name), ...joinedLines(s).map((line) => textWidth(box, "12px", line)));
   }
 
   // How wide a stop's label is on the wide route, as the CSS draws it: the
@@ -581,7 +649,10 @@
   const LABEL_GAP = 14;
   function textWidth(box, font, text) {
     measureCtx = measureCtx || document.createElement("canvas").getContext("2d");
-    measureCtx.font = font + " " + getComputedStyle(box).fontFamily;
+    // The family once: asked for on every redraw it laid out the card while
+    // the route was down (see renderRoute).
+    measureFamily = measureFamily || getComputedStyle(box).fontFamily;
+    measureCtx.font = font + " " + measureFamily;
     return measureCtx.measureText(text).width;
   }
   function labelWidth(box, s) {
@@ -647,7 +718,14 @@
       li("stop win", [[win.name, "name"], ["first job"]]);
       li("gap lead", [[firstJobWords(win, stops)]]);
     } else li("gap lead", []);
+    // A job that came with Core follows it with no stretch between, and its
+    // line says how, as on the wide route.
+    const joined = joinedOwn(line);
     line.forEach((s, i) => {
+      if (s === joined) {
+        li("stop own", [[s.name, "name"], [joinedLines(s).join(" · ")]], [IPC_WHY, s.title].filter(Boolean).join("\n"));
+        return;
+      }
       if (i > 0) {
         const prev = line[i - 1];
         // The first job's stretch to the peer says only its time here:
@@ -705,14 +783,17 @@
     const minerLab = el("rt-lab pool first", 0, [fit(txt("b", miner), miner), txt("small", "mined it")]);
     minerLab.style.maxWidth = (xs[0] - half - LABEL_GAP - 6) + "px";
 
+    const joined = joinedOwn(stops);
     stops.forEach((s, i) => {
       el("rt-dot " + s.kind + (s.group ? " " + s.group : ""), xs[i]);
-      const name = fit(txt("b", s.name), s.name, s.title);
-      const lab = el("rt-lab " + s.kind + (s.plain ? " plain" : ""), xs[i],
+      const title = s === joined ? [IPC_WHY, s.title].filter(Boolean).join("\n") : s.title;
+      const name = fit(txt("b", s.name), s.name, title);
+      const side = joined ? (s === joined ? " start" : s.kind === "core" ? " end" : "") : "";
+      const lab = el("rt-lab " + s.kind + (s.plain ? " plain" : "") + side, xs[i],
         // A line cut short (a long operator name) shows in full on hover,
         // with what the label says anyway (29.11.2026).
-        [name, ...s.sub.map((line) => fit(txt("small", line), line, s.title)), ...(s.kind === "win" ? [txt("small", firstJobWords(s, stops))] : [])]);
-      if (s.title) lab.title = s.title;
+        [name, ...(s === joined ? joinedLines(s) : s.sub).map((line) => fit(txt("small", line), line, title)), ...(s.kind === "win" ? [txt("small", firstJobWords(s, stops))] : [])]);
+      if (title) lab.title = title;
     });
 
     // Stretches run between the stations the block actually passes -
@@ -732,7 +813,7 @@
     const journey = stops.filter((st) => st.kind !== "win");
     const win = stops.find((st) => st.kind === "win");
     if (win && journey.length && win.t <= journey[0].t) seg(win, journey[0]);
-    for (let i = 1; i < journey.length; i++) seg(journey[i - 1], journey[i]);
+    for (let i = 1; i < journey.length; i++) if (journey[i] !== joined) seg(journey[i - 1], journey[i]);
   }
 
   // A new block's race fills in over a second or two, pool by pool: drawn at
@@ -768,8 +849,14 @@
     // before its race came in had none, opened the fold by itself and kept
     // it open (review, 14.12.2026).
     const held = heldRows(b, n);
-    race.open = state.poolsOpen != null ? state.poolsOpen : n + held <= 4;
-    race.addEventListener("toggle", () => { state.poolsOpen = race.open; });
+    const byDefault = n + held <= 4;
+    race.open = state.poolsOpen != null ? state.poolsOpen : byDefault;
+    // A toggle event fires for the code's own setting too, after this: only
+    // the reader's choice is kept. Taken as the default, a first block with
+    // four pools or fewer kept the fold open for good (review 16.12.2026).
+    race.addEventListener("toggle", () => {
+      if (state.poolsOpen != null || race.open !== byDefault) state.poolsOpen = race.open;
+    });
     race.appendChild(h2);
     if (!n && !held) {
       const p = document.createElement("p");

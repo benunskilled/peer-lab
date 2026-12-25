@@ -56,6 +56,10 @@ function addPool(label, host, port, isDefault = 0, enabled = 1) {
     .run(label, host, port, enabled, isDefault).lastInsertRowid);
 }
 
+// Other public pools, not on the list, so that a race before the run is as
+// full as one of its groups.
+const company = (n) => Array.from({ length: n }, (_, i) => addPool(`Other ${i}`, `other${i}.example.org`, 3333));
+
 let raceNo = 0;
 // One block at `at`: `ms(poolId)` gives each racing pool's time behind the
 // first, null for a miss, undefined for no row at all (not connected). Core
@@ -229,7 +233,8 @@ test('pools racing before the run with 10 blocks count as tested; a paused one a
   const a = addPool(list[1].name, list[1].host, list[1].port, 1);
   const twin = addPool(list[1].name, list[1].host.toUpperCase(), list[1].port, 1);
   const paused = addPool(list[2].name, list[2].host, list[2].port, 1, 0);
-  for (let k = 20; k >= 1; k -= 1) block(-k * 10 * MIN, (id) => (id === own ? 100 : id === a ? 10 : id === twin ? 20 : undefined));
+  const others = company(8);
+  for (let k = 20; k >= 1; k -= 1) block(-k * 10 * MIN, (id) => (id === own ? 100 : id === a ? 10 : id === twin ? 20 : others.includes(id) ? 50 : undefined));
   db.instance.prepare('INSERT INTO stratum_observation (race_id, pool_id, latency_ms) SELECT id, ?, 5 FROM stratum_race').run(paused);
   assert.doesNotThrow(() => auto.start(0, () => 0.5));
   const done = rows('done');
@@ -243,10 +248,24 @@ test('pools racing before the run with 10 blocks count as tested; a paused one a
   reset();
   const own2 = addPool('GoBrrr', 'gobrrr', 3333);
   const b = addPool(list[1].name, list[1].host, list[1].port, 1);
-  for (let k = 20; k >= 1; k -= 1) block(-k * 10 * MIN, (id) => (id === own2 ? 100 : id === b && k > 5 ? 10 : undefined));
+  const others2 = company(10);
+  for (let k = 20; k >= 1; k -= 1) block(-k * 10 * MIN, (id) => (id === own2 ? 100 : id === b && k > 5 ? 10 : others2.includes(id) ? 50 : undefined));
   auto.start(0, () => 0.5);
   assert.equal(rows('done').length, 0);
   assert.ok(rows('queued').concat(rows('probe')).some((r) => r.host === list[1].host));
+});
+
+test('a pool that raced alone or among a few before the run is tested in it (review 22.12.2026)', () => {
+  for (const [others, taken] of [[0, 0], [3, 0], [9, 1]]) {
+    reset();
+    const own = addPool('GoBrrr', 'gobrrr', 3333);
+    const a = addPool(list[1].name, list[1].host, list[1].port, 1);
+    const more = company(others);
+    for (let k = 12; k >= 1; k -= 1) block(-k * 10 * MIN, (id) => (id === own ? 900 : id === a ? 0 : more.includes(id) ? 50 : undefined));
+    auto.start(0, () => 0.5);
+    assert.equal(rows('done').length, taken, `${others} others`);
+    assert.equal(rows('queued').concat(rows('probe')).some((r) => r.host === list[1].host), !taken);
+  }
 });
 
 test('a run of solo or shared pools tests only those; many local pools leave fewer places', async () => {
@@ -708,7 +727,8 @@ test('pools tested before the run count as empty by their own blocks, and empty 
   const own = addPool('GoBrrr', 'gobrrr', 3333);
   // Five racing before, fastest of all and always empty first.
   const pre = [1, 2, 3, 4, 5].map((k) => addPool(list[k].name, list[k].host, list[k].port, 1));
-  for (let k = 12; k >= 1; k -= 1) block(-k * 10 * MIN, (id) => (id === own ? 100 : pre.includes(id) ? 0 : undefined));
+  const others = company(5);
+  for (let k = 12; k >= 1; k -= 1) block(-k * 10 * MIN, (id) => (id === own ? 100 : pre.includes(id) ? 0 : others.includes(id) ? 50 : undefined));
   db.instance.prepare('UPDATE stratum_observation SET with_txs = CASE WHEN pool_id = ? THEN 1 ELSE 0 END').run(own);
   auto.start(0, () => 0.5);
   assert.equal(rows('done').length, 5, 'the five count as tested');
@@ -786,6 +806,99 @@ test('done: the choice from before the run races again at once; "Use the top 5" 
   const now = ids();
   assert.ok(now.includes(own) && !now.includes(fav), 'the five replace the choice, the local pool stays');
   assert.equal(now.length, 6);
+});
+
+test('a finished run leaves the race to the owner: nothing locked, edits stay through closing and "Run again" (22.12.2026)', async () => {
+  reset();
+  const own = addPool('GoBrrr', 'gobrrr', 3333);
+  const fav = addPool('Mine', 'pool.example.org', 3333);
+  auto.start(0, () => 0.5);
+  assert.equal(auto.locked(), true);
+  let i = 1;
+  while (auto.readState().state === 'running' && i < 1000) {
+    block(i * 10 * MIN, (id) => (id === own ? 100 : 0));
+    auto.step(i * 10 * MIN + 1);
+    i += 1;
+  }
+  assert.equal(auto.readState().state, 'done');
+  assert.equal(auto.locked(), false);
+  assert.equal(auto.readState().before, undefined);
+  // The owner takes one out and puts another in; the result stays.
+  db.instance.prepare('UPDATE stratum_pool SET chosen = 0, enabled = 0 WHERE id = ?').run(fav);
+  const added = addPool('New', 'new.example.org', 3333);
+  const ids = () => racing().map((p) => p.id).sort((a, b) => a - b);
+  assert.equal(auto.status().fastest.length, 5);
+  // Run again and stopped: back to the edited choice, not the one before the first run.
+  auto.start(Date.now(), () => 0.5);
+  auto.stop();
+  assert.deepEqual(ids(), [own, added]);
+});
+
+test('a finished run of 1.5 or older: its choice is given back once, then it is the owner\'s (22.12.2026)', () => {
+  reset();
+  const own = addPool('GoBrrr', 'gobrrr', 3333);
+  const fav = addPool('Mine', 'pool.example.org', 3333, 0, 0);
+  db.instance.prepare("INSERT INTO meta (key, value) VALUES ('stratum_auto', ?)").run(JSON.stringify({ state: 'done', startedAt: 0, finishedAt: 1, ownId: own, kind: 'all', places: 2,
+    before: [{ id: own, chosen: 1, enabled: 1 }, { id: fav, chosen: 1, enabled: 1 }] }));
+  auto.settle();
+  const ids = () => racing().map((p) => p.id).sort((a, b) => a - b);
+  assert.deepEqual(ids(), [own, fav]);
+  assert.equal(auto.readState().state, 'done');
+  db.instance.prepare('UPDATE stratum_pool SET chosen = 0, enabled = 0 WHERE id = ?').run(fav);
+  auto.settle();
+  auto.stop();
+  assert.deepEqual(ids(), [own], 'neither a second start nor closing undoes the edit');
+});
+
+test('"Stop test" after the run ended by itself keeps its result (review 22.12.2026)', async () => {
+  reset();
+  const own = addPool('GoBrrr', 'gobrrr', 3333);
+  db.instance.prepare("INSERT INTO meta (key, value) VALUES ('stratum_auto', ?)").run(JSON.stringify({ state: 'done', startedAt: 5, finishedAt: 6, ownId: own, kind: 'all', places: 2 }));
+  const late = await api('/api/pools/auto', { on: false, use: false });
+  assert.equal(late.status, 200);
+  assert.equal(late.body.stopped, false);
+  assert.equal(auto.readState().state, 'done');
+  auto.start(Date.now(), () => 0.5);
+  assert.equal((await api('/api/pools/auto', { on: false, use: false })).body.state, 'off', 'a running one is stopped');
+});
+
+test('"Remove result" drops a finished result only, and leaves every pool as it is', async () => {
+  reset();
+  addPool('GoBrrr', 'gobrrr', 3333);
+  addPool('Mine', 'pool.example.org', 3333, 1);
+  const paused = addPool('Paused', 'paused.example.org', 3333, 1);
+  db.instance.prepare('UPDATE stratum_pool SET enabled = 0 WHERE id = ?').run(paused);
+  const pools = () => db.instance.prepare('SELECT * FROM stratum_pool ORDER BY id').all();
+  const before = pools();
+  const meta = (state) => db.instance.prepare("INSERT OR REPLACE INTO meta (key, value) VALUES ('stratum_auto', ?)").run(JSON.stringify({ state, startedAt: 5, finishedAt: 6, ownId: null, kind: 'all', places: 2, before: [] }));
+  meta('running');
+  assert.equal((await api('/api/pools/auto', { on: false, remove: true, run: 5 })).status, 409, 'a running test is not a result');
+  assert.equal(auto.readState().state, 'running');
+  meta('done');
+  assert.equal((await api('/api/pools/auto', { on: false, remove: true, run: 4 })).status, 409, 'a page on an earlier run');
+  assert.equal(auto.readState().state, 'done');
+  const r = await api('/api/pools/auto', { on: false, remove: true, run: 5 });
+  assert.equal(r.status, 200);
+  assert.equal(r.body.state, 'off');
+  assert.deepEqual(pools(), before);
+});
+
+test('settle(): a choice given back does not bring the retired EU CKPool back (review 22.12.2026)', () => {
+  reset();
+  const eu = addPool('CKPool Solo EU', 'eusolo.ckpool.org', 3333, 0, 0);
+  db.instance.prepare("INSERT INTO meta (key, value) VALUES ('stratum_auto', ?)").run(JSON.stringify({ state: 'done', startedAt: 0, finishedAt: 1, ownId: null, kind: 'all', places: 2,
+    before: [{ id: eu, chosen: 1, enabled: 1 }] }));
+  auto.settle();
+  assert.deepEqual(racing().map((p) => p.host), ['frsolo.ckpool.org']);
+});
+
+test('stop(): nor does stopping a run begun before the server was retired', () => {
+  reset();
+  const eu = addPool('CKPool Solo EU', 'eusolo.ckpool.org', 3333, 0, 0);
+  db.instance.prepare("INSERT INTO meta (key, value) VALUES ('stratum_auto', ?)").run(JSON.stringify({ state: 'running', startedAt: 0, ownId: null, kind: 'all', places: 2,
+    before: [{ id: eu, chosen: 1, enabled: 1 }] }));
+  auto.stop();
+  assert.deepEqual(racing().map((p) => p.host), ['frsolo.ckpool.org']);
 });
 
 test('R-0912-01: "Use the top 5" with none that qualifies keeps the choice', () => {
@@ -871,4 +984,53 @@ test('R-1012-03: the page\'s top five are the button\'s, not finalists with too 
   auto.stop({ use: true });
   const racing = db.instance.prepare('SELECT host FROM stratum_pool WHERE chosen = 1 AND enabled = 1 AND host != ?').all('gobrrr').map((r) => r.host);
   assert.deepEqual(racing.sort(), [...shown].sort(), 'the button takes the pools the page shows');
+});
+
+// Two local pools (21.12.2026): the faster one is the yardstick, and the other
+// gets its "vs yours" and Wins instead of dashes.
+test('two local pools: the fastest over the last blocks is "yours", the other is held against it', () => {
+  reset();
+  const slow = addPool('GoBrrr', 'gobrrr-pool_ckpool_1', 3333);
+  const fast = addPool('Bassin', 'bassin_ckpool_1', 3333);
+  // Before the run: Bassin 250 ms sooner on every block.
+  let i = blocks(1, auto.SCREEN_BLOCKS, (id) => (id === fast ? 0 : 250));
+  auto.start(i * 10 * MIN, () => 0.5);
+  assert.equal(auto.readState().ownId, fast, 'the faster local pool, though GoBrrr was switched on first');
+  i = blocks(i + 1, 3, (id) => (id === fast ? 0 : id === slow ? 250 : 400));
+  const s = auto.status();
+  assert.equal(s.own.id, fast);
+  assert.ok(s.locals[slow], 'the other local pool has its numbers');
+  assert.equal(Math.round(s.locals[slow].vsOwnMs), 250);
+  assert.equal(s.locals[slow].firsts, 0);
+  assert.ok(!(fast in s.locals), 'the yardstick is not listed against itself');
+});
+
+test('two local pools, one with too few blocks: the first switched on stays the yardstick', () => {
+  reset();
+  const first = addPool('GoBrrr', 'gobrrr-pool_ckpool_1', 3333);
+  addPool('Bassin', 'bassin_ckpool_1', 3333);
+  // Bassin only just added: no blocks of its own yet.
+  let i = blocks(1, auto.SCREEN_BLOCKS, (id) => (id === first ? 250 : undefined));
+  auto.start(i * 10 * MIN, () => 0.5);
+  assert.equal(auto.readState().ownId, first);
+});
+
+test('a pool gone from the list since the run: "Use the top 5" still takes five, the next one moves up (24.12.2026)', () => {
+  reset();
+  addPool('GoBrrr', 'gobrrr', 3333);
+  auto.start(0, () => 0.5);
+  let i = 1;
+  while (auto.readState().state === 'running' && i < 1000) {
+    block(i * 10 * MIN, () => 0);
+    auto.step(i * 10 * MIN + 1);
+    i += 1;
+  }
+  const before = auto.status().fastest.map((p) => p.host);
+  assert.equal(before.length, 5);
+  db.instance.prepare(`UPDATE stratum_auto_pool SET host = 'gone.example.org' WHERE host = ?`).run(before[0]);
+  const after = auto.status().fastest.map((p) => p.host);
+  assert.equal(after.length, 5);
+  assert.deepEqual(after.slice(0, 4), before.slice(1), 'the others keep their order');
+  assert.equal(auto.stop({ use: true }), 5);
+  assert.deepEqual(racing().map((p) => p.host).filter((h) => h !== 'gobrrr').sort(), after.slice().sort(), 'the button takes the five the page showed');
 });

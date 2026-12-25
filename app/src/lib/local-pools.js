@@ -143,11 +143,16 @@ function umbrelPool(pool, isLocal) {
 }
 
 // How this Umbrel's pool app hears of a new block: 'ipc', 'zmq', 'poll-0.5'
-// or 'poll-1'; null for any other pool.
-function blockPath(pool, isLocal, ipcOn) {
+// or 'poll-1'; null for any other pool. For Bassin, what its own log says
+// (bassinSeen, lib/bassin-log.js) before the IPC switch: 'zmq-missed' when
+// the switch is on and Bassin still took ZMQ (started before Core's socket).
+function blockPath(pool, isLocal, ipcOn, bassinSeen = null) {
   const l = umbrelPool(pool, isLocal);
   if (!l) return null;
-  return l.path === 'ipc-or-zmq' ? (ipcOn ? 'ipc' : 'zmq') : l.path;
+  if (l.path !== 'ipc-or-zmq') return l.path;
+  if (bassinSeen === 'ipc') return 'ipc';
+  if (bassinSeen === 'zmq') return ipcOn ? 'zmq-missed' : 'zmq';
+  return ipcOn ? 'ipc' : 'zmq';
 }
 
 module.exports = { LOCAL_POOLS, RECHECK_MS, RECHECK_EMPTY_STEPS_MS, list, installed, restart, umbrelPool, blockPath, _setLookup };

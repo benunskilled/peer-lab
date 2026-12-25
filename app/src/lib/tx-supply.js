@@ -1,7 +1,7 @@
 'use strict';
 
 /**
- * Who brings transactions: recorded per session, not shown yet (05.12.2026).
+ * Who brings transactions: recorded per session, shown in a peer's detail (21.12.2026).
  *
  * Core's getpeerinfo has last_transaction, the time this peer last sent a
  * transaction that went into the mempool as new (net_processing.cpp in 32.1:

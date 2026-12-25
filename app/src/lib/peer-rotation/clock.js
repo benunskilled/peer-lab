@@ -73,10 +73,27 @@ function idle(now = Date.now()) {
   drop(DOWN_LAST_KEY);
 }
 
+// Time that is not offline time, up to `now`. One that goes on where the last
+// ended extends it, so a long outage is one entry.
+function addGap(now, ms) {
+  const kept = gaps().filter((g) => g.at > now - KEEP_GAPS_MS && g.at <= now);
+  const last = kept[kept.length - 1];
+  if (last && last.at >= now - ms) {
+    ms = Math.max(ms, now - last.at + last.ms);
+    kept.pop();
+  }
+  kept.push({ at: now, ms });
+  write(GAPS_KEY, JSON.stringify(kept.slice(-MAX_GAPS)));
+}
+
 /**
  * A pass in which Core answered. Returns true after a gap.
+ *
+ * `isolated`: Core holds no connection it opened itself - the internet is
+ * away. The step since the last pass is kept like a gap, but is none: the
+ * trials go on.
  */
-function passed(now = Date.now()) {
+function passed(now = Date.now(), { isolated = false } = {}) {
   const last = Number(read(LAST_KEY));
   const downRow = read(DOWN_KEY);
   const downAt = downRow == null ? null : Number(downRow);
@@ -90,16 +107,15 @@ function passed(now = Date.now()) {
   const prev = Math.max(last || 0, downLast || 0);
   const step = prev ? now - prev : 0;
   const jump = Boolean(prev) && (step < 0 || step > MAX_STEP_MS);
-  if (!outage && !jump) return false;
+  if (!outage && !jump) {
+    if (isolated && step > 0) addGap(now, step);
+    return false;
+  }
   // What was missed: the whole step when the clock jumped (nothing else can
   // be told), else how long Core was gone. A clock that went back has
   // nothing to take off, and its gap would end before it began.
   const lost = jump ? now - (last || prev) : now - downAt;
-  if (lost > 0) {
-    const kept = gaps().filter((g) => g.at > now - KEEP_GAPS_MS && g.at <= now);
-    kept.push({ at: now, ms: lost });
-    write(GAPS_KEY, JSON.stringify(kept.slice(-MAX_GAPS)));
-  }
+  if (lost > 0) addGap(now, lost);
   return true;
 }
 

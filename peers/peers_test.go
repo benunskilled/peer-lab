@@ -619,6 +619,23 @@ func TestTrafficDirections(t *testing.T) {
 	}
 }
 
+// The page reads each direction as [transactions, blocks, addresses, other]
+// (6-detail.js); a direction Core did not report stays out.
+func TestTrafficOnTheWire(t *testing.T) {
+	p := Peer{TrafficSent: &messageTraffic{Transactions: 1, Blocks: 2, Addresses: 3, Other: 4}}
+	b, err := json.Marshal(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(b), `"traffic_sent":[1,2,3,4]`) || strings.Contains(string(b), "traffic_recv") {
+		t.Fatalf("got %s", b)
+	}
+	var back Peer
+	if err := json.Unmarshal(b, &back); err != nil || back.TrafficSent == nil || *back.TrafficSent != *p.TrafficSent || back.TrafficRecv != nil {
+		t.Fatalf("round trip: %v %+v", err, back)
+	}
+}
+
 func TestListenerWithoutMultipathTCP(t *testing.T) {
 	if listenConfig().MultipathTCP() {
 		t.Fatal("the dashboard listener must not accept Multipath TCP")
@@ -654,5 +671,23 @@ func TestScriptParts(t *testing.T) {
 	}
 	if ct := rec.Header().Get("Content-Type"); !strings.HasPrefix(ct, "text/javascript") {
 		t.Errorf("/app.js served as %q", ct)
+	}
+}
+
+// Core's last_transaction reaches the detail as last_tx, and only when the
+// peer brought one in this connection (21.12.2026).
+func TestLastTransaction(t *testing.T) {
+	var rs []rawPeer
+	if err := json.Unmarshal([]byte(`[{"addr":"203.0.113.9:8333","connection_type":"inbound","inbound":true,"subver":"/Satoshi:31.1.0/","last_transaction":1797877000},
+		{"addr":"203.0.113.10:8333","connection_type":"inbound","inbound":true,"subver":"/Satoshi:31.1.0/","last_transaction":0}]`), &rs); err != nil {
+		t.Fatal(err)
+	}
+	ps := convert(rs)
+	if ps[0].LastTx != 1797877000 {
+		t.Errorf("last_tx %d, want Core's", ps[0].LastTx)
+	}
+	b, _ := json.Marshal(ps[1])
+	if strings.Contains(string(b), "last_tx") {
+		t.Errorf("a peer that never brought one carries no last_tx: %s", b)
 	}
 }

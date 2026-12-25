@@ -229,7 +229,8 @@ function syncConnections() {
         idleTimeoutMs: config.stratumIdleTimeoutMs,
         authorizeAddress: config.stratumAuthorizeAddress,
         // From the public list: never to an address on this network (R-0512-04).
-        publicOnly: Boolean(catalog.find(pool.host, pool.port)),
+        // Nor one that has left the list since it was ticked there (24.12.2026).
+        publicOnly: Boolean(pool.is_default || catalog.find(pool.host, pool.port)),
       });
       conn.on('notify', ({ prevhash, receivedAtHr, receivedAtMs, firstAfterConnect, withTxs }) =>
         handleNotify(pool, prevhash, receivedAtHr, receivedAtMs, firstAfterConnect, withTxs));

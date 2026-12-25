@@ -67,3 +67,21 @@ test('once the test is done, the next open moves it', async () => {
   const rows = await withPools('done', eu(1) + `INSERT INTO meta (key, value) VALUES ('stratum_auto', '{"state":"done"}');`);
   assert.deepEqual(rows.map((r) => [r.host, r.chosen]), [['eusolo.ckpool.org', 0], ['frsolo.ckpool.org', 1]]);
 });
+
+test('DownUnderPool moves from port 3333 to 3336, paused if it was; one added by hand on 3336 is not doubled', async () => {
+  const at = async (name, sql) => {
+    const file = path.join(tmpDir, `${name}.db`);
+    await withPools(name, sql);
+    const db = new Database(file);
+    const rows = db.prepare('SELECT label, port, enabled, chosen FROM stratum_pool ORDER BY id').all();
+    db.close();
+    return rows;
+  };
+  const old = (enabled) => `INSERT INTO stratum_pool (label, host, port, enabled, is_default, created_at) VALUES ('DownUnderPool', 'mine.downunderpool.xyz', 3333, ${enabled}, 1, 1);`;
+  assert.deepEqual(await at('dup', old(1)), [
+    { label: 'DownUnderPool', port: 3333, enabled: 0, chosen: 0 },
+    { label: 'DownUnderPool', port: 3336, enabled: 1, chosen: 1 },
+  ]);
+  assert.deepEqual((await at('dup-paused', old(0))).map((r) => [r.port, r.enabled, r.chosen]), [[3333, 0, 0], [3336, 0, 1]]);
+  assert.deepEqual((await at('dup-hand', old(1) + `INSERT INTO stratum_pool (label, host, port, enabled, is_default, created_at) VALUES ('Mine', 'mine.downunderpool.xyz', 3336, 1, 0, 2);`)).map((r) => [r.port, r.enabled, r.chosen]), [[3333, 0, 0], [3336, 1, 1]]);
+});

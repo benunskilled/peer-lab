@@ -29,6 +29,21 @@
     return s;
   };
 
+  // Who brings new transactions (21.12.2026): only when this peer did in this
+  // connection, never a ranking - Core asks its outbound peers first, so
+  // outbound would always look better. The share of checks (every 15 s) in
+  // which Core's last_transaction moved comes from the dashboard's record,
+  // written every five minutes; the last one live from Core. Nothing before
+  // five minutes of checks: too few to say "how often".
+  const TX_MIN_CHECKS = 20;
+  function txLine(p) {
+    const r = p.last_tx && dashboard() && dashboard().peer ? dashboard().peer(p.addr) : null;
+    if (!r || !(r.txPolls >= TX_MIN_CHECKS) || !(r.txNewPolls > 0)) return null;
+    const pct = (100 * r.txNewPolls) / r.txPolls;
+    const share = pct < 1 ? "under 1%" : Math.round(pct) + "%";
+    return `Brought new transactions in ${share} of the checks in this session, the last ${ago(Math.max(0, Date.now() / 1000 - p.last_tx))} ago.`;
+  }
+
   // A peer's open detail: what it is, its connection, what it announced, and
   // the buttons for it.
   function peerDetail(p) {
@@ -65,6 +80,8 @@
       }
     }
     if (p.seen) what.appendChild(pdEl("p", "pd-about", "In this session: " + p.seen));
+    const tx = txLine(p);
+    if (tx) what.appendChild(pdEl("p", "pd-about", tx));
     if (p.pool_proof) what.appendChild(pdEl("p", "pd-about", p.pool_proof));
     const flags = [];
     // Each fact once: "never first" already says the peer offers no services or
@@ -77,13 +94,18 @@
     // A reason of its own (blocks-only connection, blocksonly=1) still stands.
     const plainNoTx = !p.no_tx_why || p.no_tx_why === NO_TX_WHY;
     if (p.no_tx_relay && !(p.no_tx_said && plainNoTx)) flags.push(["no tx", p.no_tx_why || NO_TX_WHY]);
-    if (p.chain_unknown && !p.sync_mb) flags.push(["no headers", NO_HEADERS_WHY]);
+    // Which chain a peer follows matters only for one that could deliver a
+    // block: under "never first" (a wallet, a crawler) it was the same fact
+    // twice, and read like a second problem (21.12.2026).
+    if (p.chain_unknown && !p.sync_mb && !neverFirst(p)) flags.push(["no headers", NO_HEADERS_WHY]);
     if (isPruned(p)) flags.push(["pruned", PRUNED_WHY, "", true]);
     // The fee rate below which it wants no transactions announced. A peer that
     // takes none at all sends the highest there is: "no tx" says that already.
     // Not on a block-relay-only link: no transactions go over it at all, so
     // a fee floor for them says nothing (21.11.2026).
-    if (p.min_fee != null && p.min_fee < 1000 && p.type !== "block-relay-only")
+    // Nor on a peer that wants no transactions at all: "0 sat/vB" under "no tx"
+    // read as a contradiction (21.12.2026, 7 peers).
+    if (p.min_fee != null && p.min_fee < 1000 && p.type !== "block-relay-only" && !p.no_tx_relay)
       flags.push([(p.min_fee < 10 ? String(Number(p.min_fee.toFixed(3))) : Math.round(p.min_fee)) + " sat/vB", "Min fee: cheaper transactions are not sent to it", "", true]);
     if (p.app) flags.push(["Umbrel app", p.app, "", true]);
     for (const [word, why, cls] of flags) {
@@ -122,9 +144,9 @@
     if (p.offline) facts.appendChild(pdFact("Offline", p.offline_ms ? "for " + ago(p.offline_ms / 1000) : "now"));
     const r = rankOf(p);
     if (r && r.eligible) {
-      facts.appendChild(pdFact(r.byIp ? "First / blocks (this IP)" : "First / blocks", r.first + " of " + r.eligible));
+      facts.appendChild(pdFact(r.byIp ? "First / blocks (this IP)" : "First / blocks", r.first.toLocaleString("en-US") + " of " + r.eligible.toLocaleString("en-US")));
     }
-    if (r && r.sessionsCount) facts.appendChild(pdFact("Sessions", String(r.sessionsCount)));
+    if (r && r.sessionsCount) facts.appendChild(pdFact("Sessions", r.sessionsCount.toLocaleString("en-US")));
     facts.appendChild(pdFact("Link", [LABEL[p.group], typeLabel(p.type).toLowerCase() === p.group ? "" : typeLabel(p.type),
       netLabel(p.network), p.transport].filter(Boolean).join(" \u00b7 ")));
 
@@ -181,19 +203,23 @@
     headers.appendChild(header);
     breakdown.appendChild(headers);
     const body = pdEl("div", "pd-traffic-group");
-    for (const [key, label] of [["transactions", "Transactions"], ["blocks", "Blocks / headers"], ["addresses", "Addresses"], ["other", "Other messages"]]) {
+    // Each direction comes as [transactions, blocks, addresses, other] (peers.go);
+    // a recording from before 1.6.0 has them by name, which reads the same.
+    const NAMES = ["transactions", "blocks", "addresses", "other"];
+    const at = (counters, key) => counters == null ? null : Array.isArray(counters) ? counters[key] : counters[NAMES[key]];
+    ["Transactions", "Blocks / headers", "Addresses", "Other messages"].forEach((label, key) => {
       const row = pdEl("div", "pd-traffic-row");
       row.setAttribute("role", "row");
       const name = pdEl("span", "", label);
       name.setAttribute("role", "rowheader");
       row.appendChild(name);
       for (const counters of [p.traffic_sent, p.traffic_recv]) {
-        const value = pdEl("span", "", counters && counters[key] != null ? bytesText(counters[key]) : "–");
+        const value = pdEl("span", "", at(counters, key) != null ? bytesText(at(counters, key)) : "–");
         value.setAttribute("role", "cell");
         row.appendChild(value);
       }
       body.appendChild(row);
-    }
+    });
     body.setAttribute("role", "rowgroup");
     breakdown.appendChild(body);
     return breakdown;

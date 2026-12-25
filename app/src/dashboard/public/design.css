@@ -78,6 +78,8 @@ main { gap: 14px; }
 }
 .hero-card .stat .n { font-size: 24px; font-weight: 650; letter-spacing: -.02em; }
 .hero-card .stat .l { display: flex; align-items: center; gap: 6px; }
+/* "Outbound" ran into the next tile's line on the narrowest phones. */
+@media (max-width: 340px) { .hero-card .stat .l { font-size: 10px; letter-spacing: 0; gap: 4px; } }
 .hero-card .stat:is(.s-inbound, .s-outbound, .s-manual) .l::before {
   content: ""; flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--dot);
 }
@@ -187,18 +189,8 @@ main { gap: 14px; }
 }
 /* long explanations read better in a measure, not across 1300 px */
 .block-recon .recon-tip, .block-route .note, .fee-advice p, .panel p.hint { max-width: 96ch; }
-/* fee advice in the test report: the trade on one line - the two tiles, the
-   condition beside them - when the card is wide enough */
-@container autocard (min-width: 760px) {
-  .auto-fee { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 28px; align-items: center; }
-  /* everything across, but the two tiles and their sentence (review: the
-     blockmintxfee note fell into the tiles' column and widened it) */
-  .auto-fee > * { grid-column: 1 / -1; }
-  .auto-fee > .fee-tiles { grid-column: 1; margin: 10px 0 8px; }
-  .auto-fee > .fee-tiles + p.hint { grid-column: 2; margin: 0; padding-left: 24px; border-left: 1px solid var(--border); }
-}
-/* the fee card on its own (11.12.2026): the same line on top, and in the
-   fold the table with its explanations beside it, not under it */
+/* the fee card (11.12.2026): the trade on one line - the two tiles, the
+   condition beside them - when the card is wide enough, and in the fold the table with its explanations beside it, not under it */
 #fee-advice { container-name: feeadvice; }
 .fee-one + .fee-one { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--border); }
 @container feeadvice (min-width: 900px) {
@@ -210,9 +202,4 @@ main { gap: 14px; }
   /* its own size, not the cell's: the table is a container for phones */
   .fee-one .fee-body > .fee-table { grid-column: 1; grid-row: 1 / span 6; margin-top: 6px; container-type: normal; }
   .fee-one .fee-body > p { grid-column: 2; }
-}
-@container autocard (min-width: 1000px) {
-  .auto-fee .fee-body { display: grid; grid-template-columns: max-content minmax(0, 1fr); column-gap: 40px; align-items: start; }
-  .auto-fee .fee-body > .fee-table { grid-column: 1; grid-row: 1 / span 6; margin-top: 6px; container-type: normal; }
-  .auto-fee .fee-body > p { grid-column: 2; }
 }

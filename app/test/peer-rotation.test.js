@@ -79,6 +79,7 @@ test.beforeEach(() => {
 
 test.afterEach(() => {
   mock.restoreAll();
+  peerRotation._resetAwayForTest();
   // Full reset between tests except `meta` (pools_seeded and the switches) -
   // each test that cares about the rotation-enabled flag sets/resets it
   // itself via setEnabled().
@@ -979,6 +980,7 @@ test('a kept peer Core never managed to connect loses its slot like any other', 
   const address = seedOfflineTrustedPeer({
     address: '198.51.100.97:8333', offlineHours: 500, eligible: 500, first: 5, kept: true, everManual: false,
   });
+  setPeers([coreOut()]);
   await peerRotation.tick();
   assert.ok(!ranking().find((p) => p.address === address)?.trusted, 'the slot is freed');
 });
@@ -1606,6 +1608,7 @@ test('a clock stepping forward a day retires nobody who was only briefly offline
   t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
   for (let i = 0; i < 7; i += 1) seedLivePeer({ connectionType: 'manual', trusted: true });
   const brief = seedOfflineTrustedPeer({ eligible: 10, first: 0, offlineHours: 0.25 });
+  setPeers([coreOut()]);
   peerRotation.setEnabled(true);
   await peerRotation.tick();
   t.mock.timers.setTime(Date.now() + 24 * HOUR);
@@ -1635,12 +1638,92 @@ test('a peer offline for hours before Core went down still goes once Core is bac
   // Five hours offline, the last half hour of it with Core down.
   t.mock.timers.tick(20 * MIN);
   const gone = seedOfflineTrustedPeer({ eligible: 10, first: 0, offlineHours: 5 });
-  setPeers([]);
+  setPeers([coreOut()]);
 
   assert.equal((await peerRotation.tick()).retired, 0, 'not in the pass right after the gap');
   t.mock.timers.tick(10 * MIN);
   assert.equal((await peerRotation.tick()).retired, 1, 'but at the next one');
   assert.ok(!isManual(gone));
+  peerRotation.setEnabled(false);
+});
+
+test('the internet away for hours costs no manual peer its slot, one gone by itself still goes', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  peerRotation.setEnabled(true);
+  setPeers([coreOut()]);
+  await peerRotation.tick();
+  const peer = seedOfflineTrustedPeer({ eligible: 10, first: 0, offlineHours: 0 });
+  // A second node at home stays connected throughout.
+  setPeers([manualSession('192.168.0.2:8333', { network: 'not_publicly_routable' })]);
+  for (let i = 0; i < 30; i += 1) {
+    t.mock.timers.tick(10 * MIN);
+    assert.equal((await peerRotation.tick()).retired, 0, `away for ${(i + 1) * 10} minutes`);
+  }
+  // Core has its own peers back first; the manual one is dialled later.
+  setPeers([coreOut()]);
+  t.mock.timers.tick(10 * MIN);
+  assert.equal((await peerRotation.tick()).retired, 0, 'nor right after');
+  assert.ok(isManual(peer));
+  // Now its own fault: the hour runs from here.
+  let retired = 0;
+  for (let i = 0; i < 7; i += 1) { t.mock.timers.tick(10 * MIN); retired += (await peerRotation.tick()).retired; }
+  assert.equal(retired, 1);
+  peerRotation.setEnabled(false);
+});
+
+test('slot fill: with the internet away nobody is judged and nobody new goes in', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  peerRotation.setEnabled(true);
+  at(seedLivePeer({ eligible: 144, first: 90, trusted: true }), 'EU');
+  const asia = inBook('198.18.0.10', 'AS');
+  const heard = Math.floor(Date.now() / 1000);
+  // Core still holds its connection, but nothing comes in over it any more.
+  const silent = coreOut('ipv4', { lastrecv: heard, conntime: heard - 3600 });
+  setPeers([silent]);
+  assert.equal((await peerRotation.tick()).started, 1);
+  inBook('198.18.0.11', 'OC');
+  t.mock.timers.tick(4 * MIN);
+  await peerRotation.tick();
+  // Past the candidate's five minutes, then Core drops the dead connection.
+  for (let i = 0; i < 6; i += 1) {
+    t.mock.timers.tick(10 * MIN);
+    if (i === 2) setPeers([]);
+    const r = await peerRotation.tick();
+    assert.deepEqual([r.started, r.reverted, r.retired], [0, 0, 0], `away, pass ${i}`);
+  }
+  assert.equal(peerRotation.readStatus().state, 'offline');
+  assert.ok(isManual(asia), 'still on trial');
+  // Back: the candidate gets its full time again, and is judged by it.
+  const back = () => setPeers([coreOut('ipv4', { lastrecv: Math.floor(Date.now() / 1000) })]);
+  t.mock.timers.tick(MIN);
+  back();
+  assert.equal((await peerRotation.tick()).reverted, 0, 'not judged by the outage');
+  t.mock.timers.tick(6 * MIN);
+  back();
+  assert.ok((await peerRotation.tick()).reverted >= 1, 'judged by its own five minutes');
+  assert.ok(!isManual(asia));
+  peerRotation.setEnabled(false);
+});
+
+test('slot fill: a candidate does not fail for an outage too young to be seen', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  peerRotation.setEnabled(true);
+  at(seedLivePeer({ eligible: 144, first: 90, trusted: true }), 'EU');
+  const asia = inBook('198.18.0.10', 'AS');
+  const heard = () => coreOut('ipv4', { lastrecv: Math.floor(Date.now() / 1000), conntime: Math.floor(Date.now() / 1000) - 3600 });
+  setPeers([heard()]);
+  assert.equal((await peerRotation.tick()).started, 1);
+  // The internet goes ten seconds in: at the candidate's two minutes the
+  // others have been silent for less than three.
+  t.mock.timers.tick(10 * 1000);
+  setPeers([heard()]);
+  t.mock.timers.tick(2 * MIN);
+  assert.equal((await peerRotation.tick()).reverted, 0, 'nobody was heard: no verdict');
+  assert.ok(isManual(asia));
+  // It was only a quiet moment: the next word from anyone, and it is judged.
+  setPeers([heard()]);
+  assert.equal((await peerRotation.tick()).reverted, 1);
+  assert.ok(!isManual(asia));
   peerRotation.setEnabled(false);
 });
 

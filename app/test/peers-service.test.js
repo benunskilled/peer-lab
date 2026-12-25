@@ -152,3 +152,26 @@ test('without its own setting the check follows PEERS_URL, the full container na
     await new Promise((r) => srv.close(r));
   }
 });
+
+test('a clock set back does not freeze the marks', async (t) => {
+  let kind = 'Node (Core)';
+  let calls = 0;
+  const srv = http.createServer((req, res) => {
+    if (req.url === '/api/health') { res.writeHead(200); return res.end('ok'); }
+    calls += 1;
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    return res.end(JSON.stringify({ peers: [{ addr: '198.51.100.1:8333', kind }] }));
+  });
+  await new Promise((r) => srv.listen(0, '127.0.0.1', r));
+  t.after(() => { srv.closeAllConnections(); srv.close(); });
+  process.env.PEERS_HEALTH_URL = `http://127.0.0.1:${srv.address().port}/api/health`;
+  assert.equal(await peersService.isUp(), true);
+  const kindNow = () => peersService.peerKinds().get('198.51.100.1:8333')?.kind;
+  const until = async (want) => { for (let i = 0; i < 100 && kindNow() !== want; i += 1) await new Promise((r) => setTimeout(r, 10)); return kindNow(); };
+  assert.equal(await until('Node (Core)'), 'Node (Core)');
+  kind = 'Disguised';
+  const real = Date.now;
+  t.mock.method(Date, 'now', () => real() - 6 * 3600 * 1000);
+  assert.equal(await until('Disguised'), 'Disguised');
+  assert.equal(calls, 2, 'asked once more, then the new time counts');
+});

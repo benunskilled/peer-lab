@@ -63,7 +63,6 @@
     label: null,          // beside it, for nodes: the operator's own label, "(FutureBit-Apollo-Node)"
     allSubs: false,       // every chip one level down, not one line of them
     openRows: new Set(),  // rows the reader has opened by a tap or click: "group address"
-    sort: {},             // per group: { key, dir }
     view: { k: 1, x: 0, y: 0 },
     paused: false,
     lastHash: null,       // newest block hash seen, to pulse the map when it changes
@@ -86,6 +85,9 @@
   // open unless the reader closed it (28.10.2026).
   const FOLD_KEY = "peerlab.folded";
   const folded = new Set((() => { try { return JSON.parse(store.get(FOLD_KEY)) || []; } catch { return []; } })());
+  // What a folded card leaves out until it opens, by card: a peer group's
+  // table (renderTables).
+  const unbuilt = new WeakMap();
   // The dashboard's foldable, with this script's store and fitting.
   // window.peerLab, not dashboard(): this runs before that is declared.
   function foldable(card, title, id) {
@@ -94,7 +96,11 @@
       save: () => store.set(FOLD_KEY, JSON.stringify([...folded])),
       // Folded, a chip row measured no width and was left whole: fit it
       // now, and the tables with it, whose lines were measured folded too.
+      // A table left out while folded is drawn first, before anything is
+      // measured or painted.
       onOpened: () => {
+        const build = unbuilt.get(card);
+        if (build) { unbuilt.delete(card); build(); }
         for (const row of card.querySelectorAll(".one-line")) fitOneLine(row);
         fitTables();
       },
@@ -109,18 +115,10 @@
     store.set(FOLD_KEY, JSON.stringify([...folded]));
   }
   foldable($("mapCard"), $("mapHead"), "map");
-  // The legend: folded the first time, on every width (14.11.2026: open, it
-  // stood between the map and the tables on every visit); after that it stays
-  // as the reader left it. A new key, so a page that met the old rule (open on
-  // a wide screen) folds it once too.
-  if ($("keyCard")) {
-    if (store.get("peerlab.keyFolded") == null) {
-      store.set("peerlab.keyFolded", "1");
-      folded.add("key");
-      store.set(FOLD_KEY, JSON.stringify([...folded]));
-    }
-    foldable($("keyCard"), $("keyHead"), "key");
-  }
+  // The legend: folded the first time with the rest (above; 14.11.2026: open,
+  // it stood between the map and the tables on every visit); after that it
+  // stays as the reader left it.
+  if ($("keyCard")) foldable($("keyCard"), $("keyHead"), "key");
   // The block card does not fold itself (12.11.2026): its head is two short
   // lines, and everything else is in its one fold, "Details".
 
@@ -171,7 +169,9 @@
     let next = 10;
     inFlight = true;
     try {
-      const r = await fetch(BASE + "api/peers" + (wantBlock ? "?block=" + wantBlock : ""), { cache: "no-store" });
+      // A connection that died (a phone changing networks, a laptop waking)
+      // would otherwise hold inFlight and stop every refresh (review 16.12.2026).
+      const r = await fetch(BASE + "api/peers" + (wantBlock ? "?block=" + wantBlock : ""), { cache: "no-store", signal: typeof AbortSignal !== "undefined" && AbortSignal.timeout ? AbortSignal.timeout(30000) : undefined });
       if (!r.ok) throw new Error("HTTP " + r.status);
       state.data = await r.json();
       // The dashboard keeps a removed peer out until this list lets go of it
@@ -244,6 +244,9 @@
       tickTimer = 0;
     } else {
       startTicker();
+      // Coming back is input: away for half an hour, the page stood there
+      // paused with its old list (review 22.12.2026).
+      if (!state.paused) state.lastInput = Date.now();
       refresh();
     }
   });
