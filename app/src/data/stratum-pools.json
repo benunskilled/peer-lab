@@ -1611,16 +1611,6 @@
    "source": "https://miners.science/"
   },
   {
-   "name": "HashPoolPro",
-   "host": "hashpoolpro.com",
-   "port": 3333,
-   "country": null,
-   "region": null,
-   "kind": "shared",
-   "source": "https://hashpoolpro.com/",
-   "routed": true
-  },
-  {
    "name": "LoneHash",
    "host": "lonehash.eu",
    "port": 3334,
