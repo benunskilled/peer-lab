@@ -88,6 +88,7 @@ var aboutExamples = []struct{ ua, kind string }{
 	{"/Satoshi:29.5.0(mempool.guide)/Knots:20260508/", "Node (Knots)"},
 	{"/pycoinnet/", "Other light client"},
 	{"/blueberry:2026.08.17/", "Wallet"},
+	{"/Satoshi:32.1.0-roots.4/", "Node (Core)"},
 	{"/Satoshi:28.1.0(FutureBit-Apollo-Node)/", "Node (Core)"},
 	{"/Satoshi:31.0.0(Samourai Dojo 1.29.3)/", "Node (Core)"},
 	{"/Satoshi:29.0.0(RoninDojo 2.3.0)/", "Node (Core)"},

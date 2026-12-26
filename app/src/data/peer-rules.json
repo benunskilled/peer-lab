@@ -1376,6 +1376,7 @@
     "/Satoshi:31.0.0(Samourai Dojo 1.29.3)/": "Node (Core)",
     "/Satoshi:31.1.0/KnotsSHA256:20261018/": "Node (Knots)",
     "/Satoshi:32.1.0(@wiz)/": "Node (Core)",
+    "/Satoshi:32.1.0-roots.4/": "Node (Core)",
     "/SatoshiSharp:0.1.0/": "Other",
     "/SatoshiX:0.18.0/": "Disguised",
     "/Subcoin:0.1.0/": "Node (other)",

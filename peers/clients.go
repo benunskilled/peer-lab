@@ -376,6 +376,11 @@ var clients = []client{
 	// (session/VersionHandshake.kt in GladosBlueWallet/bip324.kmp).
 	// Source: BlueWallet/Blueberry.kmp peers/src/commonMain/kotlin/io/bluewallet/blueberry/peers/net/UserAgent.kt L3 @c8071fc (checked 2026-11-24)
 	{re: regexp.MustCompile(`(?i)^/blueberry:`), kind: "Wallet", text: "Blueberry, BlueWallet's new wallet that talks to nodes directly", label: "Blueberry (BlueWallet)"},
+	// Bitcoin Roots puts its patch number behind Core's version: CMakeLists.txt
+	// cuts "-roots.N" from the version string (L87), init.cpp hands it to
+	// FormatSubVersion. No consensus change, so the kind stays Core.
+	// Source: LuganoPlanB/bitcoin-roots src/init.cpp L1824 @21795d0 (checked 2026-12-26)
+	{re: regexp.MustCompile(`^/Satoshi:[\d.]+-roots\.\d+[/(]`), text: "Bitcoin Roots, a patched Bitcoin Core with more policy options", label: "Bitcoin Roots"},
 	// Labels a node's setup puts in brackets after Core's name. Apollo's own
 	// bitcoin.conf sets it (jstefanop/apolloapi-v2, backend/default-configs).
 	// Source: jstefanop/apolloapi-v2 backend/default-configs/bitcoin.conf L5 @c33a0be (checked 2026-11-24)

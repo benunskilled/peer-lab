@@ -361,6 +361,20 @@ func TestFutureBitApolloAbout(t *testing.T) {
 	}
 }
 
+func TestBitcoinRootsAbout(t *testing.T) {
+	for _, ua := range []string{"/Satoshi:32.1.0-roots.4/", "/Satoshi:32.1.0-roots.4(Roots)/", "/Satoshi:32.1.0-roots.12(MiniBolt node)/"} {
+		if got := aboutOf(ua); !strings.HasPrefix(got, "Bitcoin Roots") || kindOf(ua) != "Node (Core)" {
+			t.Errorf("%s: about %q, kind %q", ua, got, kindOf(ua))
+		}
+	}
+	// The word in an operator's comment is not the patch.
+	for _, ua := range []string{"/Satoshi:32.1.0(-roots.4)/", "/Satoshi:32.1.0(roots)/"} {
+		if got := aboutOf(ua); strings.HasPrefix(got, "Bitcoin Roots") {
+			t.Errorf("%s: about %q", ua, got)
+		}
+	}
+}
+
 func TestNodeSetupLabels(t *testing.T) {
 	for ua, want := range map[string]string{
 		"/Satoshi:31.0.0(Samourai Dojo 1.29.3)/":         "A node run by Samourai Dojo",
