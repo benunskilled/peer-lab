@@ -203,7 +203,7 @@
     card.hidden = false;
     $("blockWait").hidden = Boolean(b);
     const verdictBox = $("blockVerdict");
-    for (const el of [$("blockSummary"), $("blockRoute"), $("blockRecon"), $("blockMore"), verdictBox]) if (el && !b) el.hidden = true;
+    for (const el of [$("blockSummary"), $("blockRoute"), $("blockRecon"), $("blockMore"), $("blockEarlier"), verdictBox]) if (el && !b) el.hidden = true;
     if (!b) return;
     if (verdictBox) verdictBox.hidden = false;
     $("blockMore").hidden = false;
@@ -230,6 +230,7 @@
     // Who brought it is in the head; the details need not list it again.
     renderBlockBody(b);
     renderRecon($("blockRecon"), b, own && typical ? view : null);
+    followEarlier(state.data.last_block);
   }
 
   // How Core put the block together from its compact form (BIP152), as
@@ -250,7 +251,9 @@
     return ", " + (p < 1 ? "under 1%" : Math.round(p) + "%") + " of the block";
   }
 
-  function renderRecon(box, b, routeView) {
+  // tip: false leaves out the setting that can spare some of it - an earlier
+  // block has only its own line.
+  function renderRecon(box, b, routeView, { tip: withTip = true } = {}) {
     const last = b.recon_last100;
     const has = b.recon || last;
     box.hidden = !has;
@@ -301,6 +304,7 @@
       if (w.blocks < 100) line.appendChild(n);
     }
     box.appendChild(line);
+    if (!withTip) return;
     // What asking cost here, and the setting that can spare some of it:
     // always there, whichever view (02.12.2026).
     const tip = document.createElement("p");
@@ -835,7 +839,25 @@
   function renderBlockBody(b) {
     const body = $("blockBody");
     body.textContent = "";
+    const n = ((b.stratum && b.stratum.entries) || []).length;
+    // Counted with the rows held for the last block: a new block drawn
+    // before its race came in had none, opened the fold by itself and kept
+    // it open (review, 14.12.2026).
+    const held = heldRows(b, n);
+    const byDefault = n + held <= 4;
+    const race = poolFold(b, held);
+    race.open = state.poolsOpen != null ? state.poolsOpen : byDefault;
+    // A toggle event fires for the code's own setting too, after this: only
+    // the reader's choice is kept. Taken as the default, a first block with
+    // four pools or fewer kept the fold open for good (review 16.12.2026).
+    race.addEventListener("toggle", () => {
+      if (state.poolsOpen != null || race.open !== byDefault) state.poolsOpen = race.open;
+    });
+    body.appendChild(race);
+  }
 
+  // The pools of one block's race, each against the fastest.
+  function poolFold(b, held) {
     // --- who turned it into work ---------------------------------------
     // The list folds (12.11.2026): with every public pool in it
     // it is long. Open by default up to four pools, folded above that, and
@@ -845,18 +867,6 @@
     const h2 = document.createElement("summary");
     race.className = "pool-fold";
     h2.textContent = `Pools \u00b7 relative to the fastest${n ? " \u00b7 " + n : ""}`;
-    // Counted with the rows held for the last block: a new block drawn
-    // before its race came in had none, opened the fold by itself and kept
-    // it open (review, 14.12.2026).
-    const held = heldRows(b, n);
-    const byDefault = n + held <= 4;
-    race.open = state.poolsOpen != null ? state.poolsOpen : byDefault;
-    // A toggle event fires for the code's own setting too, after this: only
-    // the reader's choice is kept. Taken as the default, a first block with
-    // four pools or fewer kept the fold open for good (review 16.12.2026).
-    race.addEventListener("toggle", () => {
-      if (state.poolsOpen != null || race.open !== byDefault) state.poolsOpen = race.open;
-    });
     race.appendChild(h2);
     if (!n && !held) {
       const p = document.createElement("p");
@@ -903,7 +913,7 @@
       }
       race.appendChild(t);
     }
-    body.appendChild(race);
+    return race;
   }
 
   // Every <details> folds in place: its summary stays, its text rolls out
@@ -912,7 +922,8 @@
     const summary = ev.target.closest && ev.target.closest("details > summary");
     // The panels under the peer list fold by the other script: two handlers
     // on one fold opened it and shut it again (12.11.2026).
-    if (!summary || summary.closest(".panel") || ev.target.closest("a, button, input")) return;
+    // So does the list of earlier blocks, which fetches before it opens.
+    if (!summary || summary.closest(".panel, #blockEarlier") || ev.target.closest("a, button, input")) return;
     ev.preventDefault();
     const box = summary.parentElement;
     foldInPlace({ anchor: summary, box, open: !box.open, set: (open) => { box.open = open; } });
@@ -925,7 +936,7 @@
   {
     const card = $("blockCard"), box = $("blockMore");
     card.addEventListener("click", (ev) => {
-      if (!card.contains(ev.target) || ev.target.closest("summary, a, button, input, select, textarea, label")) return;
+      if (!card.contains(ev.target) || ev.target.closest("#blockEarlier, summary, a, button, input, select, textarea, label")) return;
       if (!$("blockWait").hidden) return; // nothing to open before the first block
       if (String(window.getSelection()).length > 0) return;
       // Inside an open fold of its own (Pools): that one shuts, as a tap in

@@ -824,6 +824,47 @@ function blockHeightNow() {
   return height.pending;
 }
 
+// A week of days in any time zone, with the hour a clock change adds.
+const EARLIER_BLOCKS_MAX_MS = 8 * 24 * 60 * 60 * 1000;
+
+// One block as both block routes answer it.
+function blockFields(race) {
+  return {
+    hash: race.blockHash,
+    height: race.blockHeight,
+    detectedAt: race.detectedAt,
+    pool: race.pool,
+    poolName: race.poolName,
+    poolTag: race.poolTag,
+    poolSource: race.poolSource,
+    firstPeers: race.firstPeers.map((p) => p.address),
+    // How many peers fit the moment: more than one, and nobody is credited.
+    firstCount: race.firstCount ?? null,
+    // The same block seen from the mining side, when a race was recorded
+    // for it. null is the normal answer with Stratum Race switched off.
+    stratum: race.stratum,
+    // How many transactions the block's template carried - why one block's
+    // job takes longer than the next - and the delivering peer's ping from
+    // the snapshot that credited it. null on older blocks.
+    templateTx: race.templateTx ?? null,
+    firstPingMs: race.firstPingMs ?? null,
+    // Whether that peer was one of Core's high-bandwidth peers just before
+    // the block (1/0): half a ping into Core or a ping and a half
+    // (queries.hopPings). null on older blocks and where not known.
+    firstHb: race.firstHb ?? null,
+    // How Core rebuilt it from the compact block: 'mempool' (nothing
+    // missing), 'asked' (it asked a peer for missing transactions;
+    // reconMissingBytes is what came back), 'full' (downloaded whole) or
+    // 'unclear' (both at once - lib/reconstruction.js).
+    // null where it could not be told, and on older blocks.
+    recon: race.recon ?? null,
+    reconMissingBytes: race.reconMissingBytes ?? null,
+    // The block's size in bytes, to read reconMissingBytes as a share of
+    // it. Known once the pool is attributed, a moment after the block.
+    blockSize: race.blockSize ?? null,
+  };
+}
+
 const routes = {
   'GET /api/health': async (req, res, url) => {
     // 200 means THIS process is serving and can read its database - that is
@@ -922,38 +963,7 @@ const routes = {
     const race = queries.blockDetail();
     if (!race) return sendJson(res, 200, null);
     return sendJson(res, 200, {
-      hash: race.blockHash,
-      height: race.blockHeight,
-      detectedAt: race.detectedAt,
-      pool: race.pool,
-      poolName: race.poolName,
-      poolTag: race.poolTag,
-      poolSource: race.poolSource,
-      firstPeers: race.firstPeers.map((p) => p.address),
-      // How many peers fit the moment: more than one, and nobody is credited.
-      firstCount: race.firstCount ?? null,
-      // The same block seen from the mining side, when a race was recorded
-      // for it. null is the normal answer with Stratum Race switched off.
-      stratum: race.stratum,
-      // How many transactions the block's template carried - why one block's
-      // job takes longer than the next - and the delivering peer's ping from
-      // the snapshot that credited it. null on older blocks.
-      templateTx: race.templateTx ?? null,
-      firstPingMs: race.firstPingMs ?? null,
-      // Whether that peer was one of Core's high-bandwidth peers just before
-      // the block (1/0): half a ping into Core or a ping and a half
-      // (queries.hopPings). null on older blocks and where not known.
-      firstHb: race.firstHb ?? null,
-      // How Core rebuilt it from the compact block: 'mempool' (nothing
-      // missing), 'asked' (it asked a peer for missing transactions;
-      // reconMissingBytes is what came back), 'full' (downloaded whole) or
-      // 'unclear' (both at once - lib/reconstruction.js).
-      // null where it could not be told, and on older blocks.
-      recon: race.recon ?? null,
-      reconMissingBytes: race.reconMissingBytes ?? null,
-      // The block's size in bytes, to read reconMissingBytes as a share of
-      // it. Known once the pool is attributed, a moment after the block.
-      blockSize: race.blockSize ?? null,
+      ...blockFields(race),
       // The same over the last hundred blocks, the "typical" window of the
       // route below.
       reconLast100: queries.reconstructionLast(),
@@ -964,6 +974,24 @@ const routes = {
       // can tint the rows of the connections that have actually brought a block.
       deliveredEver: queries.deliveredEver(),
     });
+  },
+
+  // The block card's "Earlier blocks": one short line per block since the
+  // moment the page asks for - the start of its own first day, in the
+  // reader's time zone. Eight days at most, whatever is asked.
+  'GET /api/blocks/earlier': async (req, res, url) => {
+    const oldest = Date.now() - EARLIER_BLOCKS_MAX_MS;
+    const since = Number(url.searchParams.get('since') || NaN);
+    return sendJson(res, 200, queries.earlierBlocks(Number.isFinite(since) ? Math.max(since, oldest) : oldest));
+  },
+
+  // One of them in full, by the id its line came with.
+  'GET /api/blocks/detail': async (req, res, url) => {
+    const id = Number(url.searchParams.get('id') || NaN);
+    if (!Number.isSafeInteger(id) || id < 1) return sendJson(res, 400, { error: 'id must be a whole number' });
+    const race = queries.blockDetail(id);
+    if (!race) return sendJson(res, 404, { error: 'No such block' });
+    return sendJson(res, 200, blockFields(race));
   },
 
   // There is deliberately no route that writes an address into trusted_peer

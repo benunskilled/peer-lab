@@ -4,6 +4,7 @@ const db = require('../db');
 const prevhash = require('../prevhash');
 const { umbrelPool } = require('../local-pools');
 const { isLocalHost } = require('../stratum-auto');
+const { whereOf } = require('./ranking-row');
 
 // One block as the page reads it, from relay_race.
 const RACE_COLUMNS = `id, block_hash AS blockHash, block_height AS blockHeight, detected_at AS detectedAt,
@@ -74,6 +75,51 @@ function blockDetail(raceId = null) {
     .get(race.id).n;
 
   return { ...race, eligible, stratum: stratumForBlock(race.blockHash) };
+}
+
+/**
+ * The blocks since a moment, newest first, one short line each for the block
+ * card's "Earlier blocks": who mined it, which group of peer brought it and
+ * from where, and what Core had to ask for. Everything else about one of them
+ * is blockDetail(id).
+ *
+ * The group is the one the peer was in when it brought the block: the session
+ * under way then, not a later one of the same address. An inbound Tor or I2P
+ * peer carries this Umbrel's own proxy address, so the network Core named
+ * goes before the address. No address leaves here: the line has no use for it.
+ */
+const PEER_GROUPS = { manual: 'manual', inbound: 'inbound' };
+const HIDDEN_NETWORKS = new Set(['onion', 'i2p', 'cjdns']);
+function earlierBlocks(since) {
+  return db.instance
+    .prepare(
+      `SELECT r.id AS id, r.block_height AS height, r.detected_at AS at,
+              r.pool_name AS pool, r.pool_tag AS poolTag, r.pool_source AS poolSource,
+              r.recon AS recon, r.recon_missing_bytes AS missingBytes, r.first_count AS firstCount,
+              p.address AS address, ps.connection_type AS type, ps.network AS network
+         FROM relay_race r
+         LEFT JOIN relay_observation ro ON ro.race_id = r.id AND ro.first = 1
+         LEFT JOIN peer p ON p.id = ro.peer_id
+         LEFT JOIN peer_session ps ON ps.id = (
+           SELECT s.id FROM peer_session s
+            WHERE s.peer_id = p.id AND s.started_at <= r.detected_at
+            ORDER BY s.started_at DESC LIMIT 1)
+        WHERE r.detected_at >= ?
+        GROUP BY r.id
+        ORDER BY r.detected_at DESC, r.id DESC`,
+    )
+    .all(since)
+    .map(({ address, type, network, ...row }) => {
+      const hidden = HIDDEN_NETWORKS.has(network) ? network : null;
+      const where = address && !hidden ? whereOf(address) : null;
+      return {
+        ...row,
+        group: address ? PEER_GROUPS[type] || (type ? 'outbound' : null) : null,
+        credited: Boolean(address),
+        network: hidden,
+        country: (where && where.country) || null,
+      };
+    });
 }
 
 /**
@@ -423,5 +469,5 @@ function reconstructionLast(n = ROUTE_MEDIAN_BLOCKS) {
 
 module.exports = {
   reconstructionLast,
-  latestBlock, blockDetail, routeMedian, stratumForBlock, hopPings, deliveredEver, attributionHealth, ATTRIBUTION_WINDOW_MS,
+  latestBlock, blockDetail, earlierBlocks, routeMedian, stratumForBlock, hopPings, deliveredEver, attributionHealth, ATTRIBUTION_WINDOW_MS,
 };

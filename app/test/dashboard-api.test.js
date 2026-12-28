@@ -701,6 +701,31 @@ test('GET /api/blocks/latest serves the neighbour', async () => {
   assert.equal(unclear.body.firstCount, 2);
 });
 
+// The block card's list of the blocks before the newest, and one of them.
+test('GET /api/blocks/earlier and /api/blocks/detail', async () => {
+  db.instance.prepare('DELETE FROM relay_observation').run();
+  db.instance.prepare('DELETE FROM relay_race').run();
+  const add = db.instance.prepare('INSERT INTO relay_race (block_hash, block_height, detected_at, pool_name) VALUES (?, ?, ?, ?)');
+  const DAY = 24 * 60 * 60 * 1000;
+  const now = Date.now();
+  const heights = async (q) => (await api(`/api/blocks/earlier${q}`)).body.map((r) => r.height);
+  assert.deepEqual(await heights(''), [], 'a fresh install has none');
+  add.run('00e1', 1, now - 9 * DAY, 'Luxor');
+  add.run('00e2', 2, now - 3 * DAY, 'Luxor');
+  const { lastInsertRowid } = add.run('00e3', 3, now - 1000, 'AntPool');
+  assert.deepEqual(await heights(`?since=${now - DAY}`), [3]);
+  // Never more than eight days, whatever is asked or left out.
+  for (const q of ['', '?since=0', '?since=1', '?since=x']) assert.deepEqual(await heights(q), [3, 2], q);
+
+  const one = await api(`/api/blocks/detail?id=${lastInsertRowid}`);
+  assert.equal(one.status, 200);
+  assert.equal(one.body.height, 3);
+  assert.equal(one.body.pool, 'AntPool');
+  assert.deepEqual(one.body.firstPeers, []);
+  assert.equal((await api('/api/blocks/detail?id=999999')).status, 404);
+  for (const q of ['', '?id=', '?id=x', '?id=1.5', '?id=-1']) assert.equal((await api(`/api/blocks/detail${q}`)).status, 400, q);
+});
+
 // The peers service decodes this reply into a struct of its own
 // (peers/dashboard.go, "var got struct"): a field renamed here would vanish
 // there without an error, and its tests only use copies written by hand. So

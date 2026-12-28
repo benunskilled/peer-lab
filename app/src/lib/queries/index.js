@@ -26,7 +26,7 @@
 const { peerRanking } = require('./peer-ranking');
 const { weakestTrustedPeer, offlineTrustedPeers, liveSummary, dialledBefore } = require('./peers');
 const { stratumRanking, deletePool } = require('./stratum');
-const { latestBlock, blockDetail, routeMedian, reconstructionLast, deliveredEver, attributionHealth } = require('./blocks');
+const { latestBlock, blockDetail, earlierBlocks, routeMedian, reconstructionLast, deliveredEver, attributionHealth } = require('./blocks');
 const { pruneOldData, pruneNeverFirstPeers, pruneOldRelayRows } = require('./maintenance');
 const { trafficDays } = require('./traffic');
 const { networkHelp } = require('./network');
@@ -39,6 +39,7 @@ module.exports = {
   dialledBefore,
   stratumRanking,
   blockDetail,
+  earlierBlocks,
   routeMedian,
   reconstructionLast,
   deliveredEver,
