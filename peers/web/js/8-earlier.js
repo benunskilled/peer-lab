@@ -194,7 +194,7 @@
     const ids = new Set(rows.map((r) => r.id));
     for (const id of earlier.items.keys()) if (!ids.has(id)) earlier.items.delete(id);
     for (const key of earlier.days.keys()) if (!days.has(key)) earlier.days.delete(key);
-    if (!days.size) { box.replaceChildren(elem("p", "eb-none", "No earlier blocks yet.")); return; }
+    if (!days.size) { box.replaceChildren(elem("p", "eb-none", "No blocks yet.")); return; }
     let i = 0;
     arrange(box, [...days].map(([key, list]) => drawDay(key, list, i++ === 0)));
   }
