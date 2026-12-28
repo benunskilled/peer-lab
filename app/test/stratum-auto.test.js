@@ -574,6 +574,17 @@ test('while it is on, the pools cannot be changed; switching the race off ends i
   toggle.setEnabled(false);
 });
 
+test('a pool that alone answered a block was first against nobody (review 28.12.2026)', () => {
+  reset();
+  auto.start(0, () => 0.5);
+  const [lone, other] = rows('probe').map((r) => r.pool_id);
+  // Eight blocks only `lone` answers, then two where `other` is 300 ms faster.
+  let i = blocks(1, 8, (id) => (id === lone ? 0 : null));
+  i = blocks(i, 2, (id) => (id === lone ? 300 : id === other ? 0 : null));
+  const row = db.instance.prepare('SELECT reports, first_ms, firsts FROM stratum_auto_pool WHERE pool_id = ?').get(lone);
+  assert.deepEqual(row, { reports: 10, first_ms: 300, firsts: 0 });
+});
+
 // 02.12.2026: on a real run the top five were five pools tested on the same
 // ten blocks while the local pool was slow (full templates), and a pool that
 // sent the first job on all ten of its blocks came 60th, tested while it was
@@ -860,6 +871,15 @@ test('"Stop test" after the run ended by itself keeps its result (review 22.12.2
   assert.equal(auto.readState().state, 'done');
   auto.start(Date.now(), () => 0.5);
   assert.equal((await api('/api/pools/auto', { on: false, use: false })).body.state, 'off', 'a running one is stopped');
+});
+
+test('"Stop test" asked for an earlier run leaves the new one running (review 28.12.2026)', async () => {
+  reset();
+  addPool('GoBrrr', 'gobrrr', 3333);
+  auto.start(5000, () => 0.5);
+  assert.equal((await api('/api/pools/auto', { on: false, run: 4000 })).status, 409);
+  assert.equal(auto.readState().state, 'running');
+  assert.equal((await api('/api/pools/auto', { on: false, run: 5000 })).body.state, 'off');
 });
 
 test('"Remove result" drops a finished result only, and leaves every pool as it is', async () => {

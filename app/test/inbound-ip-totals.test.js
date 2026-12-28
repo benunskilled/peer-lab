@@ -52,6 +52,27 @@ test('a live inbound peer carries the blocks of every port its IP came in from',
   assert.equal(rows['127.0.0.1:50002'].ipEligible, undefined);
 });
 
+test('two connections of one IP at one block are one block (review 28.12.2026)', () => {
+  peer('203.0.113.20:40001', { direction: 'inbound', live: true });
+  peer('203.0.113.20:40002', { direction: 'inbound', live: true });
+  const id = (a) => db.instance.prepare('SELECT id FROM peer WHERE address = ?').get(a).id;
+  let n = 0;
+  const block = (...seen) => {
+    n += 1;
+    const race = db.instance.prepare('INSERT INTO relay_race (block_hash, detected_at, first_count) VALUES (?, ?, 1)').run(String(n).padStart(64, 'a'), Date.now()).lastInsertRowid;
+    for (const [port, first] of seen) db.instance.prepare('INSERT INTO relay_observation (race_id, peer_id, eligible, first) VALUES (?, ?, 1, ?)').run(race, id(`203.0.113.20:${port}`), first);
+  };
+  const shown = (port) => {
+    const r = queries.peerRanking().find((x) => x.address === `203.0.113.20:${port}`);
+    return r.ipEligible ? [r.ipFirst, r.ipEligible] : [r.first, r.eligible];
+  };
+  block([40001, 1], [40002, 0]);
+  assert.deepEqual([shown(40001), shown(40002)], [[1, 1], [1, 1]]);
+  block([40001, 0]);
+  block([40001, 0], [40002, 1]);
+  assert.deepEqual([shown(40001), shown(40002)], [[2, 3], [2, 3]]);
+});
+
 test('only the same software adds up: a tool beside a node on one IP does not carry its blocks', () => {
   // A Core node that brought blocks first, and on the same IP a tool with no
   // services that comes back from a new port every hour (09.12.2026).

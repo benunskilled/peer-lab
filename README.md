@@ -59,7 +59,7 @@ How sure a label is shows in its first words:
 
 Zoom from countries down to regions and click one to filter the tables. Your connections come in three groups: the manual peers, the outbound peers Core picked for you, and the inbound peers that found you on their own.
 
-Peers spread across the world can still all live at one hosting company. If that company goes down, so do they. Sort by operator and you see it right away. Tor, I2P and CJDNS peers don't reveal where they sit, so they are listed under the map.
+Peers spread across the world can still all live at one hosting company. If that company goes down, so do they. Every peer in the list shows who hosts it. Tor, I2P and CJDNS peers don't reveal where they sit, so they are listed under the map.
 
 ![The map: inbound peers in yellow, outbound in teal, manual in blue, lines to your node](docs/images/map.png)
 

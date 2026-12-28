@@ -28,7 +28,11 @@ function trafficDays(days = 30, nowMs = Date.now()) {
     const r = byDay.get(day);
     out.push({ day, recv: r ? r.recv : null, sent: r ? r.sent : null });
   }
-  const measured = (n) => sum(out.slice(-n).filter((r) => r.recv != null));
+  // Nothing measured yet (just past midnight UTC): null, shown as a dash, not 0 B.
+  const measured = (n) => {
+    const known = out.slice(-n).filter((r) => r.recv != null);
+    return known.length ? sum(known) : { recv: null, sent: null };
+  };
   return {
     days: out,
     today: measured(1),

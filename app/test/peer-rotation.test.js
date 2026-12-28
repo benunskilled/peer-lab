@@ -102,7 +102,7 @@ test.afterEach(() => {
   require('../src/lib/peer-rotation/addrbook').resetForTests();
   db.instance.exec(`DELETE FROM slot_fill_tried;
     DELETE FROM meta WHERE key IN ('slot_fill_trial', 'slot_fill_swap_rest_until', 'peer_rotation_enabled',
-      'slot_fill_last_pass', 'slot_fill_core_down', 'slot_fill_core_down_last', 'slot_fill_gaps', 'slot_fill_last_try');`);
+      'slot_fill_last_pass', 'slot_fill_core_down', 'slot_fill_core_down_last', 'slot_fill_gaps', 'slot_fill_last_try', 'slot_fill_away');`);
 });
 
 // Core's chain tip in these tests.
@@ -1668,6 +1668,31 @@ test('the internet away for hours costs no manual peer its slot, one gone by its
   let retired = 0;
   for (let i = 0; i < 7; i += 1) { t.mock.timers.tick(10 * MIN); retired += (await peerRotation.tick()).retired; }
   assert.equal(retired, 1);
+  peerRotation.setEnabled(false);
+});
+
+test('slot fill: started again in the middle of an outage, it still judges nobody', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  peerRotation.setEnabled(true);
+  at(seedLivePeer({ eligible: 144, first: 90, trusted: true }), 'EU');
+  const asia = inBook('198.18.0.10', 'AS');
+  setPeers([coreOut()]);
+  assert.equal((await peerRotation.tick()).started, 1);
+  setPeers([]);
+  t.mock.timers.tick(MIN);
+  await peerRotation.tick();
+  assert.equal(peerRotation.readStatus().state, 'offline');
+  peerRotation._resetAwayForTest();
+  for (let i = 0; i < 3; i += 1) {
+    t.mock.timers.tick(10 * MIN);
+    const r = await peerRotation.tick();
+    assert.deepEqual([r.started, r.reverted, r.retired], [0, 0, 0], `away, pass ${i}`);
+  }
+  assert.ok(isManual(asia), 'still on trial');
+  setPeers([coreOut('ipv4', { lastrecv: Math.floor(Date.now() / 1000) })]);
+  assert.equal((await peerRotation.tick()).reverted, 0, 'back: the trial starts over');
+  // A start after the outage finds nothing left of it.
+  assert.equal(db.instance.prepare("SELECT 1 FROM meta WHERE key = 'slot_fill_away'").get(), undefined);
   peerRotation.setEnabled(false);
 });
 

@@ -38,3 +38,9 @@ test('no traffic is kept per peer', () => {
   const row = db.instance.prepare(`SELECT name FROM sqlite_master WHERE name = 'peer_traffic_day'`).get();
   assert.equal(row, undefined);
 });
+
+test('a day nothing was measured on yet is not a day without traffic', () => {
+  const t = queries.trafficDays(30, Date.UTC(2026, 8, 26, 0, 0, 5));
+  assert.deepEqual(t.today, { recv: null, sent: null });
+  assert.deepEqual(t.week, { recv: 140, sent: 260 });
+});

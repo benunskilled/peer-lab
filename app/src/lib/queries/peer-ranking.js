@@ -45,7 +45,16 @@ function slotFillTrialAddresses() {
 // brought blocks first and, beside it, a tool with no services - the tool's
 // row showed the node's blocks. "/Satoshi:31.1.0/" and "/Satoshi:31.0.0/" are
 // one software; "/btcwire:0.5.0/" is another.
+// A block counts once for an IP, however many of its connections were there
+// for it (review 28.12.2026: 36 of 347 counted twice). Read from the blocks'
+// own rows, so past their 90 days (relayObservationRetentionDays) a second
+// connection counts again.
 let ipTotalsStmt;
+let ipRepeatsStmt;
+let lastRaceStmt;
+// Two connections of one IP over thousands of blocks are thousands of rows:
+// read again only when a block came.
+let repeats = { race: null, byKey: new Map() };
 const likeEscape = (t) => t.replace(/[\\%_]/g, (c) => `\\${c}`);
 // The LIKE pattern for a user agent's software: its first name, any version.
 function softwarePattern(subver) {
@@ -63,21 +72,39 @@ function addIpTotals(raw, rows) {
     // A range on the address index: every "host:port" sorts between "host:"
     // and "host;" (";" follows ":").
     ipTotalsStmt = db.instance.prepare(`
-      SELECT COALESCE(SUM(prs.eligible), 0) AS eligible, COALESCE(SUM(prs.first), 0) AS first
+      SELECT COALESCE(SUM(prs.eligible), 0) AS eligible, COALESCE(SUM(prs.first), 0) AS first, COUNT(*) AS n
         FROM peer p JOIN peer_relay_stats prs ON prs.peer_id = p.id
        WHERE p.address >= ? AND p.address < ?
          AND EXISTS (SELECT 1 FROM peer_session s WHERE s.peer_id = p.id AND s.direction = 'inbound'
                        AND COALESCE(s.subver, '') LIKE ? ESCAPE '\\')`);
+    ipRepeatsStmt = db.instance.prepare(`
+      SELECT COUNT(*) - COUNT(DISTINCT o.race_id) AS n
+        FROM peer p JOIN relay_observation o ON o.peer_id = p.id
+       WHERE p.address >= ? AND p.address < ?
+         AND EXISTS (SELECT 1 FROM peer_session s WHERE s.peer_id = p.id AND s.direction = 'inbound'
+                       AND COALESCE(s.subver, '') LIKE ? ESCAPE '\\')`);
+    lastRaceStmt = db.instance.prepare('SELECT MAX(id) AS id FROM relay_race');
   }
+  const race = lastRaceStmt.get().id;
+  if (race !== repeats.race) repeats = { race, byKey: new Map() };
   const byHost = new Map();
   raw.forEach((r, i) => {
     if (r.liveDirection !== 'inbound' || !['ipv4', 'ipv6'].includes(r.coreNetwork)) return;
     const host = r.address.slice(0, r.address.lastIndexOf(':'));
     if (!host) return;
     const key = `${host} ${softwarePattern(r.client)}`;
-    if (!byHost.has(key)) byHost.set(key, ipTotalsStmt.get(`${host}:`, `${host};`, softwarePattern(r.client)));
+    if (!byHost.has(key)) {
+      const args = [`${host}:`, `${host};`, softwarePattern(r.client)];
+      const t = ipTotalsStmt.get(...args);
+      if (t.n > 1) {
+        if (!repeats.byKey.has(key)) repeats.byKey.set(key, ipRepeatsStmt.get(...args).n);
+        t.eligible -= repeats.byKey.get(key);
+      }
+      byHost.set(key, t);
+    }
     const t = byHost.get(key);
-    if (t.eligible > rows[i].eligible) {
+    // More firsts on as many blocks: the IP's other connection brought them.
+    if (t.eligible > rows[i].eligible || (t.eligible === rows[i].eligible && t.first > rows[i].first)) {
       rows[i].ipFirst = t.first;
       rows[i].ipEligible = t.eligible;
     }

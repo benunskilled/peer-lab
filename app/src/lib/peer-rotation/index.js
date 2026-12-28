@@ -257,14 +257,31 @@ function heardLately(p, now, within = SILENT_MS) {
 const ONLINE_MS = 60 * 1000;
 // Core had a connection it opened by itself, since this process started.
 let coreDials = false;
-// The latest pass found the internet away.
+// The latest pass found the internet away. Kept in the database too: the app
+// started again in the middle of an outage would judge its candidates by it
+// (review 23.12.2026).
 let wasAway = false;
+const AWAY_KEY = 'slot_fill_away';
+function setAway(on) {
+  if (on === wasAway) return;
+  wasAway = on;
+  if (on) db.instance.prepare('INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)').run(AWAY_KEY, '1');
+  else db.instance.prepare('DELETE FROM meta WHERE key = ?').run(AWAY_KEY);
+}
+let awayRead = false;
+function readAway() {
+  if (awayRead) return;
+  awayRead = true;
+  // Only ever set where Core was seen dialling by itself.
+  if (db.instance.prepare('SELECT 1 FROM meta WHERE key = ?').get(AWAY_KEY)) { wasAway = true; coreDials = true; }
+}
 
 async function pass({ quick = false } = {}) {
   const idle = { enabled: false, retired: 0, started: 0, confirmed: 0, reverted: 0 };
+  readAway();
   if (!isEnabled()) {
     clock.idle();
-    wasAway = false;
+    setAway(false);
     // Nothing to fill: Core's address book need not sit in memory (R-0612-02).
     forgetBook();
     // Switched off with a trial still open - Core did not answer at that
@@ -318,7 +335,7 @@ async function pass({ quick = false } = {}) {
   // seen dialling peers itself: a node that never does looks the same.
   if (isolated && coreDials) {
     clock.passed(Date.now(), { isolated });
-    wasAway = true;
+    setAway(true);
     writeStatus({ at: Date.now(), nextAt: nextCheckAt(fill.trials().length > 0, Date.now()), state: 'offline' });
     return { ...idle, enabled: true };
   }
@@ -326,7 +343,7 @@ async function pass({ quick = false } = {}) {
   // start over and nobody is retired this pass (clock.js).
   // The same when the internet is back.
   const gap = clock.passed(Date.now(), { isolated }) || wasAway;
-  wasAway = false;
+  setAway(false);
   if (gap) fill.restart(chain);
   // The peer list's word on each peer, as last fetched (at most a minute old).
   const kinds = peersService.peerKinds();
@@ -468,7 +485,7 @@ module.exports = {
   scheduled,
   reportPassForTest: reportPass,
   _resetStartPassForTest: () => { startPassDone = false; },
-  _resetAwayForTest: () => { coreDials = false; wasAway = false; },
+  _resetAwayForTest: () => { coreDials = false; wasAway = false; awayRead = false; }, // as a new process starts
   isEnabled,
   setEnabled,
   settleOnSwitchOff,

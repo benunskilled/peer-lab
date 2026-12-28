@@ -2296,9 +2296,9 @@ async function setAuto(on, use = false) {
   box.disabled = true;
   try {
     // Which run's five: a tab left open on an earlier run is refused (R-1012-03).
-    const run = autoStatus && autoStatus.startedAt;
+    const run = on || use ? autoStatus && autoStatus.startedAt : stopRun;
     const noEmpty = Boolean(run) && autoNoEmpty === run && (autoStatus.fastest || []).some((p) => p.emptyFirst);
-    const r = await api('/api/pools/auto', { method: 'POST', body: JSON.stringify(on ? { on, kind: autoKind } : { on, use, ...(use ? { run, noEmpty } : {}) }) });
+    const r = await api('/api/pools/auto', { method: 'POST', body: JSON.stringify(on ? { on, kind: autoKind } : { on, use, run, ...(use ? { noEmpty } : {}) }) });
     // As many as joined: fewer when the race was nearly full (R-2911-01).
     const added = r && r.added;
     const usedText = !added ? 'No pool was added: none had enough answers, or the race is full.'
@@ -2385,10 +2385,12 @@ document.getElementById('auto-toggle').addEventListener('change', (e) => {
 // The race's own switch ends a running test too, so it asks the same
 // (review 22.12.2026); "Stop test" then does what that switch was tapped for.
 let stopRaceToo = false;
+let stopRun = null; // the run the question was asked about
 function askStop(race) {
   const ask = document.getElementById('auto-stop-ask');
   ask.hidden = !ask.hidden && stopRaceToo === race;
   stopRaceToo = race;
+  stopRun = autoStatus && autoStatus.startedAt;
   if (!ask.hidden) ask.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
 }
 document.getElementById('auto-stop-yes').addEventListener('click', () => {
@@ -2663,7 +2665,7 @@ function floorLine(hb, t) {
   // of the longer form at every width and for every count up to 9,999.
   const fetchAbout = (n) => `${head}: if you find a block, ${one ? 'it' : 'they'} would have to fetch about ${hl(roughly(n))} transactions from you before ${one ? 'it' : 'they'} can pass it on.`;
   const shown = missing <= 0
-    ? `${head}: if you find a block now, ${one ? 'it already has' : 'they already have'} all its transactions.`
+    ? `${head}: if you find a block now, ${one ? 'it probably already has' : 'they probably already have'} all its transactions.`
     : fetchAbout(missing);
   return `<span>${shown}</span><span class="net-room" aria-hidden="true">${fetchAbout(9900)}</span>`;
 }

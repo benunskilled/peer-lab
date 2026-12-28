@@ -1250,7 +1250,7 @@ const routes = {
         // a page left open on an earlier run it would end a newer one instead.
         // "Remove result" the same way.
         added = stratumAuto.stop({ use: use === true, remove: remove === true && use !== true, run: Number.isFinite(run) ? run : null, noEmpty: noEmpty === true });
-        if ((use === true || remove === true) && added === null) return sendJson(res, 409, { ok: false, error: 'This page shows an older test. Reload it.' });
+        if (added === null) return sendJson(res, 409, { ok: false, error: 'This page shows an older test. Reload it.' });
       } else {
         if (!stratumRace.isEnabled()) return sendJson(res, 409, { ok: false, error: 'switch Stratum Race on first' });
         if (stratumAuto.readState().state === 'running') return sendJson(res, 409, { ok: false, error: 'already running' });

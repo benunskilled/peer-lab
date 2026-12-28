@@ -318,6 +318,14 @@ function vsOwnOn(poolId, ownId, races) {
   return { vsOwnMs: paired ? sum / paired : null, paired };
 }
 
+// Whether a race says who was faster: with a job from one pool only it was
+// first against nobody, 0 ms behind itself. The table's rule (stratum.js).
+function compared(race) {
+  let n = 0;
+  for (const ms of race.ms.values()) if (ms != null && (n += 1) > 1) return true;
+  return false;
+}
+
 // On how many of the given races this pool's job came first of all that
 // raced it (01.12.2026: the owner wants to see, on a phone too, how often a
 // pool on trial was first on its own test blocks).
@@ -325,7 +333,7 @@ function firstsOn(poolId, races) {
   let n = 0;
   for (const r of races) {
     const mine = r.ms.get(poolId);
-    if (mine == null) continue;
+    if (mine == null || !compared(r)) continue;
     if ([...r.ms.values()].every((ms) => ms == null || ms >= mine)) n += 1;
   }
   return n;
@@ -334,14 +342,15 @@ function firstsOn(poolId, races) {
 /**
  * How far behind the first job of each block this pool's job came, on
  * average over the blocks it sent one for - a block without (no row, or a
- * miss) is left out, as for statsOn. null when it has none.
+ * miss) is left out, as for statsOn, and so is one no other pool answered.
+ * null when it has none.
  */
 function behindFirstOn(poolId, races) {
   let sum = 0;
   let n = 0;
   for (const r of races) {
     const ms = r.ms.get(poolId);
-    if (ms == null) continue;
+    if (ms == null || !compared(r)) continue;
     sum += ms;
     n += 1;
   }
@@ -676,7 +685,8 @@ function stop({ use = false, remove = false, run = null, noEmpty = false } = {})
     let added = 0;
     if ((use || remove) && s.state !== 'done') return null;
     // A page still showing an earlier run: not this run's five (R-1012-03).
-    if ((use || remove) && run != null && run !== s.startedAt) return null;
+    // Nor a "Stop test" asked for an earlier one (review 28.12.2026).
+    if (run != null && run !== s.startedAt) return null;
     // The five, or what is left of the race's twenty beside the local pools
     // (review) - still on the list.
     const locals = chosenRows().filter((r) => r.enabled && isLocalHost(r.host)).length;
