@@ -244,8 +244,11 @@ main { gap: 14px; }
 @media (max-width: 600px) {
   .eb-counts { flex-basis: 100%; margin-left: 22px; }
   .eb-row > summary { grid-template-columns: 44px 68px minmax(0, 1fr) auto; gap: 3px 10px; padding-left: 0; }
+  /* What was missing goes under the pool: beside it, "under 1 kB missing"
+     left the pool's name no room at 320 px. */
+  .eb-pool { grid-column: 3 / 5; }
   .eb-from { grid-column: 2 / 4; font-size: 13px; }
-  .eb-missing { font-size: 13px; }
+  .eb-missing { font-size: 13px; text-align: right; }
   .eb-more { padding-left: 0; }
   .eb-all { margin-left: 0; }
 }
