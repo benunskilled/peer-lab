@@ -241,8 +241,29 @@ main { gap: 14px; }
 .eb-more .block-route, .eb-more .block-recon { padding-left: 0; padding-right: 0; }
 .eb-more .block-body { padding: 0 0 10px; }
 .eb-all { margin: 10px 0 14px 22px; padding: 3px 10px; font: inherit; font-size: 13px; cursor: pointer; }
+/* Wide: every day's numbers in the same columns. */
+@media (min-width: 800px) {
+  .eb-day > summary { display: grid; grid-template-columns: 12px 92px 88px minmax(0, 1fr); }
+  .eb-counts { margin-left: 0; display: grid; grid-auto-flow: column; grid-auto-columns: 112px; gap: 0; white-space: nowrap; }
+}
+/* Narrower: a folded day is one line, its groups as dots and numbers, each
+   in its place. The words are on the open day. */
+@media (max-width: 799px) {
+  .eb-day[open] .eb-empty { display: none; }
+  .eb-day[open] .eb-counts { flex-basis: 100%; margin-left: 22px; }
+  .eb-day:not([open]) > summary { flex-wrap: nowrap; white-space: nowrap; }
+  .eb-day:not([open]) .eb-counts { display: grid; grid-auto-flow: column; grid-auto-columns: 38px; gap: 0 8px; margin-left: auto; }
+  .eb-day:not([open]) .eb-counts .eb-word, .eb-day:not([open]) .eb-asked { display: none; }
+  .eb-day:not([open]) .eb-dot { margin-right: 4px; }
+}
+@media (max-width: 399px) { .three .eb-day:not([open]) .eb-n .eb-word { display: none; } }
+@media (max-width: 359px) {
+  .eb-day:not([open]) .eb-n .eb-word { display: none; }
+  .three .eb-day:not([open]) > summary { gap: 2px 6px; }
+  .three .eb-day:not([open]) .eb-counts { grid-auto-columns: 35px; gap: 0 3px; }
+  .three .eb-day:not([open]) .eb-dot { margin-right: 3px; }
+}
 @media (max-width: 600px) {
-  .eb-counts { flex-basis: 100%; margin-left: 22px; }
   .eb-row > summary { grid-template-columns: 44px 68px minmax(0, 1fr) auto; gap: 3px 10px; padding-left: 0; }
   /* What was missing goes under the pool: beside it, "under 1 kB missing"
      left the pool's name no room at 320 px. */

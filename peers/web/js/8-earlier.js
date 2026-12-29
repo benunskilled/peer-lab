@@ -143,7 +143,10 @@
     want.forEach((el, i) => { if (box.children[i] !== el) box.insertBefore(el, box.children[i] || null); });
   }
 
-  function drawDay(key, rows, first) {
+  // groups: the ones that brought a block on any of the days. Each has its
+  // place in every day's line, empty where it has none, so the numbers stand
+  // under each other. The words can go on a phone (design.css).
+  function drawDay(key, rows, first, groups) {
     let day = earlier.days.get(key);
     if (!day) {
       const summary = document.createElement("summary");
@@ -160,16 +163,16 @@
     }
     const asked = rows.filter((r) => r.recon === "asked").length;
     const counts = elem("span", "eb-counts");
-    for (const g of ["manual", "inbound", "outbound"]) {
+    for (const g of groups) {
       const n = rows.filter((r) => r.group === g).length;
-      if (n) counts.append(elem("span", "", groupDot(g), `${n} ${g}`));
+      counts.append(n ? elem("span", "", groupDot(g), String(n), elem("span", "eb-word", " " + g)) : elem("span", "eb-empty"));
     }
-    counts.append(elem("span", "", `${asked} with missing tx`));
-    const text = [dayTitle(rows[0].at), `${rows.length} ${rows.length === 1 ? "block" : "blocks"}`];
-    const now = text.join() + counts.textContent;
+    counts.append(elem("span", "eb-asked", `${asked} with missing tx`));
+    const text = [dayTitle(rows[0].at), String(rows.length), rows.length === 1 ? " block" : " blocks"];
+    const now = text.join() + groups.join() + counts.textContent;
     if (day.now !== now) {
       day.now = now;
-      day.summary.replaceChildren(elem("b", "", text[0]), elem("span", "eb-n", text[1]), counts);
+      day.summary.replaceChildren(elem("b", "", text[0]), elem("span", "eb-n", text[1], elem("span", "eb-word", text[2])), counts);
     }
     // A block the reader has open is not pushed off the end by newer ones.
     const lastOpen = rows.findLastIndex ? rows.findLastIndex((r) => earlier.items.get(r.id)?.el.open) : -1;
@@ -197,8 +200,10 @@
     for (const id of earlier.items.keys()) if (!ids.has(id)) earlier.items.delete(id);
     for (const key of earlier.days.keys()) if (!days.has(key)) earlier.days.delete(key);
     if (!days.size) { box.replaceChildren(elem("p", "eb-none", "No blocks yet.")); return; }
+    const groups = ["manual", "inbound", "outbound"].filter((g) => rows.some((r) => r.group === g));
+    box.classList.toggle("three", groups.length === 3);
     let i = 0;
-    arrange(box, [...days].map(([key, list]) => drawDay(key, list, i++ === 0)));
+    arrange(box, [...days].map(([key, list]) => drawDay(key, list, i++ === 0, groups)));
   }
 
   // Shut with its title scrolled away: at once, and the title comes back to
