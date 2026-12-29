@@ -46,14 +46,16 @@
 
   // A block added on top moves the ones below down a line. What the reader is
   // at stays where it is on screen: an open block, or - with the head of the
-  // list scrolled away - the first line in view. With the head in view the
-  // new block simply comes in under it.
+  // list scrolled away - the first line in view, or the card after the list
+  // when all of it is above: left to the page's own place-keeping, Safari drew
+  // a frame a line too low first (29.12.2026). With the head in view the new
+  // block simply comes in under it.
   function holdingRow(draw) {
     const onScreen = (el) => { const r = el.getBoundingClientRect(); return r.height > 0 && r.bottom > 0 && r.top < window.innerHeight; };
     const rows = [...earlierBox.querySelectorAll(".eb-row")];
     const head = earlierBox.querySelector(".eb-day > summary");
     const at = rows.find((el) => el.open && onScreen(el))
-      || (head && head.getBoundingClientRect().bottom < 0 ? rows.find(onScreen) : null);
+      || (head && head.getBoundingClientRect().bottom < 0 ? rows.find(onScreen) || $("mapCard") : null);
     const top = at && at.getBoundingClientRect().top;
     draw();
     if (!at || !at.isConnected) return;
