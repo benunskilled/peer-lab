@@ -407,6 +407,8 @@
   const anchorRows = (card) => [...card.querySelectorAll("tr[data-anchor]")];
   function readAnchor() {
     if (window.scrollY < 1) return null;
+    const el = readerBlock();
+    if (el) return { el, top: el.getBoundingClientRect().top };
     const onScreen = (e) => { const r = e.getBoundingClientRect(); return r.height && r.bottom > 0 && r.top < innerHeight; };
     const e = [...document.querySelectorAll("#tables tr[data-anchor]")].find(onScreen)
       || [...document.querySelectorAll("main .card[id]")].find(onScreen);
@@ -420,10 +422,20 @@
     const card = document.getElementById(a.card);
     // A table that got shorter than the place: its last row stands nearest.
     const rows = card && a.i >= 0 ? anchorRows(card) : [];
-    const e = card && (a.i < 0 ? card : rows[Math.min(a.i, rows.length - 1)]);
+    const e = a.el ? a.el.isConnected && a.el : card && (a.i < 0 ? card : rows[Math.min(a.i, rows.length - 1)]);
     if (!e || !e.getBoundingClientRect().height) return;
     const d = e.getBoundingClientRect().top - a.top;
     if (Math.abs(d) >= 1) window.scrollBy(0, d);
+  }
+
+  // The second hold of a render, waiting for its frame. What moves the page on
+  // purpose in between takes it first (8-earlier.js holdingRow): left waiting,
+  // it put the page back by the line just added (29.12.2026).
+  let secondHold = null;
+  function takeSecondHold() {
+    const anchor = secondHold;
+    secondHold = null;
+    if (anchor && !dashboard().folding()) holdAnchor(anchor);
   }
 
   function render() {
@@ -467,7 +479,8 @@
       // that are leaving, the dashboard's own redraw) can lengthen the page
       // again, and at its foot the hold above was cut to the shorter page
       // (67 px on an iPhone, 15.12.2026).
-      requestAnimationFrame(() => { if (!dashboard().folding()) holdAnchor(anchor); });
+      secondHold = anchor;
+      requestAnimationFrame(takeSecondHold);
     }
     placeLeaving();
     restoreReloadY();

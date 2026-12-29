@@ -51,17 +51,28 @@
   // a frame a line too low first (29.12.2026). With the head in view the new
   // block simply comes in under it.
   function holdingRow(draw) {
-    const onScreen = (el) => { const r = el.getBoundingClientRect(); return r.height > 0 && r.bottom > 0 && r.top < window.innerHeight; };
-    const rows = [...earlierBox.querySelectorAll(".eb-row")];
+    takeSecondHold();
     const head = earlierBox.querySelector(".eb-day > summary");
-    const at = rows.find((el) => el.open && onScreen(el))
-      || (head && head.getBoundingClientRect().bottom < 0 ? rows.find(onScreen) || $("mapCard") : null);
+    const at = readerBlock() || (head && head.getBoundingClientRect().bottom < 0 ? $("mapCard") : null);
     const top = at && at.getBoundingClientRect().top;
     draw();
     if (!at || !at.isConnected) return;
     const moved = at.getBoundingClientRect().top - top;
     if (Math.abs(moved) >= 1) window.scrollBy(0, moved);
   }
+
+  // The listed block the reader is at. A refresh holds it too (3-render.js
+  // readAnchor): the newest block's lines above can wrap differently.
+  function readerBlock() {
+    if (!earlierBox || !earlierBox.open) return null;
+    const onScreen = (el) => { const r = el.getBoundingClientRect(); return r.height > 0 && r.bottom > 0 && r.top < window.innerHeight; };
+    const rows = [...earlierBox.querySelectorAll(".eb-row")];
+    const head = earlierBox.querySelector(".eb-day > summary");
+    return rows.find((el) => el.open && onScreen(el))
+      || (head && head.getBoundingClientRect().bottom < 0 && rows.find(onScreen)) || null;
+  }
+
+  window.peerLab.readerBlock = readerBlock;
 
   const groupDot = (g) => elem("i", "eb-dot" + (g ? " " + g : ""));
   function placeName(r) {
@@ -75,7 +86,8 @@
     const pool = elem("span", "eb-pool" + (r.pool || !r.poolTag ? "" : " raw"), r.pool || (r.poolTag ? `"${r.poolTag}"` : "Unknown"));
     fit(pool, pool.textContent);
     const from = r.credited ? elem("span", "eb-from", groupDot(r.group), placeName(r)) : elem("span", "eb-from miss", "nobody credited");
-    const missing = elem("span", "eb-missing", r.recon === "asked" ? kB(r.missingBytes || 0) + " missing" : "");
+    const size = r.missingBytes >= 1000 ? kB(r.missingBytes) : "<\u00a01\u00a0kB"; // in a sentence: "under 1 kB"
+    const missing = elem("span", "eb-missing", r.recon === "asked" ? size + " missing" : "");
     summary.replaceChildren(time, height, pool, from, missing);
   }
 

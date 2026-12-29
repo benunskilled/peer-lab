@@ -265,11 +265,13 @@ main { gap: 14px; }
 }
 @media (max-width: 600px) {
   .eb-row > summary { grid-template-columns: 44px 68px minmax(0, 1fr) auto; gap: 3px 10px; padding-left: 0; }
-  /* What was missing goes under the pool: beside it, "under 1 kB missing"
+  /* What was missing goes under the pool: beside it, "956 kB missing"
      left the pool's name no room at 320 px. */
   .eb-pool { grid-column: 3 / 5; }
-  .eb-from { grid-column: 2 / 4; font-size: 13px; }
-  .eb-missing { font-size: 13px; text-align: right; }
+  /* Every block is two lines, whatever the place is called. */
+  .eb-from { grid-column: 2 / 4; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .eb-missing { font-size: 13px; text-align: right; white-space: nowrap; }
   .eb-more { padding-left: 0; }
   .eb-all { margin-left: 0; }
 }
+@media (max-width: 359px) { .eb-from, .eb-missing { font-size: 12px; } .eb-from .eb-dot { margin-right: 4px; } }

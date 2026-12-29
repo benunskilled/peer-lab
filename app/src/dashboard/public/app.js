@@ -1786,10 +1786,13 @@ const LIVE_CARDS = '#slot-fill';
     // minutes, and held by its last lines the card below moved with it
     // (336 px in Safari 26). The card after it is held instead; style.css
     // keeps Chrome's own anchoring off it the same way.
-    let el = firstOnScreen([...document.querySelectorAll('main > section, main > #tables')].filter((s) => !s.matches(LIVE_CARDS)));
+    // An earlier block being read is what the peers part holds as well
+    // (8-earlier.js readerBlock): two holds on two places pulled at the page.
+    const read = window.peerLab.readerBlock && window.peerLab.readerBlock();
+    let el = read || firstOnScreen([...document.querySelectorAll('main > section, main > #tables')].filter((s) => !s.matches(LIVE_CARDS)));
     while (el && chain.length < 10) {
       chain.push({ el, at: el.parentElement ? [...el.parentElement.children].indexOf(el) : -1 });
-      if (el.id === 'tables' || el.tagName === 'TR' || el.tagName === 'svg') break;
+      if (el === read || el.id === 'tables' || el.tagName === 'TR' || el.tagName === 'svg') break;
       el = firstOnScreen([...el.children]);
     }
     for (const link of chain) link.top = link.el.getBoundingClientRect().top;
@@ -1821,7 +1824,11 @@ const LIVE_CARDS = '#slot-fill';
     if (part) {
       const top = part.el.getBoundingClientRect().top;
       const moved = top - part.top;
-      const d = resized || Math.abs(moved) < 1 ? moved : moved + window.scrollY - scrolled;
+      // Safari scrolls by whole pixels: a place put back twice in a frame can
+      // sit just over one off, and that is still where it was (29.12.2026).
+      const by = window.scrollY - scrolled;
+      const still = Math.abs(moved) < 1 || (Math.abs(moved) < 2 && Math.abs(by) > 2);
+      const d = resized || still ? moved : moved + by;
       if (Math.abs(d) >= 1) {
         if (gliding) owed += d;
         else window.scrollBy(0, d);
